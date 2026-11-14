@@ -9,7 +9,7 @@ const
   // Versao atual do sistema / executavel
   VERSAO_SISTEMA_ATUAL = '1.1.2';
   // Codigo numerico sequencial da ultima release implementada no codigo-fonte
-  ULTIMA_RELEASE_CODIGO = 14;
+  ULTIMA_RELEASE_CODIGO = 15;
 
 { Execucao de comandos SQL no banco de dados }
 function ExecutarComandoSQL(const ASQL: string; out AErro: string): Boolean; overload;
@@ -1439,6 +1439,48 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 014 concluida com sucesso.'#13#10;
 end;
 
+{ Release 15: Migra atalhos padrao F1..F4 para Ctrl+Shift+F1..F4 evitando conflito com acoes locais }
+function AplicarRelease_015(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 015: Migrando atalhos padrao F1..F4 para Ctrl+Shift.'#13#10;
+
+  if TabelaExiste('ATALHOS_MAPEAMENTO') then
+  begin
+    if not ExecutarComandoSQL(
+      'UPDATE ATALHOS_MAPEAMENTO SET MODIFICADOR = 6, DESCRICAO = ''Ctrl+Shift+F1 - Transicao Fade para O Ar'' ' +
+      'WHERE ID_ATALHO = 1 AND UPPER(ORIGEM) = ''TECLADO'' AND CODIGO_TECLA = 112 AND MODIFICADOR = 0 AND UPPER(ACAO) = ''TAKE_FADE''', AErro) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    if not ExecutarComandoSQL(
+      'UPDATE ATALHOS_MAPEAMENTO SET MODIFICADOR = 6, DESCRICAO = ''Ctrl+Shift+F2 - Corte Seco (Cut)'' ' +
+      'WHERE ID_ATALHO = 2 AND UPPER(ORIGEM) = ''TECLADO'' AND CODIGO_TECLA = 113 AND MODIFICADOR = 0 AND UPPER(ACAO) = ''CUT''', AErro) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    if not ExecutarComandoSQL(
+      'UPDATE ATALHOS_MAPEAMENTO SET MODIFICADOR = 6, DESCRICAO = ''Ctrl+Shift+F4 - Fade To Black'' ' +
+      'WHERE ID_ATALHO = 3 AND UPPER(ORIGEM) = ''TECLADO'' AND CODIGO_TECLA = 115 AND MODIFICADOR = 0 AND UPPER(ACAO) = ''FTB''', AErro) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    if not ExecutarComandoSQL(
+      'UPDATE ATALHOS_MAPEAMENTO SET MODIFICADOR = 6, DESCRICAO = ''Ctrl+Shift+F3 - Alternar Lower-Third Overlay 3'' ' +
+      'WHERE ID_ATALHO = 4 AND UPPER(ORIGEM) = ''TECLADO'' AND CODIGO_TECLA = 114 AND MODIFICADOR = 0 AND UPPER(ACAO) = ''OVERLAY_TOGGLE''', AErro) then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 015 concluida com sucesso.'#13#10;
+end;
+
 
 { ----------------------------------------------------------------------------
   Rotina orquestradora: executa todas as releases pendentes em sequencia
@@ -1812,8 +1854,29 @@ begin
       end;
     end;
 
+    // --- RELEASE 15 ---
+    if (iReleaseBanco < 15) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_015(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(15, '1.1.2', 'Migracao de atalhos F1..F4 para Ctrl+Shift evitando conflitos locais', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(15, '1.1.2', 'Atalhos Ctrl+Shift+F1..F4');
+        iReleaseBanco := 15;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(15, '1.1.2', 'Migracao de atalhos F1..F4 para Ctrl+Shift evitando conflitos locais', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 015: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
     // --- RELEASES FUTURAS: Adicionar aqui no mesmo padrao ---
-    // if (iReleaseBanco < 15) then begin ... end;
+    // if (iReleaseBanco < 16) then begin ... end;
 
     // 5. No fim de tudo, grava a ultima release atualizada com sucesso no banco
     GravarUltimaReleaseBanco(iReleaseBanco, VERSAO_SISTEMA_ATUAL, 'Processo de atualizacao concluido');

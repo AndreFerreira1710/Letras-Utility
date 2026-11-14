@@ -97,6 +97,9 @@ begin
     case Ch of
       '\': Result := Result + '\\';
       '"': Result := Result + '\"';
+      '<': Result := Result + '\u003c';
+      '>': Result := Result + '\u003e';
+      '&': Result := Result + '\u0026';
       #10: Result := Result + '\n';
       #13: Result := Result + '\r';
       #9:  Result := Result + '\t';
@@ -248,6 +251,7 @@ begin
     SL.Add('async function act(a,p){const r=await fetch(`/api/action?act=${encodeURIComponent(a)}&param=${encodeURIComponent(p)}`,');
     SL.Add('  {method:"POST",headers:{"X-Vmix-Pin":pEl.value}});');
     SL.Add('  const j=await r.json();document.getElementById("msg").textContent=j.ok?"":(j.error||"Erro");refresh();}');
+    SL.Add('function escHtml(v){return String(v==null?"":v).replace(/[&<>"'']/g,function(m){return({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","''":"&#39;"})[m];});}');
     SL.Add('async function refresh(){try{const r=await fetch("/api/state");const s=await r.json();');
     SL.Add('  document.getElementById("prvT").textContent=s.previewTitle||"-";');
     SL.Add('  document.getElementById("pgmT").textContent=s.programTitle||"-";');
@@ -255,9 +259,10 @@ begin
     SL.Add('  document.getElementById("bFtb").className="b-ftb"+(s.ftb?" b-on":"");');
     SL.Add('  document.getElementById("bRec").className="b-rec"+((s.recording||s.streaming)?" b-on":"");');
     SL.Add('  if(!s.pinConfigured)document.getElementById("msg").textContent="Defina um PIN em Configuracoes para autorizar comandos.";');
-    SL.Add('  const h=(s.inputs||[]).map(x=>`<button class="card ${x.pgm?"pgm":(x.prv?"prv":"")}" onclick="act(''select_preview'',''${x.id}'')">`');
-    SL.Add('   +`<div class="lbl">${x.sub}</div><div class="val">${x.title}</div></button>`).join("");');
-    SL.Add('  document.getElementById("inp").innerHTML=h;}catch(e){}}');
+    SL.Add('  const h=(s.inputs||[]).map(x=>{const id=Number(x.id)||0;return `<button class="card ${x.pgm?"pgm":(x.prv?"prv":"")}" data-id="${id}">`');
+    SL.Add('   +`<div class="lbl">${escHtml(x.sub)}</div><div class="val">${escHtml(x.title)}</div></button>`;}).join("");');
+    SL.Add('  const inp=document.getElementById("inp");inp.innerHTML=h;}catch(e){}}');
+    SL.Add('document.getElementById("inp").addEventListener("click",function(e){const b=e.target.closest("button.card[data-id]");if(b)act("select_preview",b.getAttribute("data-id"));});');
     SL.Add('setInterval(refresh,800);refresh();</script></body></html>');
     Result := SL.Text;
   finally

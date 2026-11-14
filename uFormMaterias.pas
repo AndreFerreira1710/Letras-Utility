@@ -22,7 +22,7 @@ uses
   IB_Components, IB_Grid,
   uWebIcons, uWebButton, uWebLabel, uWebPanel, uWebInput, uWebToggle,
   uWebTrackBar, uWebGrid,
-  uDirectShowPlayer, uTransicao, uVMixContracts, uWebController;
+  uDirectShowPlayer, uTransicao, uVMixContracts, uWebController, uProjectionManager;
 
 type
   TDeckViewMode = (dvmCards, dvmPlaylist, dvmMixer, dvmGrade);
@@ -285,6 +285,7 @@ type
     procedure btnPtzWebMidiClick(Sender: TObject);
     procedure btnDuckingToggleClick(Sender: TObject);
     procedure OnExecutarAcaoRemotaOuAtalho(const AAcao, AParam: string);
+    procedure OnProjectionEncerrada(Sender: TObject; ANovoDono: TProgramOwner);
     procedure OnPresetCultoRecarregado(Sender: TObject);
     procedure PublicarSnapshotWeb;
     procedure AtualizarTextoDuckingStatus;
@@ -1319,10 +1320,6 @@ end;
 
 procedure TFormMaterias.DestroyWindowHandle;
 begin
-  WebControllerServer.OnAction := nil;
-  WebControllerServer.Parar;
-  ShortcutsMidiManager.OnExecuteAction := nil;
-  ShortcutsMidiManager.FecharMidiDevice;
   PararPlayerPreview;
   PararEspelhoProgramLocal;
   inherited DestroyWindowHandle;
@@ -1330,6 +1327,9 @@ end;
 
 destructor TFormMaterias.Destroy;
 begin
+  ProjectionManager.UnregisterStudioHandler(OnExecutarAcaoRemotaOuAtalho);
+  if ProjectionManager.EstaNoArComo(poMateria, Self) then
+    ProjectionManager.PararProgram(True);
   PararPlayerPreview;
   PararEspelhoProgramLocal;
   FreeAndNil(FDSPlayerPreview);
@@ -1354,7 +1354,7 @@ procedure TFormMaterias.InicializarEstudioVMix;
     Result.OnClick := AClick;
   end;
 var
-  WebErr: string;
+  TargetHwnd: HWND;
 begin
   if FInicializado then Exit;
   FInicializado := True;
@@ -1418,11 +1418,16 @@ begin
       G_VMixCfg.DuckingThresholdDb, G_VMixCfg.DuckingReductionDb);
     AtualizarTextoDuckingStatus;
 
-    ShortcutsMidiManager.OnExecuteAction := OnExecutarAcaoRemotaOuAtalho;
-    ShortcutsMidiManager.RecarregarDoBanco;
-    WebControllerServer.OnAction := OnExecutarAcaoRemotaOuAtalho;
-    if G_VMixCfg.WebCtrlEnabled and (Trim(G_VMixCfg.WebCtrlPinHash) <> '') then
-      WebControllerServer.Iniciar(G_VMixCfg.WebCtrlPort, Handle, WebErr);
+    ProjectionManager.RegisterStudioHandler(OnExecutarAcaoRemotaOuAtalho);
+    TargetHwnd := Handle;
+    if (Application <> nil) and (Application.MainForm <> nil) and Application.MainForm.HandleAllocated then
+      TargetHwnd := Application.MainForm.Handle;
+    if (TargetHwnd <> 0) and G_VMixCfg.WebCtrlEnabled and
+       (Trim(G_VMixCfg.WebCtrlPinHash) <> '') and (not WebControllerServer.Running) then
+    begin
+      if Assigned(WebControllerServer.OnAction) then
+        PublicarSnapshotWeb;
+    end;
 
     if (dmDados <> nil) and (not dmDados.qrMaterias.Active) then
       dmDados.qrMaterias.Open;
@@ -1731,8 +1736,8 @@ end;
 
 procedure TFormMaterias.cboMonitoresChange(Sender: TObject);
 begin
-  if FormExibicao <> nil then
-    FormExibicao.ConfigurarMonitor(cboMonitores.ItemIndex);
+  ProjectionManager.DefinirMonitorProgram(cboMonitores.ItemIndex,
+    ProjectionManager.EstaNoArComo(poMateria, Self));
 end;
 
 procedure TFormMaterias.DataSetAfterScroll(IB_Dataset: TIB_Dataset);
@@ -2075,10 +2080,7 @@ begin
 
   PararEspelhoProgramLocal;
 
-  if FormExibicao = nil then
-    Application.CreateForm(TFormExibicao, FormExibicao);
-
-  FormExibicao.ConfigurarMonitor(cboMonitores.ItemIndex);
+  ProjectionManager.AssumirProgram(poMateria, Self, OnProjectionEncerrada, cboMonitores.ItemIndex);
   FormExibicao.ConfigurarPlayerEngine(cboPlayer.ItemIndex);
   FormExibicao.ConfigurarLoop(chkLoopVideo.Checked);
   FormExibicao.ConfigurarCorteInOut(FMarkInProgram, FMarkOutProgram);
@@ -2206,29 +2208,47 @@ begin
   end;
 end;
 
-procedure TFormMaterias.btnFecharExibicaoClick(Sender: TObject);
+procedure TFormMaterias.OnProjectionEncerrada(Sender: TObject;
+  ANovoDono: TProgramOwner);
 begin
   PararEspelhoProgramLocal;
-  if FormExibicao <> nil then
-  begin
-    FormExibicao.DesativarTodosOverlays;
-    FormExibicao.PararExibicao;
-    FormExibicao.Close;
-  end;
   FTipoProgramAtivo := '';
   FCaminhoProgramAtivo := '';
   FTituloProgramAtivo := '';
   FRecNoProgramAtivo := 0;
+  FFTBAtivo := False;
   pnlProgramVideo.Visible := False;
   imgProgram.Visible := True;
   lblHeaderProgram.Caption := 'PROGRAM (AO VIVO) '#149' EM ESPERA';
   lblInfoProgram.Caption := 'Nenhum sinal ativo no Program / Tel'#227'o';
   lblTimeProgram.Caption := '00:00:00 / 00:00:00 / 00:00:00';
   DesenharCardMonitor(imgProgram, 'EM ESPERA (STANDBY)', '', True, True);
-
+  if btnPararLateral <> nil then
+  begin
+    btnPararLateral.Caption := 'FTB [Blackout]';
+    btnPararLateral.ButtonStyle := wbsSecondary;
+  end;
   btnPlayPauseVideo.Caption := '> Reproduzir';
   pbScrubProgram.Invalidate;
   InvalidarDeckAtivo;
+  PublicarSnapshotWeb;
+end;
+
+procedure TFormMaterias.btnFecharExibicaoClick(Sender: TObject);
+begin
+  if ProjectionManager.EstaNoArComo(poMateria, Self) then
+    ProjectionManager.PararProgram(False)
+  else
+  begin
+    PararEspelhoProgramLocal;
+    if FormExibicao <> nil then
+    begin
+      FormExibicao.DesativarTodosOverlays;
+      FormExibicao.PararExibicao(True);
+      FormExibicao.Hide;
+    end;
+    OnProjectionEncerrada(Self, poNone);
+  end;
 end;
 
 { ============================================================================
@@ -3193,7 +3213,8 @@ begin
         begin
           if FormExibicao = nil then
             Application.CreateForm(TFormExibicao, FormExibicao);
-          FormExibicao.ConfigurarMonitor(cboMonitores.ItemIndex);
+          if ProjectionManager.ProgramOwner = poNone then
+            FormExibicao.ConfigurarMonitor(cboMonitores.ItemIndex);
           FormExibicao.ConfigurarChromaOverlay(Ch, FListaCache[I].ChromaAtivo,
             FListaCache[I].ChromaCor, FListaCache[I].ChromaTol);
           FormExibicao.AlternarOverlayCanal(Ch, FListaCache[I].Titulo,
@@ -3640,7 +3661,8 @@ begin
         begin
           if FormExibicao = nil then
             Application.CreateForm(TFormExibicao, FormExibicao);
-          FormExibicao.ConfigurarMonitor(cboMonitores.ItemIndex);
+          if ProjectionManager.ProgramOwner = poNone then
+            FormExibicao.ConfigurarMonitor(cboMonitores.ItemIndex);
           FormExibicao.ConfigurarChromaOverlay(Ch, FListaCache[I].ChromaAtivo,
             FListaCache[I].ChromaCor, FListaCache[I].ChromaTol);
           FormExibicao.AlternarOverlayCanal(Ch, FListaCache[I].Titulo,
@@ -4152,7 +4174,8 @@ procedure TFormMaterias.btnTitulosGCClick(Sender: TObject);
 begin
   if FormExibicao = nil then
     Application.CreateForm(TFormExibicao, FormExibicao);
-  FormExibicao.ConfigurarMonitor(cboMonitores.ItemIndex);
+  if ProjectionManager.ProgramOwner = poNone then
+    FormExibicao.ConfigurarMonitor(cboMonitores.ItemIndex);
   ExecutarDialogoTitulosGC;
   PublicarSnapshotWeb;
 end;
@@ -4161,7 +4184,8 @@ procedure TFormMaterias.btnMultiViewClick(Sender: TObject);
 begin
   if FormExibicao = nil then
     Application.CreateForm(TFormExibicao, FormExibicao);
-  FormExibicao.ConfigurarMonitor(cboMonitores.ItemIndex);
+  if ProjectionManager.ProgramOwner = poNone then
+    FormExibicao.ConfigurarMonitor(cboMonitores.ItemIndex);
   ExecutarDialogoMultiView;
 end;
 
@@ -4184,8 +4208,13 @@ begin
 end;
 
 procedure TFormMaterias.btnPtzWebMidiClick(Sender: TObject);
+var
+  NotifyHwnd: HWND;
 begin
-  ExecutarDialogoPtzEControle(Handle);
+  NotifyHwnd := Handle;
+  if (Application <> nil) and (Application.MainForm <> nil) and Application.MainForm.HandleAllocated then
+    NotifyHwnd := Application.MainForm.Handle;
+  ExecutarDialogoPtzEControle(NotifyHwnd);
   ShortcutsMidiManager.RecarregarDoBanco;
   PublicarSnapshotWeb;
 end;

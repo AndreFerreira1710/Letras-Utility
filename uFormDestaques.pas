@@ -51,7 +51,7 @@ var
 implementation
 
 uses udmDados, uFormCadDestaque, uFormSnippetsCultos, uAbas, uWebDialog,
-     uDestaquesCst, uFormExibicao, uVMixContracts, uGtTitler;
+     uDestaquesCst, uFormExibicao, uVMixContracts, uGtTitler, uProjectionManager;
 
 {$R *.dfm}
 
@@ -271,7 +271,6 @@ var
   ColTit, ColPreg, ColDesc, ColData: TIB_Column;
   Payload: TGtTitlePayload;
   Tit, Preg, DescTxt, DataStr: string;
-  MonIdx: Integer;
 begin
   if not dmDados.qrDestaques.Active or dmDados.qrDestaques.IsEmpty then
   begin
@@ -309,19 +308,7 @@ begin
   else
     Payload.Subhead := DataStr;
 
-  if (FormExibicao <> nil) and FormExibicao.OverlayCanalAtivo(3) and
-     SameText(FormExibicao.TituloOverlayCanal(3), Payload.Headline) then
-  begin
-    FormExibicao.DesativarOverlayCanal(3);
-    Exit;
-  end;
-
-  if FormExibicao = nil then
-    Application.CreateForm(TFormExibicao, FormExibicao);
-  MonIdx := udmDados.G_MonitorPadrao;
-  if MonIdx < 0 then MonIdx := 0;
-  FormExibicao.ConfigurarMonitor(MonIdx);
-  FormExibicao.ExibirTituloOverlayGT(3, Payload);
+  ProjectionManager.AlternarTituloOverlayGT(3, Payload);
 end;
 
 end.

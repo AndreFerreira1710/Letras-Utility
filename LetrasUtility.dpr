@@ -58,7 +58,8 @@ uses
   uWebController in 'uWebController.pas',
   uShortcutsMidi in 'uShortcutsMidi.pas',
   uPtzControl in 'uPtzControl.pas',
-  uVMixDialogs in 'uVMixDialogs.pas';
+  uVMixDialogs in 'uVMixDialogs.pas',
+  uProjectionManager in 'uProjectionManager.pas';
 
 {$R *.res}
 

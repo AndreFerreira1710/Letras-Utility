@@ -12,7 +12,7 @@ uses
 
   StdCtrls, ExtCtrls, ComCtrls, Grids, ShellAPI, IB_Components, IB_Access, IB_Grid,
 
-  uWebButton, uWebLabel, uWebPanel, uWebGrid, uWebInput, uWebTabBar, uWebToggle, uWebListBox;
+  uWebButton, uWebLabel, uWebPanel, uWebGrid, uWebInput, uWebTabBar, uWebToggle, uWebListBox, uProjectionManager;
 
 
 
@@ -830,7 +830,8 @@ type
 
       ACorTexto: TColor; AFonteTam: Integer);
 
-    procedure OnTelaoKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+        procedure OnTelaoKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure OnProjectionEncerrada(Sender: TObject; ANovoDono: TProgramOwner);
 
     procedure AtualizarEstiloBotoesTestamento;
 
@@ -1415,8 +1416,10 @@ procedure TFormBibliaMens.FormDestroy(Sender: TObject);
 
 begin
 
-  if FormExibicao <> nil then
-
+    if ProjectionManager.EstaNoArComo(poBiblia, Self) or
+     ProjectionManager.EstaNoArComo(poMensagem, Self) then
+    ProjectionManager.PararProgram(True)
+  else if FormExibicao <> nil then
     FormExibicao.OnKeyDownExibicao := nil;
 
 
@@ -2050,16 +2053,11 @@ procedure TFormBibliaMens.cboMonitoresChange(Sender: TObject);
 
 begin
 
-  if cboMonitores.ItemIndex >= 0 then
-
+    if cboMonitores.ItemIndex >= 0 then
   begin
-
-    udmDados.G_MonitorPadrao := cboMonitores.ItemIndex;
-
+    ProjectionManager.DefinirMonitorProgram(cboMonitores.ItemIndex, FTelaoAtivo);
     if FTelaoAtivo and (FormExibicao <> nil) and FormExibicao.Visible then
-
       ProjetarPreviewAtual(False);
-
   end;
 
 end;
@@ -3058,53 +3056,44 @@ end;
 
 
 
-procedure TFormBibliaMens.ProjetarPreviewAtual(AAtivarJanelaTelao: Boolean);
-
-var
-
-  BmpTelao: TBitmap;
-
-  MonIdx: Integer;
-
+procedure TFormBibliaMens.OnProjectionEncerrada(Sender: TObject;
+  ANovoDono: TProgramOwner);
 begin
+  FTelaoAtivo := False;
+  FBlackoutAtivo := False;
+  AtualizarMonitorProgram;
+end;
 
+procedure TFormBibliaMens.ProjetarPreviewAtual(AAtivarJanelaTelao: Boolean);
+var
+  BmpTelao: TBitmap;
+  MonIdx: Integer;
+  Dono: TProgramOwner;
+begin
   if Trim(FPreviewTexto) = '' then Exit;
 
-
-
   FProgRef := FPreviewRef;
-
   FProgTestamento := FPreviewTestamento;
-
   FProgNomeLivro := FPreviewNomeLivro;
-
   FProgCapitulo := FPreviewCapitulo;
-
   FProgVersiculo := FPreviewVersiculo;
-
   FProgTexto := FPreviewTexto;
 
-
+  if (pgcBibliaMens <> nil) and
+     ((pgcBibliaMens.ActivePage = tsMensagens) or
+      (pgcBibliaMens.ActivePage = tsBuscaMensagens) or
+      (pgcBibliaMens.ActivePage = tsEstudo)) then
+    Dono := poMensagem
+  else
+    Dono := poBiblia;
 
   FTelaoAtivo := True;
-
   FBlackoutAtivo := False;
 
-
-
-  if FormExibicao = nil then
-
-    Application.CreateForm(TFormExibicao, FormExibicao);
-
-
-
   MonIdx := cboMonitores.ItemIndex;
-
-  if MonIdx < 0 then MonIdx := udmDados.G_MonitorPadrao;
-
-  FormExibicao.ConfigurarMonitor(MonIdx);
-
-  FormExibicao.OnKeyDownExibicao := OnTelaoKeyDown;
+  if MonIdx < 0 then MonIdx := ProjectionManager.ObterMonitorProgram;
+  ProjectionManager.AssumirProgram(Dono, Self, OnProjectionEncerrada, MonIdx);
+  ProjectionManager.RegistrarKeyDownTelao(OnTelaoKeyDown);
 
 
 
@@ -3539,25 +3528,18 @@ end;
 
 
 procedure TFormBibliaMens.btnFecharExibicaoClick(Sender: TObject);
-
 begin
-
   FTelaoAtivo := False;
-
   FBlackoutAtivo := False;
-
-  if (FormExibicao <> nil) and FormExibicao.Visible then
-
+  if ProjectionManager.EstaNoArComo(poBiblia, Self) or
+     ProjectionManager.EstaNoArComo(poMensagem, Self) then
+    ProjectionManager.PararProgram(True)
+  else if (FormExibicao <> nil) and FormExibicao.Visible then
   begin
-
-    FormExibicao.PararExibicao;
-
-    FormExibicao.Close;
-
+    FormExibicao.PararExibicao(False);
+    FormExibicao.Hide;
   end;
-
   AtualizarMonitorProgram;
-
 end;
 
 
@@ -7719,21 +7701,9 @@ begin
     Payload.Headline := Trim(FPreviewNomeLivro);
   Payload.Subhead := StringReplace(Trim(FPreviewTexto), #13#10, ' ', [rfReplaceAll]);
 
-  if (FormExibicao <> nil) and FormExibicao.OverlayCanalAtivo(3) and
-     SameText(FormExibicao.TituloOverlayCanal(3), Payload.Headline) then
-  begin
-    FormExibicao.DesativarOverlayCanal(3);
-    Exit;
-  end;
-
-  if FormExibicao = nil then
-    Application.CreateForm(TFormExibicao, FormExibicao);
-
-  MonIdx := cboMonitores.ItemIndex;
-  if MonIdx < 0 then MonIdx := udmDados.G_MonitorPadrao;
-  if MonIdx < 0 then MonIdx := 0;
-  FormExibicao.ConfigurarMonitor(MonIdx);
-  FormExibicao.ExibirTituloOverlayGT(3, Payload);
+    MonIdx := cboMonitores.ItemIndex;
+  if MonIdx < 0 then MonIdx := ProjectionManager.ObterMonitorProgram;
+  ProjectionManager.AlternarTituloOverlayGT(3, Payload, MonIdx);
 end;
 
 end.

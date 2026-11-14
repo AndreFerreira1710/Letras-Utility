@@ -13,7 +13,7 @@ uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, ExtCtrls, Math,
   uWebIcons, uWebButton, uWebLabel, uWebPanel, uWebInput,
-  uVMixContracts, uHinoSlideEngine;
+  uVMixContracts, uHinoSlideEngine, uProjectionManager;
 
 type
   TFormApresentadorHino = class(TForm)
@@ -122,6 +122,7 @@ type
     procedure AtualizarTextosResponsivosHeader;
     procedure AtualizarCabecalhoEControles;
     procedure SincronizarComOutrosPresenters;
+    procedure OnProjectionEncerrada(Sender: TObject; ANovoDono: TProgramOwner);
     function ObterMonitorAlvo: Integer;
     function SlideIndexPorPonto(X, Y: Integer): Integer;
     function RetanguloCardPorIndice(AIdx: Integer): TRect;
@@ -342,11 +343,9 @@ begin
     G_PresentersAbertos.Remove(Self);
 
   if G_ActiveHinoPresenter = Self then
-  begin
     G_ActiveHinoPresenter := nil;
-    if (FormExibicao <> nil) then
-      FormExibicao.OnKeyDownExibicao := nil;
-  end;
+  if ProjectionManager.EstaNoArComo(poHino, Self) then
+    ProjectionManager.PararProgram(True);
 
   LimparThumbnails;
   FreeAndNil(FThumbBmps);
@@ -426,12 +425,10 @@ begin
   if cboMonitores.ItemIndex >= 0 then
   begin
     FCfgGeral.MonitorHinos := cboMonitores.ItemIndex;
-    udmDados.G_MonitorPadrao := cboMonitores.ItemIndex;
+    ProjectionManager.DefinirMonitorProgram(cboMonitores.ItemIndex,
+      FEstaNoAr and (G_ActiveHinoPresenter = Self));
     if FEstaNoAr and (G_ActiveHinoPresenter = Self) and (FormExibicao <> nil) then
-    begin
-      FormExibicao.ConfigurarMonitor(ObterMonitorAlvo);
       ProjetarSlideNoTelao(FLiveSlideIdx, False);
-    end;
   end;
   FocarParaAtalhos;
 end;
@@ -1458,6 +1455,16 @@ begin
   end;
 end;
 
+procedure TFormApresentadorHino.OnProjectionEncerrada(Sender: TObject;
+  ANovoDono: TProgramOwner);
+begin
+  if G_ActiveHinoPresenter = Self then
+    G_ActiveHinoPresenter := nil;
+  FBlackout := False;
+  FFundoLimpo := False;
+  NotificarPerdaTelao;
+end;
+
 procedure TFormApresentadorHino.ProjetarSlideNoTelao(ASlideIdx: Integer;
   AComTransicao: Boolean);
 var
@@ -1476,12 +1483,9 @@ begin
     SincronizarComOutrosPresenters;
   G_ActiveHinoPresenter := Self;
 
-  if FormExibicao = nil then
-    Application.CreateForm(TFormExibicao, FormExibicao);
-
+  ProjectionManager.AssumirProgram(poHino, Self, OnProjectionEncerrada, ObterMonitorAlvo);
   TelaoJaVisivel := FormExibicao.Visible and (not FormExibicao.VideoAberto);
-  FormExibicao.ConfigurarMonitor(ObterMonitorAlvo);
-  FormExibicao.OnKeyDownExibicao := OnTelaoKeyDown;
+  ProjectionManager.RegistrarKeyDownTelao(OnTelaoKeyDown);
 
   BmpTelao := TBitmap.Create;
   try
@@ -1547,10 +1551,12 @@ begin
   if G_ActiveHinoPresenter = Self then
     G_ActiveHinoPresenter := nil;
 
-  if FormExibicao <> nil then
+  if ProjectionManager.EstaNoArComo(poHino, Self) then
+    ProjectionManager.PararProgram(True)
+  else if FormExibicao <> nil then
   begin
     FormExibicao.OnKeyDownExibicao := nil;
-    FormExibicao.PararExibicao;
+    FormExibicao.PararExibicao(False);
     FormExibicao.Hide;
   end;
 

@@ -42,6 +42,8 @@ type
     FItems: TAtalhoArray;
     FOnExecuteAction: TExecutarAtalhoEvent;
     FHotKeysAtivos: Boolean;
+    FRegisteredCount: Integer;
+    function GetMidiAberto: Boolean;
     procedure WndProcCallback(var Msg: TMessage);
     procedure ProcessarMensagemMidi(AParam1: DWORD);
     procedure LimparGlobalHotKeys;
@@ -61,7 +63,8 @@ type
     function ExcluirAtalho(AIdAtalho: Integer): Boolean;
 
     property OnExecuteAction: TExecutarAtalhoEvent read FOnExecuteAction write FOnExecuteAction;
-    property MidiAberto: Boolean read FHotKeysAtivos;
+    property MidiAberto: Boolean read GetMidiAberto;
+    property HotKeysAtivos: Boolean read FHotKeysAtivos;
   end;
 
 function ShortcutsMidiManager: TVMixShortcutsMidiManager;
@@ -97,7 +100,13 @@ begin
   FMidiHandle := 0;
   FMidiDeviceIndex := -1;
   FHotKeysAtivos := False;
+  FRegisteredCount := 0;
   SetLength(FItems, 0);
+end;
+
+function TVMixShortcutsMidiManager.GetMidiAberto: Boolean;
+begin
+  Result := FMidiHandle <> 0;
 end;
 
 destructor TVMixShortcutsMidiManager.Destroy;
@@ -168,7 +177,12 @@ procedure TVMixShortcutsMidiManager.RecarregarDoBanco;
 var
   qr: TIB_Query;
   Cnt: Integer;
+  WasHotKeysAtivos: Boolean;
 begin
+  WasHotKeysAtivos := FHotKeysAtivos;
+  if WasHotKeysAtivos then
+    LimparGlobalHotKeys;
+
   SetLength(FItems, 0);
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
 
@@ -205,6 +219,9 @@ begin
   finally
     qr.Free;
   end;
+
+  if WasHotKeysAtivos then
+    AtivarGlobalHotKeys(True);
 end;
 
 function TVMixShortcutsMidiManager.ListarDispositivosMidi(ALista: TStrings): Integer;
@@ -271,11 +288,12 @@ procedure TVMixShortcutsMidiManager.LimparGlobalHotKeys;
 var
   I: Integer;
 begin
-  if FMsgWnd <> 0 then
+  if (FMsgWnd <> 0) and (FRegisteredCount > 0) then
   begin
-    for I := 0 to Length(FItems) - 1 do
+    for I := 0 to FRegisteredCount - 1 do
       UnregisterHotKey(FMsgWnd, 9000 + I);
   end;
+  FRegisteredCount := 0;
   FHotKeysAtivos := False;
 end;
 
@@ -287,6 +305,7 @@ begin
   LimparGlobalHotKeys;
   if not AEnable then Exit;
 
+  FRegisteredCount := Length(FItems);
   for I := 0 to Length(FItems) - 1 do
   begin
     if FItems[I].Ativo and SameText(FItems[I].Origem, 'TECLADO') and (FItems[I].CodigoTecla > 0) then

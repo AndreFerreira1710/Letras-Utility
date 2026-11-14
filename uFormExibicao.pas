@@ -108,7 +108,7 @@ type
     procedure ExibirVideoEmPainel(const ACaminho: string; APainelDestino: TWinControl; AStartSec: Double = 0);
     procedure TransferirVideoParaTelao;
     procedure TransferirVideoParaPainel(APainelDestino: TWinControl);
-    procedure PararExibicao;
+    procedure PararExibicao(ALimparOverlays: Boolean = True);
     procedure AtualizarEstadoPlayer;
     procedure AtualizarEstadoVLC; { Mantido por compatibilidade de assinatura }
 
@@ -167,6 +167,9 @@ var
 function FormatarTempoSegundos(TotalSegundos: Integer): string;
 
 implementation
+
+uses
+  uProjectionManager;
 
 {$R *.dfm}
 
@@ -413,6 +416,7 @@ begin
   WindowState := wsNormal;
   FMonitorRect := Rect(Mon.Left, Mon.Top, Mon.Left + Mon.Width, Mon.Top + Mon.Height);
   SetBounds(Mon.Left, Mon.Top, Mon.Width, Mon.Height);
+  ReposicionarOverlaysAtivos;
 end;
 
 procedure TFormExibicao.FormResize(Sender: TObject);
@@ -486,9 +490,12 @@ var
 begin
   if ABitmap = nil then Exit;
   if FVideoAberto then
-    PararExibicao;
+    PararExibicao(False);
   tmrLiveCapture.Enabled := False;
   FLiveCapturaAtiva := False;
+  if ABitmap <> FMultiViewBmp then
+    FMultiViewAtivo := False;
+  FHostPainel := nil;
 
   pnlHud.Visible := False;
   pnlVideo.Visible := False;
@@ -507,6 +514,7 @@ begin
     Flags);
   if AAtivarJanela then
     BringToFront;
+  ReposicionarOverlaysAtivos;
 end;
 
 procedure TFormExibicao.ExibirVideo(const ACaminho: string; AStartSec: Double);
@@ -772,19 +780,21 @@ begin
     Result := '';
 end;
 
-procedure TFormExibicao.PararExibicao;
+procedure TFormExibicao.PararExibicao(ALimparOverlays: Boolean);
 begin
   tmrLiveCapture.Enabled := False;
   FLiveCapturaAtiva := False;
   FMultiViewAtivo := False;
   FLiveSpec := '';
+  FFTBAtivo := False;
   if FDSPlayer <> nil then
     FDSPlayer.Fechar;
   if FOverlayTransicao <> nil then
     FOverlayTransicao.DefinirAlpha(0, Rect(0, 0, 0, 0));
   if FOverlayFTB <> nil then
     FOverlayFTB.DefinirAlpha(0, Rect(0, 0, 0, 0));
-  DesativarTodosOverlays;
+  if ALimparOverlays then
+    DesativarTodosOverlays;
 
   FVideoAberto := False;
   FHostPainel := nil;
@@ -1072,13 +1082,18 @@ end;
 procedure TFormExibicao.FormClose(Sender: TObject; var Action: TCloseAction);
 begin
   Action := caHide;
+  if not ProjectionManager.EncerrandoSilencioso then
+  begin
+    PararExibicao(True);
+    ProjectionManager.NotificarUsuarioFechouTelao;
+  end;
 end;
 
 procedure TFormExibicao.FormDestroy(Sender: TObject);
 var
   I: Integer;
 begin
-  PararExibicao;
+  PararExibicao(True);
   FreeAndNil(tmrLiveCapture);
   FreeAndNil(FMultiViewBmp);
   for I := 1 to 4 do
@@ -1090,7 +1105,6 @@ end;
 
 procedure TFormExibicao.imgExibicaoDblClick(Sender: TObject);
 begin
-  PararExibicao;
   Close;
 end;
 

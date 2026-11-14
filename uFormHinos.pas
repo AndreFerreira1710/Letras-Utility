@@ -153,7 +153,7 @@ implementation
 
 uses udmDados, uFormGeradorHino, uWebDialog, uFormImpressaoHino, uAbas,
      uFormFiltroHinariosDtSearch, uFormExibicao, uVMixContracts, uGtTitler,
-     uHinoSlideEngine, uFormApresentadorHino;
+     uHinoSlideEngine, uFormApresentadorHino, uProjectionManager;
 
 {$R *.dfm}
 
@@ -2224,12 +2224,12 @@ begin
     end;
     grdHinos.SetFocus;
   end
-  else if Key = VK_F4 then
+  else if (Key = VK_F4) and (Shift = []) then
   begin
     Key := 0;
     btnFiltroDtSearchClick(nil);
   end
-  else if Key = VK_F2 then
+  else if (Key = VK_F2) and (Shift = []) then
   begin
     Key := 0;
     btnGerarHinoClick(nil);
@@ -2253,12 +2253,12 @@ begin
     Key := 0;
     AbrirHinoAtual;
   end
-  else if Key = VK_F4 then
+  else if (Key = VK_F4) and (Shift = []) then
   begin
     Key := 0;
     btnFiltroDtSearchClick(nil);
   end
-  else if Key = VK_F2 then
+  else if (Key = VK_F2) and (Shift = []) then
   begin
     Key := 0;
     btnGerarHinoClick(nil);
@@ -2377,7 +2377,7 @@ var
   Payload: TGtTitlePayload;
   Num, Tit, Aut, Hin, Trecho: string;
   Card0: TCardBlocoHino;
-  MonIdx, J: Integer;
+  J: Integer;
 begin
   Tit := Trim(FPrevTitulo);
   Num := Trim(FPrevNumero);
@@ -2430,19 +2430,7 @@ begin
   else
     Payload.Subhead := Hin;
 
-  if (FormExibicao <> nil) and FormExibicao.OverlayCanalAtivo(3) and
-     SameText(FormExibicao.TituloOverlayCanal(3), Payload.Headline) then
-  begin
-    FormExibicao.DesativarOverlayCanal(3);
-    Exit;
-  end;
-
-  if FormExibicao = nil then
-    Application.CreateForm(TFormExibicao, FormExibicao);
-  MonIdx := udmDados.G_MonitorPadrao;
-  if MonIdx < 0 then MonIdx := 0;
-  FormExibicao.ConfigurarMonitor(MonIdx);
-  FormExibicao.ExibirTituloOverlayGT(3, Payload);
+  ProjectionManager.AlternarTituloOverlayGT(3, Payload);
 end;
 
 end.

@@ -1763,8 +1763,9 @@ type
     edtWebPort: TWebEdit;
     lstOmt: TListBox;
     // MIDI & Shortcuts
-    cboMidiDev, cboAtalhoOrig, cboAtalhoAcao: TWebComboBox;
-    edtTeclaCod, edtAtalhoParam, edtAtalhoDesc: TWebEdit;
+    FSelectedAtalhoId: Integer;
+    cboMidiDev, cboAtalhoOrig, cboAtalhoMod, cboAtalhoAcao: TWebComboBox;
+    edtTeclaCod, edtMidiCanal, edtMidiNota, edtAtalhoParam, edtAtalhoDesc: TWebEdit;
     chkGlobalHotkeys: TWebToggle;
     lstAtalhos: TListBox;
     AtalhosArr: TAtalhoArray;
@@ -1795,6 +1796,9 @@ type
     procedure AbrirMidiClick(Sender: TObject);
     procedure FecharMidiClick(Sender: TObject);
     procedure GlobalHotkeysClick(Sender: TObject);
+    procedure lstAtalhosClick(Sender: TObject);
+    procedure OrigemAtalhoChange(Sender: TObject);
+    procedure NovoAtalhoClick(Sender: TObject);
     procedure SalvarAtalhoClick(Sender: TObject);
     procedure ExcluirAtalhoClick(Sender: TObject);
     procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -2006,18 +2010,120 @@ begin
   end;
 end;
 
+function ModIdxParaMask(AIdx: Integer): Byte;
+begin
+  case AIdx of
+    1: Result := 1; { Alt }
+    2: Result := 2; { Ctrl }
+    3: Result := 4; { Shift }
+    4: Result := 3; { Ctrl+Alt }
+    5: Result := 6; { Ctrl+Shift }
+    6: Result := 5; { Alt+Shift }
+  else
+    Result := 0;
+  end;
+end;
+
+function ModMaskParaIdx(AMask: Byte): Integer;
+begin
+  case AMask of
+    1: Result := 1;
+    2: Result := 2;
+    4: Result := 3;
+    3: Result := 4;
+    6: Result := 5;
+    5: Result := 6;
+  else
+    Result := 0;
+  end;
+end;
+
+function ModMaskParaTexto(AMask: Byte): string;
+begin
+  Result := '';
+  if (AMask and 2) <> 0 then Result := Result + 'Ctrl+';
+  if (AMask and 4) <> 0 then Result := Result + 'Shift+';
+  if (AMask and 1) <> 0 then Result := Result + 'Alt+';
+  if Result = '' then
+    Result := 'SemMod'
+  else
+    Delete(Result, Length(Result), 1);
+end;
+
 procedure TDlgPtzControle.RecarregarAtalhos;
 var
   I: Integer;
 begin
   ShortcutsMidiManager.RecarregarDoBanco;
   AtalhosArr := ShortcutsMidiManager.ObterAtalhos;
+  FSelectedAtalhoId := 0;
   lstAtalhos.Items.Clear;
   for I := 0 to High(AtalhosArr) do
-    lstAtalhos.Items.Add(Format('[%s] Cod=%d Mod=%d Ch=%d Nota=%d -> %s(%s) | %s',
-      [AtalhosArr[I].Origem, AtalhosArr[I].CodigoTecla, AtalhosArr[I].Modificador,
-       AtalhosArr[I].CanalMidi, AtalhosArr[I].NotaMidi, AtalhosArr[I].Acao,
-       AtalhosArr[I].Parametro, AtalhosArr[I].Descricao]));
+  begin
+    if SameText(AtalhosArr[I].Origem, 'MIDI') then
+      lstAtalhos.Items.Add(Format('[MIDI] Ch=%d Nota=%d -> %s(%s) | %s',
+        [AtalhosArr[I].CanalMidi, AtalhosArr[I].NotaMidi,
+         AtalhosArr[I].Acao, AtalhosArr[I].Parametro, AtalhosArr[I].Descricao]))
+    else
+      lstAtalhos.Items.Add(Format('[TECLADO] %s + VK=%d -> %s(%s) | %s',
+        [ModMaskParaTexto(AtalhosArr[I].Modificador), AtalhosArr[I].CodigoTecla,
+         AtalhosArr[I].Acao, AtalhosArr[I].Parametro, AtalhosArr[I].Descricao]));
+  end;
+  if chkGlobalHotkeys <> nil then
+    chkGlobalHotkeys.Checked := ShortcutsMidiManager.HotKeysAtivos;
+end;
+
+procedure TDlgPtzControle.OrigemAtalhoChange(Sender: TObject);
+var
+  EhMidi: Boolean;
+begin
+  EhMidi := SameText(Trim(cboAtalhoOrig.Text), 'MIDI');
+  cboAtalhoMod.Enabled := not EhMidi;
+  edtTeclaCod.Enabled := not EhMidi;
+  edtMidiCanal.Enabled := EhMidi;
+  edtMidiNota.Enabled := EhMidi;
+end;
+
+procedure TDlgPtzControle.NovoAtalhoClick(Sender: TObject);
+begin
+  FSelectedAtalhoId := 0;
+  lstAtalhos.ItemIndex := -1;
+  cboAtalhoOrig.ItemIndex := 0;
+  cboAtalhoMod.ItemIndex := 5; { Ctrl+Shift }
+  edtTeclaCod.Text := '116';
+  edtMidiCanal.Text := '1';
+  edtMidiNota.Text := '60';
+  cboAtalhoAcao.ItemIndex := 0;
+  edtAtalhoParam.Text := '';
+  edtAtalhoDesc.Text := 'Atalho Personalizado';
+  OrigemAtalhoChange(Self);
+end;
+
+procedure TDlgPtzControle.lstAtalhosClick(Sender: TObject);
+var
+  Sel, Idx: Integer;
+begin
+  Sel := lstAtalhos.ItemIndex;
+  if (Sel < 0) or (Sel > High(AtalhosArr)) then Exit;
+
+  FSelectedAtalhoId := AtalhosArr[Sel].IdAtalho;
+  if SameText(AtalhosArr[Sel].Origem, 'MIDI') then
+    cboAtalhoOrig.ItemIndex := 1
+  else
+    cboAtalhoOrig.ItemIndex := 0;
+
+  cboAtalhoMod.ItemIndex := ModMaskParaIdx(AtalhosArr[Sel].Modificador);
+  edtTeclaCod.Text := IntToStr(AtalhosArr[Sel].CodigoTecla);
+  edtMidiCanal.Text := IntToStr(Max(1, AtalhosArr[Sel].CanalMidi));
+  edtMidiNota.Text := IntToStr(AtalhosArr[Sel].NotaMidi);
+
+  Idx := cboAtalhoAcao.Items.IndexOf(AtalhosArr[Sel].Acao);
+  if Idx >= 0 then
+    cboAtalhoAcao.ItemIndex := Idx;
+
+  edtAtalhoParam.Text := AtalhosArr[Sel].Parametro;
+  edtAtalhoDesc.Text := AtalhosArr[Sel].Descricao;
+  OrigemAtalhoChange(Self);
 end;
 
 procedure TDlgPtzControle.AbrirMidiClick(Sender: TObject);
@@ -2050,18 +2156,21 @@ var
   R: TAtalhoRegistro;
 begin
   FillChar(R, SizeOf(R), 0);
-  R.Origem := Trim(cboAtalhoOrig.Text);
+  R.IdAtalho := FSelectedAtalhoId;
+  R.Origem := UpperCase(Trim(cboAtalhoOrig.Text));
   if SameText(R.Origem, 'MIDI') then
   begin
-    R.CanalMidi := EnsureRange(StrToIntDef(edtTeclaCod.Text, 1), 1, 16);
-    R.NotaMidi := EnsureRange(StrToIntDef(edtAtalhoParam.Text, 60), 0, 127);
+    R.CanalMidi := EnsureRange(StrToIntDef(edtMidiCanal.Text, 1), 1, 16);
+    R.NotaMidi := EnsureRange(StrToIntDef(edtMidiNota.Text, 60), 0, 127);
+    R.Parametro := Trim(edtAtalhoParam.Text);
   end
   else
   begin
-    R.CodigoTecla := StrToIntDef(edtTeclaCod.Text, 112);
+    R.CodigoTecla := Word(EnsureRange(StrToIntDef(edtTeclaCod.Text, 116), 1, 255));
+    R.Modificador := ModIdxParaMask(cboAtalhoMod.ItemIndex);
     R.Parametro := Trim(edtAtalhoParam.Text);
   end;
-  R.Acao := Trim(cboAtalhoAcao.Text);
+  R.Acao := UpperCase(Trim(cboAtalhoAcao.Text));
   R.Descricao := Trim(edtAtalhoDesc.Text);
   R.Ativo := True;
   if ShortcutsMidiManager.AdicionarOuAtualizarAtalho(R) then
@@ -2177,31 +2286,48 @@ begin
       D.chkGlobalHotkeys := CreateStudioToggle(D.Frm, D.TabMidi, 610, 36, 206, 'Atalhos Globais Windows', False);
       D.chkGlobalHotkeys.OnClick := D.GlobalHotkeysClick;
 
-      D.lstAtalhos := CreateDarkListBox(D.Frm, D.TabMidi, 16, 78, 796, 186);
+      D.lstAtalhos := CreateDarkListBox(D.Frm, D.TabMidi, 16, 74, 796, 152);
+      D.lstAtalhos.OnClick := D.lstAtalhosClick;
 
-      CreateStudioLabel(D.Frm, D.TabMidi, 16, 274, 110, 'ORIGEM', SColorMuted, 8, True);
-      CreateStudioLabel(D.Frm, D.TabMidi, 134, 274, 110, 'TECLA VK / CH', SColorMuted, 8, True);
-      CreateStudioLabel(D.Frm, D.TabMidi, 252, 274, 140, 'ACAO DO ESTUDIO', SColorMuted, 8, True);
-      CreateStudioLabel(D.Frm, D.TabMidi, 400, 274, 120, 'PARAM / NOTA', SColorMuted, 8, True);
-      CreateStudioLabel(D.Frm, D.TabMidi, 528, 274, 280, 'DESCRICAO', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabMidi, 16, 234, 92, 'ORIGEM', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabMidi, 116, 234, 140, 'MODIFICADOR', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabMidi, 264, 234, 80, 'TECLA VK', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabMidi, 352, 234, 72, 'CH MIDI', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabMidi, 432, 234, 76, 'NOTA MIDI', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabMidi, 516, 234, 296, 'ACAO DO ESTUDIO', SColorMuted, 8, True);
 
-      D.cboAtalhoOrig := CreateStudioCombo(D.Frm, D.TabMidi, 16, 294, 110);
+      D.cboAtalhoOrig := CreateStudioCombo(D.Frm, D.TabMidi, 16, 252, 92);
       D.cboAtalhoOrig.Items.CommaText := 'TECLADO,MIDI';
       D.cboAtalhoOrig.ItemIndex := 0;
-      D.edtTeclaCod := CreateStudioEdit(D.Frm, D.TabMidi, 134, 294, 110, '116');
-      D.cboAtalhoAcao := CreateStudioCombo(D.Frm, D.TabMidi, 252, 294, 140);
+      D.cboAtalhoOrig.OnChange := D.OrigemAtalhoChange;
+
+      D.cboAtalhoMod := CreateStudioCombo(D.Frm, D.TabMidi, 116, 252, 140);
+      D.cboAtalhoMod.Items.CommaText := 'Nenhum,Alt,Ctrl,Shift,Ctrl+Alt,Ctrl+Shift,Alt+Shift';
+      D.cboAtalhoMod.ItemIndex := 5;
+
+      D.edtTeclaCod := CreateStudioEdit(D.Frm, D.TabMidi, 264, 252, 80, '116');
+      D.edtMidiCanal := CreateStudioEdit(D.Frm, D.TabMidi, 352, 252, 72, '1');
+      D.edtMidiNota := CreateStudioEdit(D.Frm, D.TabMidi, 432, 252, 76, '60');
+
+      D.cboAtalhoAcao := CreateStudioCombo(D.Frm, D.TabMidi, 516, 252, 296);
       D.cboAtalhoAcao.Items.CommaText := 'TAKE_FADE,CUT,FTB,OVERLAY_TOGGLE,REC_TOGGLE,SELECT_PREVIEW';
       D.cboAtalhoAcao.ItemIndex := 0;
-      D.edtAtalhoParam := CreateStudioEdit(D.Frm, D.TabMidi, 400, 294, 120, '');
-      D.edtAtalhoDesc := CreateStudioEdit(D.Frm, D.TabMidi, 528, 294, 284, 'Atalho Personalizado');
 
-      CreateStudioBtn(D.Frm, D.TabMidi, 16, 340, 220, 34, 'Adicionar / Salvar Atalho', wbsPrimary, D.SalvarAtalhoClick);
-      CreateStudioBtn(D.Frm, D.TabMidi, 246, 340, 180, 34, 'Excluir Selecionado', wbsDarkDanger, D.ExcluirAtalhoClick);
+      CreateStudioLabel(D.Frm, D.TabMidi, 16, 288, 210, 'PARAMETRO (CANAL / ID)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabMidi, 234, 288, 442, 'DESCRICAO DO ATALHO', SColorMuted, 8, True);
+      D.edtAtalhoParam := CreateStudioEdit(D.Frm, D.TabMidi, 16, 306, 210, '');
+      D.edtAtalhoDesc := CreateStudioEdit(D.Frm, D.TabMidi, 234, 306, 442, 'Atalho Personalizado');
+      CreateStudioBtn(D.Frm, D.TabMidi, 684, 304, 128, 30, 'Novo / Limpar', wbsDarkSlate, D.NovoAtalhoClick);
+
+      CreateStudioBtn(D.Frm, D.TabMidi, 16, 350, 240, 34, 'Salvar / Atualizar Atalho', wbsPrimary, D.SalvarAtalhoClick);
+      CreateStudioBtn(D.Frm, D.TabMidi, 266, 350, 180, 34, 'Excluir Selecionado', wbsDarkDanger, D.ExcluirAtalhoClick);
 
       CreateStudioBtn(D.Frm, D.Frm, 726, 514, 120, 34, 'Fechar', wbsDarkSlate).ModalResult := mrCancel;
 
       D.CarregarCameras;
       D.RefreshWebNdiStatus;
+      D.RecarregarAtalhos;
+      D.OrigemAtalhoChange(D.Frm);
       D.Frm.ShowModal;
     finally
       D.Frm.Free;

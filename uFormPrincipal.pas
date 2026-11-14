@@ -5,7 +5,7 @@ interface
 uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, ExtCtrls, ComCtrls, IB_Components, IB_Access,
-  uWebButton, uWebLabel, uWebPanel, uWebInput, uWebTabBar;
+  uWebButton, uWebLabel, uWebPanel, uWebInput, uWebTabBar, uWebController;
 
 type
   TFilaMateriaItem = record
@@ -235,6 +235,9 @@ type
     procedure pbAcervoPaint(Sender: TObject);
     procedure pbAcervoMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure pbAcervoMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure WMVmixWebAction(var Msg: TMessage); message WM_VMIX_WEB_ACTION;
+    procedure FormGlobalKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure OnGlobalStudioAction(const AAcao, AParam: string);
   public
     property TelemetryKPIs: TSistemaKPIs read FKPIs write FKPIs;
     procedure RefreshCockpitUI;
@@ -256,7 +259,10 @@ uses
   uFormExibicao,
   uAtualizaRelease,
   uAbas,
-  uWebDialog;
+  uWebDialog,
+  uVMixContracts,
+  uShortcutsMidi,
+  uProjectionManager;
 
 {$R *.dfm}
 
@@ -738,6 +744,7 @@ end;
 procedure TFormPrincipal.FormCreate(Sender: TObject);
 var
   I: Integer;
+  WebErr: string;
 begin
   for I := 1 to 5 do
   begin
@@ -747,10 +754,18 @@ begin
   FKPIs.VersaoSistema := VERSAO_SISTEMA_ATUAL;
   FKPIs.ReleaseBanco := ULTIMA_RELEASE_CODIGO;
   FTickStatus := 0;
+  KeyPreview := True;
+  OnKeyDown := FormGlobalKeyDown;
   GerenciadorAbas.Inicializar(pgcAbas, tabPrincipal);
   OnDestroy := FormDestroy;
   ConfigurarTemaEstiloA;
   InicializarBentoCockpit;
+
+  ShortcutsMidiManager.OnExecuteAction := OnGlobalStudioAction;
+  ShortcutsMidiManager.RecarregarDoBanco;
+  WebControllerServer.OnAction := OnGlobalStudioAction;
+  if G_VMixCfg.WebCtrlEnabled and (Trim(G_VMixCfg.WebCtrlPinHash) <> '') then
+    WebControllerServer.Iniciar(G_VMixCfg.WebCtrlPort, Handle, WebErr);
 end;
 
 procedure TFormPrincipal.FormResize(Sender: TObject);
@@ -2784,8 +2799,31 @@ begin
   Application.Terminate;
 end;
 
+procedure TFormPrincipal.WMVmixWebAction(var Msg: TMessage);
+begin
+  WebControllerServer.ProcessarFilaAcoes;
+end;
+
+procedure TFormPrincipal.FormGlobalKeyDown(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+begin
+  if ShortcutsMidiManager.ProcessarTeclaFormulario(Key, Shift) then
+    Key := 0;
+end;
+
+procedure TFormPrincipal.OnGlobalStudioAction(const AAcao, AParam: string);
+begin
+  ProjectionManager.DespacharAcaoRemota(AAcao, AParam);
+end;
+
 procedure TFormPrincipal.FormDestroy(Sender: TObject);
 begin
+  ProjectionManager.UnregisterStudioHandler(nil);
+  WebControllerServer.OnAction := nil;
+  WebControllerServer.Parar;
+  ShortcutsMidiManager.OnExecuteAction := nil;
+  ShortcutsMidiManager.AtivarGlobalHotKeys(False);
+  ShortcutsMidiManager.FecharMidiDevice;
   if GerenciadorAbas <> nil then
     GerenciadorAbas.Finalizar;
 end;
