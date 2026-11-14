@@ -6,7 +6,7 @@ uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, ExtCtrls, CheckLst, IB_Components, IB_Access,
   uWebButton, uWebLabel, uWebPanel, uWebInput, uWebToggle, uWebRadioGroup,
-  uWebListBox, uWebCheckListBox;
+  uWebListBox, uWebCheckListBox, uDtSearchEngine;
 
 type
   TFormFiltroHinariosDtSearch = class(TForm)
@@ -29,6 +29,10 @@ type
     chkSinonimos: TWebToggle;
     chkStemming: TWebToggle;
     rgTipoBusca: TWebRadioGroup;
+    lblFuzziness: TWebLabel;
+    cboFuzziness: TWebComboBox;
+    lblOrdenacao: TWebLabel;
+    cboOrdenacao: TWebComboBox;
     pnlDireita: TWebPanel;
     lblTituloOperadores: TWebLabel;
     lblSubOperadores: TWebLabel;
@@ -41,6 +45,8 @@ type
     btnSinonimosExp: TWebButton;
     lblTituloPalavras: TWebLabel;
     lblSubPalavras: TWebLabel;
+    edtFiltroPalavra: TWebEdit;
+    chkOcultarCurtas: TWebToggle;
     lstPalavrasFrequentes: TWebListBox;
     pnlPreviewBusca: TWebPanel;
     lblPreviewBusca: TWebLabel;
@@ -65,10 +71,13 @@ type
     procedure btnSinonimosExpClick(Sender: TObject);
     procedure lstPalavrasFrequentesDblClick(Sender: TObject);
     procedure edtPreviewBuscaChange(Sender: TObject);
+    procedure edtFiltroPalavraChange(Sender: TObject);
+    procedure chkOcultarCurtasClick(Sender: TObject);
     procedure btnAplicarClick(Sender: TObject);
     procedure btnCancelarClick(Sender: TObject);
   private
     FEditAlvo: TWebEdit;
+    FIndexRef: TDtSearchIndex;
     FPastasOriginal: TStringList;
     FListaPastasReais: TStringList;
     procedure CarregarHinariosDoBanco;
@@ -77,8 +86,9 @@ type
     procedure InserirTextoNoEditAlvo(const ATexto: string; AAdicionarEspacos: Boolean = True);
     procedure SincronizarPreviewEdit;
   public
-    class function Executar(AEditBusca: TWebEdit; APastasSelecionadas: TStringList;
-      var ASemAcentos, AUsarSinonimos: Boolean; var AModoBusca: Integer): Boolean;
+    class function Executar(AEditBusca: TWebEdit; AIndex: TDtSearchIndex;
+      APastasSelecionadas: TStringList; var ASemAcentos, AUsarSinonimos,
+      AUsarStemming: Boolean; var AModoBusca, AFuzziness, ASortMode: Integer): Boolean;
   end;
 
 var
@@ -93,8 +103,9 @@ uses udmDados;
 { Metodo Estatico de Execucao }
 
 class function TFormFiltroHinariosDtSearch.Executar(AEditBusca: TWebEdit;
-  APastasSelecionadas: TStringList; var ASemAcentos, AUsarSinonimos: Boolean;
-  var AModoBusca: Integer): Boolean;
+  AIndex: TDtSearchIndex; APastasSelecionadas: TStringList;
+  var ASemAcentos, AUsarSinonimos, AUsarStemming: Boolean;
+  var AModoBusca, AFuzziness, ASortMode: Integer): Boolean;
 var
   F: TFormFiltroHinariosDtSearch;
   I: Integer;
@@ -104,12 +115,24 @@ begin
   F := TFormFiltroHinariosDtSearch.Create(Application);
   try
     F.FEditAlvo := AEditBusca;
+    F.FIndexRef := AIndex;
     F.chkSemAcentos.Checked := ASemAcentos;
     F.chkSinonimos.Checked  := AUsarSinonimos;
+    F.chkStemming.Checked   := AUsarStemming;
     if (AModoBusca >= 0) and (AModoBusca <= 3) then
       F.rgTipoBusca.ItemIndex := AModoBusca
     else
       F.rgTipoBusca.ItemIndex := 0;
+
+    if (AFuzziness >= 0) and (AFuzziness <= 3) then
+      F.cboFuzziness.ItemIndex := AFuzziness
+    else
+      F.cboFuzziness.ItemIndex := 0;
+
+    if (ASortMode >= 0) and (ASortMode <= 2) then
+      F.cboOrdenacao.ItemIndex := ASortMode
+    else
+      F.cboOrdenacao.ItemIndex := 0;
 
     F.CarregarHinariosDoBanco;
 
@@ -130,6 +153,7 @@ begin
     end;
 
     F.AtualizarContadorHinarios;
+    F.CarregarPalavrasFrequentes;
     F.SincronizarPreviewEdit;
 
     if F.ShowModal = mrOk then
@@ -137,7 +161,16 @@ begin
       Result := True;
       ASemAcentos    := F.chkSemAcentos.Checked;
       AUsarSinonimos := F.chkSinonimos.Checked;
+      AUsarStemming  := F.chkStemming.Checked;
       AModoBusca     := F.rgTipoBusca.ItemIndex;
+      if F.cboFuzziness.ItemIndex >= 0 then
+        AFuzziness := F.cboFuzziness.ItemIndex
+      else
+        AFuzziness := 0;
+      if F.cboOrdenacao.ItemIndex >= 0 then
+        ASortMode := F.cboOrdenacao.ItemIndex
+      else
+        ASortMode := 0;
 
       if APastasSelecionadas <> nil then
       begin
@@ -160,7 +193,13 @@ procedure TFormFiltroHinariosDtSearch.FormCreate(Sender: TObject);
 begin
   FPastasOriginal := TStringList.Create;
   FListaPastasReais := TStringList.Create;
-  CarregarPalavrasFrequentes;
+  ShowHint := True;
+  btnNear.Hint := 'Proximidade bidirecional W/N (tamb'#233'm aceita PRE/N e NOT W/N no campo)';
+  btnAnd.Hint := 'Ambos os termos ou express'#245'es devem estar presentes';
+  btnOr.Hint := 'Pelo menos um dos termos deve ocorrer';
+  btnNot.Hint := 'Exclui hinos com o termo (suporta AND NOT e NOT W/N)';
+  btnFrase.Hint := 'No modo Booleana dtSearch, palavras seguidas sem operador j'#225' buscam frase exata cont'#237'gua';
+  btnSinonimosExp.Hint := 'Expande a '#250'ltima palavra em grupo (A OR B OR C) com sin'#244'nimos b'#237'blicos';
 end;
 
 procedure TFormFiltroHinariosDtSearch.FormDestroy(Sender: TObject);
@@ -230,25 +269,53 @@ begin
 end;
 
 procedure TFormFiltroHinariosDtSearch.CarregarPalavrasFrequentes;
+var
+  Freqs: TDtWordFreqArray;
+  PastasFiltro: TStringList;
+  I: Integer;
+  Prefix: string;
 begin
   lstPalavrasFrequentes.Items.Clear;
-  lstPalavrasFrequentes.Items.Add('fogo  (1.166 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('jesus  (842 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('deus  (615 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('c'#233'u / ceu  (520 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('gra'#231'a  (410 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('senhor  (380 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('pecado  (312 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('salva'#231#227'o  (290 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('gl'#243'ria  (245 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('amor  (215 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('sangue  (198 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('cruz  (174 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('ora'#231#227'o  (145 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('santo  (132 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('cordeiro  (110 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('vit'#243'ria  (95 ocorr'#234'ncias)');
-  lstPalavrasFrequentes.Items.Add('esp'#237'rito  (90 ocorr'#234'ncias)');
+  if (FIndexRef = nil) or (FIndexRef.DocCount = 0) then
+  begin
+    lstPalavrasFrequentes.Items.Add('(Execute ou reindexe para carregar o vocabul'#225'rio ao vivo)');
+    Exit;
+  end;
+
+  PastasFiltro := TStringList.Create;
+  try
+    for I := 0 to clbHinarios.Items.Count - 1 do
+      if clbHinarios.Checked[I] and (I < FListaPastasReais.Count) then
+        PastasFiltro.Add(FListaPastasReais[I]);
+
+    if PastasFiltro.Count = 0 then
+    begin
+      lstPalavrasFrequentes.Items.Add('(Marque ao menos um hin'#225'rio para listar palavras)');
+      Exit;
+    end;
+
+    // Se todos estiverem marcados, passa nil para contabilizar todo o corpus diretamente
+    if PastasFiltro.Count >= FListaPastasReais.Count then
+      PastasFiltro.Clear;
+
+    Prefix := '';
+    if edtFiltroPalavra <> nil then
+      Prefix := Trim(edtFiltroPalavra.Text);
+
+    FIndexRef.GetWordFrequencies(PastasFiltro, Prefix, 250,
+      (chkOcultarCurtas <> nil) and chkOcultarCurtas.Checked, Freqs);
+
+    lstPalavrasFrequentes.Items.BeginUpdate;
+    try
+      for I := 0 to High(Freqs) do
+        lstPalavrasFrequentes.Items.Add(Format('%-18s  (%d ocorr. / %d hinos)',
+          [Freqs[I].Word, Freqs[I].TotalCount, Freqs[I].DocCount]));
+    finally
+      lstPalavrasFrequentes.Items.EndUpdate;
+    end;
+  finally
+    PastasFiltro.Free;
+  end;
 end;
 
 procedure TFormFiltroHinariosDtSearch.AtualizarContadorHinarios;
@@ -276,6 +343,7 @@ begin
   for I := 0 to clbHinarios.Items.Count - 1 do
     clbHinarios.Checked[I] := True;
   AtualizarContadorHinarios;
+  CarregarPalavrasFrequentes;
 end;
 
 procedure TFormFiltroHinariosDtSearch.btnDesmarcarTodosClick(Sender: TObject);
@@ -285,6 +353,7 @@ begin
   for I := 0 to clbHinarios.Items.Count - 1 do
     clbHinarios.Checked[I] := False;
   AtualizarContadorHinarios;
+  CarregarPalavrasFrequentes;
 end;
 
 procedure TFormFiltroHinariosDtSearch.btnInverterSelecaoClick(Sender: TObject);
@@ -294,11 +363,13 @@ begin
   for I := 0 to clbHinarios.Items.Count - 1 do
     clbHinarios.Checked[I] := not clbHinarios.Checked[I];
   AtualizarContadorHinarios;
+  CarregarPalavrasFrequentes;
 end;
 
 procedure TFormFiltroHinariosDtSearch.clbHinariosClickCheck(Sender: TObject);
 begin
   AtualizarContadorHinarios;
+  CarregarPalavrasFrequentes;
 end;
 
 procedure TFormFiltroHinariosDtSearch.SincronizarPreviewEdit;
@@ -368,23 +439,41 @@ end;
 
 procedure TFormFiltroHinariosDtSearch.btnSinonimosExpClick(Sender: TObject);
 var
-  TextoAtual: string;
+  TextoAtual, UltimaPalavra, Expressao: string;
+  Sins: TStringList;
+  P, I: Integer;
 begin
   if FEditAlvo = nil then Exit;
-  TextoAtual := AnsiLowerCase(Trim(FEditAlvo.Text));
+  TextoAtual := Trim(FEditAlvo.Text);
+  UltimaPalavra := TextoAtual;
+  P := LastDelimiter(' ', UltimaPalavra);
+  if P > 0 then
+    UltimaPalavra := Trim(Copy(UltimaPalavra, P + 1, MaxInt));
+  UltimaPalavra := StringReplace(UltimaPalavra, '"', '', [rfReplaceAll]);
+  UltimaPalavra := StringReplace(UltimaPalavra, '(', '', [rfReplaceAll]);
+  UltimaPalavra := StringReplace(UltimaPalavra, ')', '', [rfReplaceAll]);
 
-  if (Pos('ceu', TextoAtual) > 0) or (Pos('c'#233'u', TextoAtual) > 0) then
-    InserirTextoNoEditAlvo('(ceu OR gloria OR paraiso)', True)
-  else if Pos('graca', TextoAtual) > 0 then
-    InserirTextoNoEditAlvo('(graca OR misericordia OR favor)', True)
-  else if Pos('oracao', TextoAtual) > 0 then
-    InserirTextoNoEditAlvo('(oracao OR prece OR suplica)', True)
-  else if Pos('louvor', TextoAtual) > 0 then
-    InserirTextoNoEditAlvo('(louvor OR hino OR cantico)', True)
-  else if Pos('fogo', TextoAtual) > 0 then
-    InserirTextoNoEditAlvo('(fogo OR avivamento OR chama)', True)
-  else
-    InserirTextoNoEditAlvo('(termo OR sinonimo1 OR sinonimo2)', True);
+  Sins := TStringList.Create;
+  try
+    if UltimaPalavra <> '' then
+      DtExpandSynonyms(UltimaPalavra, Sins);
+
+    if Sins.Count > 1 then
+    begin
+      Expressao := '(';
+      for I := 0 to Sins.Count - 1 do
+      begin
+        if I > 0 then Expressao := Expressao + ' OR ';
+        Expressao := Expressao + Sins[I];
+      end;
+      Expressao := Expressao + ')';
+      InserirTextoNoEditAlvo(Expressao, True);
+    end
+    else
+      InserirTextoNoEditAlvo('(ceu OR gloria OR paraiso)', True);
+  finally
+    Sins.Free;
+  end;
 end;
 
 procedure TFormFiltroHinariosDtSearch.lstPalavrasFrequentesDblClick(Sender: TObject);
@@ -394,17 +483,25 @@ var
 begin
   if lstPalavrasFrequentes.ItemIndex < 0 then Exit;
   Linha := lstPalavrasFrequentes.Items[lstPalavrasFrequentes.ItemIndex];
+  if (Linha = '') or (Linha[1] = '(') then Exit;
   P := Pos('(', Linha);
   if P > 0 then
     Palavra := Trim(Copy(Linha, 1, P - 1))
   else
     Palavra := Trim(Linha);
 
-  P := Pos('/', Palavra);
-  if P > 0 then
-    Palavra := Trim(Copy(Palavra, P + 1, Length(Palavra)));
+  if Palavra <> '' then
+    InserirTextoNoEditAlvo(Palavra, False);
+end;
 
-  InserirTextoNoEditAlvo(Trim(Palavra), False);
+procedure TFormFiltroHinariosDtSearch.edtFiltroPalavraChange(Sender: TObject);
+begin
+  CarregarPalavrasFrequentes;
+end;
+
+procedure TFormFiltroHinariosDtSearch.chkOcultarCurtasClick(Sender: TObject);
+begin
+  CarregarPalavrasFrequentes;
 end;
 
 procedure TFormFiltroHinariosDtSearch.edtPreviewBuscaChange(Sender: TObject);

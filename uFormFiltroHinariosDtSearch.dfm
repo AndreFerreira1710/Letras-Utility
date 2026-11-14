@@ -177,7 +177,7 @@ object FormFiltroHinariosDtSearch: TFormFiltroHinariosDtSearch
         Left = 16
         Top = 72
         Width = 438
-        Height = 222
+        Height = 196
         Flat = True
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWindowText
@@ -191,15 +191,15 @@ object FormFiltroHinariosDtSearch: TFormFiltroHinariosDtSearch
       end
       object pnlOpcoesBusca: TWebPanel
         Left = 16
-        Top = 300
+        Top = 274
         Width = 438
-        Height = 162
+        Height = 188
         Color = 16316664
         TabOrder = 2
         PanelRole = wprToolbar
         object lblTituloOpcoes: TWebLabel
           Left = 10
-          Top = 8
+          Top = 6
           Width = 230
           Height = 15
           Caption = 'PAR'#194'METROS E RECURSOS DE PESQUISA:'
@@ -212,7 +212,7 @@ object FormFiltroHinariosDtSearch: TFormFiltroHinariosDtSearch
         end
         object chkSemAcentos: TWebToggle
           Left = 12
-          Top = 27
+          Top = 24
           Width = 410
           Height = 20
           Caption = 'Ignorar Acentua'#231#227'o (ex: "ceu" acha "c'#233'u", "nao" acha "n'#227'o")'
@@ -228,7 +228,7 @@ object FormFiltroHinariosDtSearch: TFormFiltroHinariosDtSearch
         end
         object chkSinonimos: TWebToggle
           Left = 12
-          Top = 48
+          Top = 44
           Width = 410
           Height = 20
           Caption = 'Busca com Sin'#244'nimos B'#237'blicos (C'#233'u <-> Gl'#243'ria, Para'#237'so, Mans'#227'o)'
@@ -242,25 +242,23 @@ object FormFiltroHinariosDtSearch: TFormFiltroHinariosDtSearch
         end
         object chkStemming: TWebToggle
           Left = 12
-          Top = 68
+          Top = 64
           Width = 410
           Height = 20
           Caption = 'Radicais e Varia'#231#245'es Gramaticais (Stemming: amar <-> amou)'
-          Checked = True
           Font.Charset = DEFAULT_CHARSET
           Font.Color = clWindowText
           Font.Height = -11
           Font.Name = 'Segoe UI'
           Font.Style = []
           ParentFont = False
-          State = cbChecked
           TabOrder = 2
         end
         object rgTipoBusca: TWebRadioGroup
           Left = 10
-          Top = 90
+          Top = 86
           Width = 418
-          Height = 64
+          Height = 62
           Columns = 2
           Font.Charset = DEFAULT_CHARSET
           Font.Color = clWindowText
@@ -275,6 +273,75 @@ object FormFiltroHinariosDtSearch: TFormFiltroHinariosDtSearch
             'Frase Exata ("...")')
           ParentFont = False
           TabOrder = 3
+        end
+        object lblFuzziness: TWebLabel
+          Left = 10
+          Top = 158
+          Width = 62
+          Height = 15
+          Caption = 'Fuzziness:'
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = 2758415
+          Font.Height = -11
+          Font.Name = 'Segoe UI'
+          Font.Style = [fsBold]
+          ParentFont = False
+        end
+        object cboFuzziness: TWebComboBox
+          Left = 74
+          Top = 154
+          Width = 132
+          Height = 23
+          Style = csDropDownList
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -11
+          Font.Name = 'Segoe UI'
+          Font.Style = []
+          ItemHeight = 15
+          ItemIndex = 0
+          ParentFont = False
+          TabOrder = 4
+          Text = '0 - Exato'
+          Items.Strings = (
+            '0 - Exato'
+            '1 - Leve (1 erro)'
+            '2 - M'#233'dio (2 erros)'
+            '3 - Amplo (3 erros)')
+        end
+        object lblOrdenacao: TWebLabel
+          Left = 216
+          Top = 158
+          Width = 46
+          Height = 15
+          Caption = 'Ordem:'
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = 2758415
+          Font.Height = -11
+          Font.Name = 'Segoe UI'
+          Font.Style = [fsBold]
+          ParentFont = False
+        end
+        object cboOrdenacao: TWebComboBox
+          Left = 264
+          Top = 154
+          Width = 164
+          Height = 23
+          Style = csDropDownList
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clWindowText
+          Font.Height = -11
+          Font.Name = 'Segoe UI'
+          Font.Style = []
+          ItemHeight = 15
+          ItemIndex = 0
+          ParentFont = False
+          TabOrder = 5
+          Text = 'Relev'#226'ncia (dtSearch)'
+          Items.Strings = (
+            'Relev'#226'ncia (dtSearch)'
+            'N'#250'mero / T'#237'tulo'
+            'Mais Ocorr'#234'ncias (Hits)')
         end
       end
     end
@@ -422,7 +489,7 @@ object FormFiltroHinariosDtSearch: TFormFiltroHinariosDtSearch
         Top = 132
         Width = 270
         Height = 17
-        Caption = 'PALAVRAS INDEXADAS MAIS FREQUENTES:'
+        Caption = 'PALAVRAS INDEXADAS (AO VIVO):'
         Font.Charset = DEFAULT_CHARSET
         Font.Color = 2758415
         Font.Height = -12
@@ -432,10 +499,10 @@ object FormFiltroHinariosDtSearch: TFormFiltroHinariosDtSearch
       end
       object lblSubPalavras: TWebLabel
         Left = 16
-        Top = 150
+        Top = 149
         Width = 340
         Height = 15
-        Caption = 'D'#234' duplo clique para adicionar ao campo de busca:'
+        Caption = 'Filtre ou d'#234' duplo clique para inserir no campo de busca:'
         Font.Charset = DEFAULT_CHARSET
         Font.Color = 5587251
         Font.Height = -11
@@ -443,11 +510,42 @@ object FormFiltroHinariosDtSearch: TFormFiltroHinariosDtSearch
         Font.Style = []
         ParentFont = False
       end
+      object edtFiltroPalavra: TWebEdit
+        Left = 16
+        Top = 167
+        Width = 228
+        Height = 23
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -11
+        Font.Name = 'Segoe UI'
+        Font.Style = []
+        ParentFont = False
+        TabOrder = 3
+        OnChange = edtFiltroPalavraChange
+      end
+      object chkOcultarCurtas: TWebToggle
+        Left = 252
+        Top = 168
+        Width = 126
+        Height = 20
+        Caption = 'Ocultar artigos/prep.'
+        Checked = True
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = clWindowText
+        Font.Height = -11
+        Font.Name = 'Segoe UI'
+        Font.Style = []
+        ParentFont = False
+        State = cbChecked
+        TabOrder = 4
+        OnClick = chkOcultarCurtasClick
+      end
       object lstPalavrasFrequentes: TWebListBox
         Left = 16
-        Top = 168
+        Top = 195
         Width = 362
-        Height = 208
+        Height = 181
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWindowText
         Font.Height = -12
@@ -470,7 +568,7 @@ object FormFiltroHinariosDtSearch: TFormFiltroHinariosDtSearch
           Top = 8
           Width = 280
           Height = 15
-          Caption = 'Texto atual no campo de pesquisa do uFormHinos:'
+          Caption = 'Express'#227'o atual na barra de pesquisa:'
           Font.Charset = DEFAULT_CHARSET
           Font.Color = 2758415
           Font.Height = -11

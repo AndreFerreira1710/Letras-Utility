@@ -494,7 +494,7 @@ begin
   BadgeBg := RGB(241, 245, 249);
   BadgeFg := RGB(51, 65, 85);
 
-  { Detecta colunas de Codigo / Tipo / Status para desenhar Pill Badges estilo Web SaaS }
+  { Detecta colunas de Codigo / Score % / Tipo / Status para desenhar Pill Badges estilo Web SaaS }
   if (ACol = FixedCols) and (Length(CellText) <= 4) then
   begin
     DrawAsBadge := True;
@@ -507,6 +507,27 @@ begin
     begin
       BadgeBg := RGB(241, 245, 249); { #F1F5F9 Slate pill }
       BadgeFg := RGB(71, 85, 105);
+    end;
+  end
+  else if (Length(CellText) >= 2) and (Length(CellText) <= 4) and
+          (CellText[Length(CellText)] = '%') and
+          (StrToIntDef(Copy(CellText, 1, Length(CellText) - 1), -1) >= 0) then
+  begin
+    DrawAsBadge := True;
+    if StrToIntDef(Copy(CellText, 1, Length(CellText) - 1), 0) >= 80 then
+    begin
+      BadgeBg := RGB(236, 253, 245); { #ECFDF5 Emerald alta relevancia }
+      BadgeFg := RGB(4, 120, 87);    { #047857 }
+    end
+    else if StrToIntDef(Copy(CellText, 1, Length(CellText) - 1), 0) >= 50 then
+    begin
+      BadgeBg := RGB(239, 246, 255); { #EFF6FF Blue relevancia media }
+      BadgeFg := RGB(29, 78, 216);   { #1D4ED8 }
+    end
+    else
+    begin
+      BadgeBg := RGB(255, 251, 235); { #FFFBEB Amber relevancia baixa }
+      BadgeFg := RGB(180, 83, 9);    { #B45309 }
     end;
   end
   else if (UpperText = 'VIDEO') or (UpperText = 'IMAGEM') or

@@ -4,8 +4,8 @@ interface
 
 uses
   Windows, Messages, SysUtils, Classes, ZLib, Graphics, Controls, Forms, Dialogs,
-  StdCtrls, ExtCtrls, IB_Components, IB_Access, IB_Grid,
-  Grids, uWebButton, uWebLabel, uWebPanel, uWebGrid, uWebInput;
+  StdCtrls, ExtCtrls, IniFiles, IB_Components, IB_Access, IB_Grid,
+  Grids, uWebButton, uWebLabel, uWebPanel, uWebGrid, uWebInput, uDtSearchEngine;
 
 type
   TCardBlocoHino = class
@@ -18,37 +18,6 @@ type
     RectH: Integer;
     constructor Create;
     destructor Destroy; override;
-  end;
-
-  THinoCacheItem = class
-  public
-    IdHino: Integer;
-    Numero: string;
-    NumeroLimpo: string;
-    Titulo: string;
-    TituloNorm: string;
-    Autor: string;
-    AutorNorm: string;
-    Pasta: string;
-    CaminhoArquivo: string;
-    LetraTexto: string;
-    LetraNorm: string;
-    TextoBuscaGeral: string;
-  end;
-
-  TPrecompiledQuery = class
-  public
-    IsComplex: Boolean;
-    IsExactPhrase: Boolean;
-    FraseExata: string;
-    Tokens: TStringList;
-    SinonimosPorToken: TList;
-    Modo: Integer;
-    UsarSinonimos: Boolean;
-    constructor Create;
-    destructor Destroy; override;
-    procedure Compile(const ATermoNorm: string; AModo: Integer; ASinonimos: Boolean);
-    function Match(const ATextoAlvo: string): Boolean;
   end;
 
   TFormHinos = class(TForm)
@@ -111,11 +80,13 @@ type
     FPrevTotalSlides: Integer;
     FPrevVazioMsg: string;
     FPastasSelecionadas: TStringList;
-    FTodosHinosCache: TList;
+    FDtIndex: TDtSearchIndex;
+    FDtOptions: TDtSearchOptions;
+    FHighlightTokens: TStringList;
+    FMatchLookupIds: array of Integer;
+    FMatchLookupScores: array of Integer;
+    FMatchLookupHits: array of Integer;
     FCacheHinosCarregado: Boolean;
-    FSemAcentos: Boolean;
-    FUsarSinonimos: Boolean;
-    FModoBuscaDtSearch: Integer;
     procedure GarantirInicializacaoDados;
     procedure TimerPreviewTimer(Sender: TObject);
     procedure TimerBuscaTimer(Sender: TObject);
@@ -133,10 +104,11 @@ type
     procedure DataSetAfterScroll(IB_Dataset: TIB_Dataset);
     procedure CarregarCacheHinosSeNecessario(AForcarRecarga: Boolean = False);
     procedure LimparCacheHinos;
-    function AvaliarExpressaoBooleana(const ATextoAlvo, ATermoOriginal, ATermoNorm: string;
-      AModo: Integer; ASinonimos: Boolean): Boolean;
-    function HinoCorrespondeBuscaPrecomp(Item: THinoCacheItem;
-      CompiledQuery: TPrecompiledQuery; const ATermoOriginal, ATermoNorm: string): Boolean;
+    procedure CarregarPreferenciasDtSearch;
+    procedure SalvarPreferenciasDtSearch;
+    procedure ConfigurarColunasGridBusca(AExibirScore: Boolean);
+    procedure CalculateHinoField(Sender: TIB_Statement; ARow: TIB_Row; aField: TIB_Column);
+    function LookupMatchMetrics(AIdHino: Integer; out AScorePct, AHits: Integer): Boolean;
     procedure AtualizarStatusHinarios;
     procedure btnLowerThirdOvl3Click(Sender: TObject);
   private
@@ -285,11 +257,11 @@ begin
   FTotalHinariosExistentes := 0;
   FInicializado := False;
   FPastasSelecionadas := TStringList.Create;
-  FTodosHinosCache := TList.Create;
+  FDtIndex := TDtSearchIndex.Create;
+  FHighlightTokens := TStringList.Create;
   FCacheHinosCarregado := False;
-  FSemAcentos := True;
-  FUsarSinonimos := False;
-  FModoBuscaDtSearch := 0;
+  FDtOptions := DtDefaultOptions;
+  CarregarPreferenciasDtSearch;
 
   lblPreview.Visible := False;
   mmoLetra.Visible := False;
@@ -320,7 +292,10 @@ begin
     FTimerPreview := nil;
   end;
   if (dmDados <> nil) and (dmDados.qrHinos <> nil) then
+  begin
     dmDados.qrHinos.AfterScroll := nil;
+    dmDados.qrHinos.OnCalculateField := nil;
+  end;
   LimparBlocosPreview;
   if FBlocosPreview <> nil then
   begin
@@ -333,10 +308,15 @@ begin
     FBmpCardsCache := nil;
   end;
   LimparCacheHinos;
-  if FTodosHinosCache <> nil then
+  if FDtIndex <> nil then
   begin
-    FTodosHinosCache.Free;
-    FTodosHinosCache := nil;
+    FDtIndex.Free;
+    FDtIndex := nil;
+  end;
+  if FHighlightTokens <> nil then
+  begin
+    FHighlightTokens.Free;
+    FHighlightTokens := nil;
   end;
   if FPastasSelecionadas <> nil then
   begin
@@ -366,6 +346,30 @@ begin
   FInicializado := True;
   FCarregando := True;
   try
+    if dmDados.qrHinos.CalculatedFields.IndexOf('DT_SCORE VARCHAR(8)') < 0 then
+    begin
+      if dmDados.qrHinos.Active then
+        dmDados.qrHinos.Close;
+      dmDados.qrHinos.CalculatedFields.Clear;
+      dmDados.qrHinos.CalculatedFields.Add('DT_SCORE VARCHAR(8)');
+      dmDados.qrHinos.CalculatedFields.Add('DT_HITS VARCHAR(8)');
+      dmDados.qrHinos.FieldsDisplayLabel.Values['DT_SCORE'] := 'Score';
+      dmDados.qrHinos.FieldsDisplayLabel.Values['DT_HITS']  := 'Hits';
+      dmDados.qrHinos.FieldsDisplayWidth.Values['DT_SCORE'] := '64';
+      dmDados.qrHinos.FieldsDisplayWidth.Values['DT_HITS']  := '46';
+      dmDados.qrHinos.FieldsAlignment.Values['DT_SCORE']    := 'CENTER';
+      dmDados.qrHinos.FieldsAlignment.Values['DT_HITS']     := 'RIGHT';
+      dmDados.qrHinos.FieldsIndex.Text :=
+        'NUMERO' + #13#10 +
+        'TITULO' + #13#10 +
+        'DT_SCORE' + #13#10 +
+        'DT_HITS' + #13#10 +
+        'AUTOR' + #13#10 +
+        'PASTA';
+    end;
+    dmDados.qrHinos.OnCalculateField := CalculateHinoField;
+    ConfigurarColunasGridBusca(False);
+
     grdHinos.DataSource := dmDados.dsHinos;
     dmDados.qrHinos.AfterScroll := DataSetAfterScroll;
 
@@ -568,6 +572,94 @@ begin
   RenderizarCacheCards;
 end;
 
+procedure DrawVersoComDestaques(ACanvas: TCanvas; const AVerso: string;
+  const ALineR: TRect; ATokens: TStrings; const AOpts: TDtSearchOptions);
+var
+  CurX, CurY, LineH, WPos, WLen, SegStart, K, SegW: Integer;
+  TokStr, ExactTok, FoldTok, SpacePart: string;
+  MatchTok, IsWordCh: Boolean;
+  OrigStyle: TFontStyles;
+  OrigColor: TColor;
+  HiliteR: TRect;
+  B: Byte;
+begin
+  CurX := ALineR.Left;
+  CurY := ALineR.Top;
+  LineH := ACanvas.TextHeight('Ag');
+  if LineH < 15 then LineH := 15;
+  OrigStyle := ACanvas.Font.Style;
+  OrigColor := ACanvas.Font.Color;
+
+  WPos := 1;
+  WLen := Length(AVerso);
+  while WPos <= WLen do
+  begin
+    SegStart := WPos;
+    while (WPos <= WLen) and (AVerso[WPos] > ' ') do
+      Inc(WPos);
+    TokStr := Copy(AVerso, SegStart, WPos - SegStart);
+    SpacePart := '';
+    while (WPos <= WLen) and (AVerso[WPos] <= ' ') do
+    begin
+      SpacePart := SpacePart + ' ';
+      Inc(WPos);
+    end;
+    if TokStr <> '' then
+    begin
+      SegW := ACanvas.TextWidth(TokStr);
+      if (CurX > ALineR.Left) and (CurX + SegW > ALineR.Right) then
+      begin
+        CurX := ALineR.Left;
+        Inc(CurY, LineH);
+      end;
+
+      ExactTok := '';
+      for K := 1 to Length(TokStr) do
+      begin
+        B := Byte(TokStr[K]);
+        IsWordCh := ((TokStr[K] >= 'a') and (TokStr[K] <= 'z')) or
+                    ((TokStr[K] >= 'A') and (TokStr[K] <= 'Z')) or
+                    ((TokStr[K] >= '0') and (TokStr[K] <= '9')) or
+                    ((B >= 192) and (B <> 215) and (B <> 247)) or
+                    (B in [138, 140, 142, 154, 156, 158, 159]);
+        if IsWordCh then
+          ExactTok := ExactTok + TokStr[K];
+      end;
+
+      FoldTok := DtFoldWord(ExactTok);
+      ExactTok := DtLowerKeepAccents(ExactTok);
+      MatchTok := False;
+      if FoldTok <> '' then
+        for K := 0 to ATokens.Count - 1 do
+          if DtTokenMatchesHighlight(ExactTok, FoldTok, ATokens[K], AOpts) then
+          begin
+            MatchTok := True;
+            Break;
+          end;
+
+      if MatchTok then
+      begin
+        HiliteR := Rect(CurX - 2, CurY - 1, CurX + SegW + 2, CurY + LineH + 1);
+        ACanvas.Brush.Color := RGB(254, 240, 138); // Amarelo dtSearch (#FEF08A)
+        ACanvas.Brush.Style := bsSolid;
+        ACanvas.FillRect(HiliteR);
+        ACanvas.Brush.Style := bsClear;
+        ACanvas.Font.Style := OrigStyle + [fsBold];
+        ACanvas.Font.Color := RGB(15, 23, 42);
+        ACanvas.TextOut(CurX, CurY, TokStr);
+        ACanvas.Font.Style := OrigStyle;
+        ACanvas.Font.Color := OrigColor;
+      end
+      else
+        ACanvas.TextOut(CurX, CurY, TokStr);
+
+      Inc(CurX, SegW);
+      if SpacePart <> '' then
+        Inc(CurX, ACanvas.TextWidth(SpacePart));
+    end;
+  end;
+end;
+
 procedure TFormHinos.RenderizarCacheCards;
 var
   C: TCanvas;
@@ -708,7 +800,7 @@ begin
       C.Font.Color := RGB(51, 65, 85);
     end;
 
-    { Desenha os versos do bloco }
+    { Desenha os versos do bloco (com destaque amarelo dtSearch se houver termos ativos) }
     LineY := CardR.Top + 34;
     for J := 0 to Card.Linhas.Count - 1 do
     begin
@@ -722,7 +814,10 @@ begin
       LineR.Right := CardR.Right - 12;
       LineR.Bottom := LineY + HLinha;
       C.Brush.Style := bsClear;
-      DrawText(C.Handle, PChar(Verso), Length(Verso), LineR, DT_LEFT or DT_WORDBREAK);
+      if (FHighlightTokens <> nil) and (FHighlightTokens.Count > 0) then
+        DrawVersoComDestaques(C, Verso, LineR, FHighlightTokens, FDtOptions)
+      else
+        DrawText(C.Handle, PChar(Verso), Length(Verso), LineR, DT_LEFT or DT_WORDBREAK);
       Inc(LineY, HLinha + 4);
     end;
 
@@ -887,346 +982,136 @@ begin
   end;
 end;
 
-function RemoverAcentos(const S: string): string;
-const
-  ComAcento = #192#193#194#195#196#200#201#202#203#204#205#206#207#210#211#212#213#214#217#218#219#220#199 +
-              #224#225#226#227#228#232#233#234#235#236#237#238#239#242#243#244#245#246#249#250#251#252#231;
-  SemAcento = 'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc';
-var
-  I, P: Integer;
+procedure TFormHinos.LimparCacheHinos;
 begin
-  Result := S;
-  for I := 1 to Length(Result) do
-  begin
-    P := Pos(Result[I], ComAcento);
-    if P > 0 then
-      Result[I] := SemAcento[P];
+  if FDtIndex <> nil then
+    FDtIndex.Clear;
+  SetLength(FMatchLookupIds, 0);
+  SetLength(FMatchLookupScores, 0);
+  SetLength(FMatchLookupHits, 0);
+  FCacheHinosCarregado := False;
+end;
+
+procedure TFormHinos.CarregarPreferenciasDtSearch;
+var
+  Ini: TIniFile;
+  ModoInt, SortInt: Integer;
+begin
+  FDtOptions := DtDefaultOptions;
+  if (dmDados = nil) or (dmDados.IniFileName = '') then Exit;
+  try
+    Ini := TIniFile.Create(dmDados.IniFileName);
+    try
+      FDtOptions.SemAcentos    := Ini.ReadInteger('FILTROS_HINOS', 'SemAcentos', 1) <> 0;
+      FDtOptions.UsarSinonimos := Ini.ReadInteger('FILTROS_HINOS', 'UsarSinonimos', 0) <> 0;
+      FDtOptions.UsarStemming  := Ini.ReadInteger('FILTROS_HINOS', 'UsarStemming', 0) <> 0;
+      ModoInt := Ini.ReadInteger('FILTROS_HINOS', 'ModoBusca', 0);
+      if (ModoInt >= 0) and (ModoInt <= 3) then
+        FDtOptions.Mode := TDtSearchMode(ModoInt);
+      FDtOptions.Fuzziness := Ini.ReadInteger('FILTROS_HINOS', 'Fuzziness', 0);
+      if (FDtOptions.Fuzziness < 0) or (FDtOptions.Fuzziness > 3) then
+        FDtOptions.Fuzziness := 0;
+      SortInt := Ini.ReadInteger('FILTROS_HINOS', 'SortMode', 0);
+      if (SortInt >= 0) and (SortInt <= 2) then
+        FDtOptions.SortMode := TDtSortMode(SortInt);
+    finally
+      Ini.Free;
+    end;
+  except
   end;
 end;
 
-function ObterSinonimosPalavra(const APalavraNorm: string): string;
+procedure TFormHinos.SalvarPreferenciasDtSearch;
+var
+  Ini: TIniFile;
 begin
-  Result := '';
-  if (APalavraNorm = 'CEU') or (APalavraNorm = 'CEUS') then
-    Result := 'CEU|GLORIA|PARAISO|MANSAO|SIAO|CELESTIAL|PATRIA'
-  else if (APalavraNorm = 'ORACAO') or (APalavraNorm = 'ORACOES') then
-    Result := 'ORACAO|PRECE|SUPLICA|CLAMOR|INTERCESSAO'
-  else if (APalavraNorm = 'LOUVOR') or (APalavraNorm = 'LOUVORES') then
-    Result := 'LOUVOR|HINO|CANTICO|ADORACAO|LOUVAI|CANTAI'
-  else if (APalavraNorm = 'FOGO') then
-    Result := 'FOGO|AVIVAMENTO|CHAMA|LABAREDA|PODER'
-  else if (APalavraNorm = 'SALVACAO') or (APalavraNorm = 'SALVO') or (APalavraNorm = 'SALVOS') then
-    Result := 'SALVACAO|SALVO|SALVOS|REDENCAO|REDIMIDO|REMIDOS'
-  else if (APalavraNorm = 'CRUZ') then
-    Result := 'CRUZ|CALVARIO|MADEIRO'
-  else if (APalavraNorm = 'GRACA') then
-    Result := 'GRACA|MISERICORDIA|FAVOR|PERDAO'
-  else if (APalavraNorm = 'CORDEIRO') or (APalavraNorm = 'CRISTO') or (APalavraNorm = 'JESUS') then
-    Result := 'CORDEIRO|CRISTO|JESUS|MESSIAS|SALVADOR';
+  if (dmDados = nil) or (dmDados.IniFileName = '') then Exit;
+  try
+    Ini := TIniFile.Create(dmDados.IniFileName);
+    try
+      Ini.WriteInteger('FILTROS_HINOS', 'SemAcentos', Ord(FDtOptions.SemAcentos));
+      Ini.WriteInteger('FILTROS_HINOS', 'UsarSinonimos', Ord(FDtOptions.UsarSinonimos));
+      Ini.WriteInteger('FILTROS_HINOS', 'UsarStemming', Ord(FDtOptions.UsarStemming));
+      Ini.WriteInteger('FILTROS_HINOS', 'ModoBusca', Ord(FDtOptions.Mode));
+      Ini.WriteInteger('FILTROS_HINOS', 'Fuzziness', FDtOptions.Fuzziness);
+      Ini.WriteInteger('FILTROS_HINOS', 'SortMode', Ord(FDtOptions.SortMode));
+    finally
+      Ini.Free;
+    end;
+  except
+  end;
 end;
 
-function PalavraOuSinonimosCasam(const APalavraNorm, ATextoAlvo: string; ASinonimos: Boolean): Boolean;
+procedure TFormHinos.ConfigurarColunasGridBusca(AExibirScore: Boolean);
+begin
+  if (dmDados = nil) or (dmDados.qrHinos = nil) then Exit;
+  if AExibirScore then
+  begin
+    dmDados.qrHinos.FieldsVisible.Values['DT_SCORE'] := 'TRUE';
+    dmDados.qrHinos.FieldsVisible.Values['DT_HITS']  := 'TRUE';
+  end
+  else
+  begin
+    dmDados.qrHinos.FieldsVisible.Values['DT_SCORE'] := 'FALSE';
+    dmDados.qrHinos.FieldsVisible.Values['DT_HITS']  := 'FALSE';
+  end;
+end;
+
+function TFormHinos.LookupMatchMetrics(AIdHino: Integer;
+  out AScorePct, AHits: Integer): Boolean;
 var
-  SinLista, SubSin: string;
-  PosPipe: Integer;
+  Lo, Hi, Mid, MidVal: Integer;
 begin
   Result := False;
-  if APalavraNorm = '' then Exit;
-
-  if Pos(APalavraNorm, ATextoAlvo) > 0 then
+  AScorePct := 0;
+  AHits := 0;
+  Lo := 0;
+  Hi := Length(FMatchLookupIds) - 1;
+  while Lo <= Hi do
   begin
-    Result := True;
-    Exit;
-  end;
-
-  if ASinonimos then
-  begin
-    SinLista := ObterSinonimosPalavra(APalavraNorm);
-    if SinLista <> '' then
+    Mid := (Lo + Hi) div 2;
+    MidVal := FMatchLookupIds[Mid];
+    if MidVal = AIdHino then
     begin
-      SinLista := SinLista + '|';
-      while Length(SinLista) > 0 do
-      begin
-        PosPipe := Pos('|', SinLista);
-        if PosPipe <= 0 then Break;
-        SubSin := Copy(SinLista, 1, PosPipe - 1);
-        Delete(SinLista, 1, PosPipe);
-        if (SubSin <> '') and (Pos(SubSin, ATextoAlvo) > 0) then
-        begin
-          Result := True;
-          Exit;
-        end;
-      end;
-    end;
-  end;
-end;
-
-procedure ExtrairTokensTexto(const S: string; ATokens: TStringList);
-var
-  I: Integer;
-  Pal: string;
-begin
-  ATokens.Clear;
-  Pal := '';
-  for I := 1 to Length(S) do
-  begin
-    if S[I] in [' ', ',', ';', '.', ':', '!', '?', '"', '''', '(', ')', '[', ']', '-'] then
-    begin
-      if Pal <> '' then
-      begin
-        if ATokens.IndexOf(Pal) < 0 then
-          ATokens.Add(Pal);
-        Pal := '';
-      end;
-    end
-    else
-      Pal := Pal + S[I];
-  end;
-  if Pal <> '' then
-    if ATokens.IndexOf(Pal) < 0 then
-      ATokens.Add(Pal);
-end;
-
-function DistanciaEntrePalavras(const ATexto, Pal1, Pal2: string): Integer;
-var
-  Tokens: TStringList;
-  I, Pos1, Pos2, MinDist, Dist: Integer;
-begin
-  Result := 9999;
-  Tokens := TStringList.Create;
-  try
-    ExtrairTokensTexto(ATexto, Tokens);
-    Pos1 := -1;
-    Pos2 := -1;
-    MinDist := 9999;
-    for I := 0 to Tokens.Count - 1 do
-    begin
-      if Tokens[I] = Pal1 then Pos1 := I;
-      if Tokens[I] = Pal2 then Pos2 := I;
-      if (Pos1 >= 0) and (Pos2 >= 0) then
-      begin
-        Dist := Abs(Pos1 - Pos2);
-        if Dist < MinDist then
-          MinDist := Dist;
-      end;
-    end;
-    Result := MinDist;
-  finally
-    Tokens.Free;
-  end;
-end;
-
-{ TPrecompiledQuery }
-
-constructor TPrecompiledQuery.Create;
-begin
-  inherited Create;
-  Tokens := TStringList.Create;
-  SinonimosPorToken := TList.Create;
-  IsComplex := False;
-  IsExactPhrase := False;
-  FraseExata := '';
-end;
-
-destructor TPrecompiledQuery.Destroy;
-var
-  I: Integer;
-begin
-  if SinonimosPorToken <> nil then
-  begin
-    for I := 0 to SinonimosPorToken.Count - 1 do
-      TObject(SinonimosPorToken[I]).Free;
-    SinonimosPorToken.Free;
-  end;
-  if Tokens <> nil then
-    Tokens.Free;
-  inherited Destroy;
-end;
-
-procedure TPrecompiledQuery.Compile(const ATermoNorm: string; AModo: Integer; ASinonimos: Boolean);
-var
-  I, P: Integer;
-  SinLista, SubSin: string;
-  ListSin: TStringList;
-  TokensBrutos: TStringList;
-begin
-  Modo := AModo;
-  UsarSinonimos := ASinonimos;
-  Tokens.Clear;
-  for I := 0 to SinonimosPorToken.Count - 1 do
-    TObject(SinonimosPorToken[I]).Free;
-  SinonimosPorToken.Clear;
-
-  IsComplex := False;
-  IsExactPhrase := False;
-  FraseExata := '';
-
-  if ATermoNorm = '' then Exit;
-
-  // Se contem operadores booleanos ou proximidade, delega para rotina booleana
-  if (Pos(' NOT ', ATermoNorm) > 0) or
-     (Pos(' OR ', ATermoNorm) > 0) or
-     (Pos(' AND ', ATermoNorm) > 0) or
-     (Pos(' W/', ATermoNorm) > 0) then
-  begin
-    IsComplex := True;
-    Exit;
-  end;
-
-  // Frase exata delimitada por aspas
-  if (Length(ATermoNorm) >= 2) and (ATermoNorm[1] = '"') and (ATermoNorm[Length(ATermoNorm)] = '"') then
-  begin
-    IsExactPhrase := True;
-    FraseExata := Copy(ATermoNorm, 2, Length(ATermoNorm) - 2);
-    Exit;
-  end;
-
-  if AModo = 3 then // Frase Exata selecionada no modo
-  begin
-    IsExactPhrase := True;
-    FraseExata := ATermoNorm;
-    Exit;
-  end;
-
-  TokensBrutos := TStringList.Create;
-  try
-    ExtrairTokensTexto(ATermoNorm, TokensBrutos);
-    if TokensBrutos.Count = 0 then
-    begin
-      IsExactPhrase := True;
-      FraseExata := ATermoNorm;
+      AScorePct := FMatchLookupScores[Mid];
+      AHits := FMatchLookupHits[Mid];
+      Result := True;
       Exit;
-    end;
-
-    for I := 0 to TokensBrutos.Count - 1 do
-    begin
-      Tokens.Add(TokensBrutos[I]);
-
-      ListSin := TStringList.Create;
-      if ASinonimos then
-      begin
-        SinLista := ObterSinonimosPalavra(TokensBrutos[I]);
-        if SinLista <> '' then
-        begin
-          SinLista := SinLista + '|';
-          while Length(SinLista) > 0 do
-          begin
-            P := Pos('|', SinLista);
-            if P <= 0 then Break;
-            SubSin := Copy(SinLista, 1, P - 1);
-            Delete(SinLista, 1, P);
-            if (SubSin <> '') and (SubSin <> TokensBrutos[I]) and (ListSin.IndexOf(SubSin) < 0) then
-              ListSin.Add(SubSin);
-          end;
-        end;
-      end;
-      SinonimosPorToken.Add(ListSin);
-    end;
-  finally
-    TokensBrutos.Free;
+    end
+    else if MidVal < AIdHino then
+      Lo := Mid + 1
+    else
+      Hi := Mid - 1;
   end;
 end;
 
-function TPrecompiledQuery.Match(const ATextoAlvo: string): Boolean;
+procedure TFormHinos.CalculateHinoField(Sender: TIB_Statement;
+  ARow: TIB_Row; aField: TIB_Column);
 var
-  I, K: Integer;
-  Pal: string;
-  ListSin: TStringList;
-  TokenCasa, AlgumCasa, TodosCasam: Boolean;
+  ColId: TIB_Column;
+  ScorePct, Hits: Integer;
 begin
-  Result := True;
-  if IsExactPhrase then
+  if (ARow = nil) or (aField = nil) then Exit;
+  if (aField.FieldName <> 'DT_SCORE') and (aField.FieldName <> 'DT_HITS') then Exit;
+
+  ColId := nil;
+  if ARow.GetByName('ID_HINO', ColId) and (ColId <> nil) and
+    LookupMatchMetrics(ColId.AsInteger, ScorePct, Hits) then
   begin
-    Result := (Pos(FraseExata, ATextoAlvo) > 0);
-    Exit;
-  end;
-
-  if Tokens.Count = 0 then
-    Exit;
-
-  // Otimizacao expressa: 1 palavra sem sinonimos
-  if (Tokens.Count = 1) and (SinonimosPorToken.Count = 1) and (TStringList(SinonimosPorToken[0]).Count = 0) then
-  begin
-    Result := (Pos(Tokens[0], ATextoAlvo) > 0);
-    Exit;
-  end;
-
-  if Modo = 2 then // Qualquer das palavras (OR)
-  begin
-    AlgumCasa := False;
-    for I := 0 to Tokens.Count - 1 do
-    begin
-      Pal := Tokens[I];
-      TokenCasa := (Pos(Pal, ATextoAlvo) > 0);
-      if not TokenCasa then
-      begin
-        ListSin := TStringList(SinonimosPorToken[I]);
-        for K := 0 to ListSin.Count - 1 do
-        begin
-          if Pos(ListSin[K], ATextoAlvo) > 0 then
-          begin
-            TokenCasa := True;
-            Break;
-          end;
-        end;
-      end;
-
-      if TokenCasa then
-      begin
-        AlgumCasa := True;
-        Break;
-      end;
-    end;
-    Result := AlgumCasa;
+    if aField.FieldName = 'DT_SCORE' then
+      aField.AsString := IntToStr(ScorePct) + '%'
+    else
+      aField.AsString := IntToStr(Hits);
   end
-  else // Todas as palavras (AND) - padrao
-  begin
-    TodosCasam := True;
-    for I := 0 to Tokens.Count - 1 do
-    begin
-      Pal := Tokens[I];
-      TokenCasa := (Pos(Pal, ATextoAlvo) > 0);
-      if not TokenCasa then
-      begin
-        ListSin := TStringList(SinonimosPorToken[I]);
-        for K := 0 to ListSin.Count - 1 do
-        begin
-          if Pos(ListSin[K], ATextoAlvo) > 0 then
-          begin
-            TokenCasa := True;
-            Break;
-          end;
-        end;
-      end;
-
-      if not TokenCasa then
-      begin
-        TodosCasam := False;
-        Break;
-      end;
-    end;
-    Result := TodosCasam;
-  end;
-end;
-
-procedure TFormHinos.LimparCacheHinos;
-var
-  I: Integer;
-begin
-  if FTodosHinosCache <> nil then
-  begin
-    for I := 0 to FTodosHinosCache.Count - 1 do
-      THinoCacheItem(FTodosHinosCache[I]).Free;
-    FTodosHinosCache.Clear;
-  end;
-  FCacheHinosCarregado := False;
+  else
+    aField.AsString := '';
 end;
 
 procedure TFormHinos.CarregarCacheHinosSeNecessario(AForcarRecarga: Boolean);
 var
   qr: TIB_Query;
-  Item: THinoCacheItem;
   ListPastas: TStringList;
+  PastaStr: string;
 begin
   if FCacheHinosCarregado and (not AForcarRecarga) then Exit;
   LimparCacheHinos;
@@ -1243,24 +1128,20 @@ begin
     qr.Open;
     while not qr.Eof do
     begin
-      Item := THinoCacheItem.Create;
-      Item.IdHino := qr.FieldByName('ID_HINO').AsInteger;
-      Item.Numero := Trim(qr.FieldByName('NUMERO').AsString);
-      Item.NumeroLimpo := Trim(uTextoUtils.RemoverAcentos(Item.Numero));
-      Item.Titulo := Trim(qr.FieldByName('TITULO').AsString);
-      Item.TituloNorm := AnsiUpperCase(uTextoUtils.RemoverAcentos(Item.Titulo));
-      Item.Autor := Trim(qr.FieldByName('AUTOR').AsString);
-      Item.AutorNorm := AnsiUpperCase(uTextoUtils.RemoverAcentos(Item.Autor));
-      Item.Pasta := Trim(qr.FieldByName('PASTA').AsString);
-      Item.CaminhoArquivo := Trim(qr.FieldByName('CAMINHO_ARQUIVO').AsString);
-      Item.LetraTexto := qr.FieldByName('LETRA_TEXTO').AsString;
-      Item.LetraNorm := AnsiUpperCase(uTextoUtils.RemoverAcentos(Item.LetraTexto));
-      Item.TextoBuscaGeral := Item.NumeroLimpo + ' ' + Item.TituloNorm + ' ' + Item.AutorNorm + ' ' + Item.LetraNorm;
+      PastaStr := Trim(qr.FieldByName('PASTA').AsString);
+      FDtIndex.AddDocument(
+        qr.FieldByName('ID_HINO').AsInteger,
+        qr.FieldByName('NUMERO').AsString,
+        qr.FieldByName('TITULO').AsString,
+        qr.FieldByName('AUTOR').AsString,
+        PastaStr,
+        qr.FieldByName('CAMINHO_ARQUIVO').AsString,
+        qr.FieldByName('LETRA_TEXTO').AsString
+      );
 
-      if Item.Pasta <> '' then
-        ListPastas.Add(Item.Pasta);
+      if PastaStr <> '' then
+        ListPastas.Add(PastaStr);
 
-      FTodosHinosCache.Add(Item);
       qr.Next;
     end;
     qr.Close;
@@ -1270,150 +1151,6 @@ begin
     qr.Free;
     ListPastas.Free;
   end;
-end;
-
-function TFormHinos.AvaliarExpressaoBooleana(const ATextoAlvo, ATermoOriginal, ATermoNorm: string;
-  AModo: Integer; ASinonimos: Boolean): Boolean;
-var
-  P, P2, NumW: Integer;
-  TermoA, TermoB: string;
-  Tokens: TStringList;
-  I: Integer;
-  TodosCasam, AlgumCasa: Boolean;
-begin
-  Result := False;
-  if ATermoNorm = '' then
-  begin
-    Result := True;
-    Exit;
-  end;
-
-  { 1. Se envolto em aspas: Frase Exata }
-  if (Length(ATermoNorm) >= 2) and (ATermoNorm[1] = '"') and (ATermoNorm[Length(ATermoNorm)] = '"') then
-  begin
-    TermoA := Copy(ATermoNorm, 2, Length(ATermoNorm) - 2);
-    Result := (Pos(TermoA, ATextoAlvo) > 0);
-    Exit;
-  end;
-
-  { 2. Operador NOT (ex: JESUS NOT CRUZ) }
-  P := Pos(' NOT ', ATermoNorm);
-  if P > 0 then
-  begin
-    TermoA := Trim(Copy(ATermoNorm, 1, P - 1));
-    TermoB := Trim(Copy(ATermoNorm, P + 5, Length(ATermoNorm)));
-    Result := AvaliarExpressaoBooleana(ATextoAlvo, '', TermoA, AModo, ASinonimos) and
-              (not AvaliarExpressaoBooleana(ATextoAlvo, '', TermoB, AModo, ASinonimos));
-    Exit;
-  end;
-
-  { 3. Operador OR (ex: CEU OR GLORIA) }
-  P := Pos(' OR ', ATermoNorm);
-  if P > 0 then
-  begin
-    TermoA := Trim(Copy(ATermoNorm, 1, P - 1));
-    TermoB := Trim(Copy(ATermoNorm, P + 4, Length(ATermoNorm)));
-    Result := AvaliarExpressaoBooleana(ATextoAlvo, '', TermoA, AModo, ASinonimos) or
-              AvaliarExpressaoBooleana(ATextoAlvo, '', TermoB, AModo, ASinonimos);
-    Exit;
-  end;
-
-  { 4. Operador AND (ex: CEU AND PECADO) }
-  P := Pos(' AND ', ATermoNorm);
-  if P > 0 then
-  begin
-    TermoA := Trim(Copy(ATermoNorm, 1, P - 1));
-    TermoB := Trim(Copy(ATermoNorm, P + 5, Length(ATermoNorm)));
-    Result := AvaliarExpressaoBooleana(ATextoAlvo, '', TermoA, AModo, ASinonimos) and
-              AvaliarExpressaoBooleana(ATextoAlvo, '', TermoB, AModo, ASinonimos);
-    Exit;
-  end;
-
-  { 5. Proximidade dtSearch W/n (ex: FOGO W/5 SANTO) }
-  P := Pos(' W/', ATermoNorm);
-  if P > 0 then
-  begin
-    TermoA := Trim(Copy(ATermoNorm, 1, P - 1));
-    P2 := P + 3;
-    NumW := 5;
-    if (P2 <= Length(ATermoNorm)) and (ATermoNorm[P2] in ['0'..'9']) then
-      NumW := StrToIntDef(Copy(ATermoNorm, P2, 2), 5);
-    TermoB := Trim(Copy(ATermoNorm, P + 5, Length(ATermoNorm)));
-    Result := (DistanciaEntrePalavras(ATextoAlvo, TermoA, TermoB) <= NumW);
-    Exit;
-  end;
-
-  { 6. Sem operadores explicitos: avalia conforme o AModo }
-  if (AModo = 3) then // Frase exata
-  begin
-    Result := (Pos(ATermoNorm, ATextoAlvo) > 0);
-    Exit;
-  end;
-
-  // Primeiro teste: frase inteira casa diretamente
-  if Pos(ATermoNorm, ATextoAlvo) > 0 then
-  begin
-    Result := True;
-    Exit;
-  end;
-
-  Tokens := TStringList.Create;
-  try
-    ExtrairTokensTexto(ATermoNorm, Tokens);
-    if Tokens.Count = 0 then
-    begin
-      Result := (Pos(ATermoNorm, ATextoAlvo) > 0);
-      Exit;
-    end;
-
-    if AModo = 2 then // Qualquer das palavras (OR implicito)
-    begin
-      AlgumCasa := False;
-      for I := 0 to Tokens.Count - 1 do
-        if PalavraOuSinonimosCasam(Tokens[I], ATextoAlvo, ASinonimos) then
-        begin
-          AlgumCasa := True;
-          Break;
-        end;
-      Result := AlgumCasa;
-    end
-    else // Todas as palavras (AND implicito) / Booleana padrao
-    begin
-      TodosCasam := True;
-      for I := 0 to Tokens.Count - 1 do
-        if not PalavraOuSinonimosCasam(Tokens[I], ATextoAlvo, ASinonimos) then
-        begin
-          TodosCasam := False;
-          Break;
-        end;
-      Result := TodosCasam;
-    end;
-  finally
-    Tokens.Free;
-  end;
-end;
-
-function TFormHinos.HinoCorrespondeBuscaPrecomp(Item: THinoCacheItem;
-  CompiledQuery: TPrecompiledQuery; const ATermoOriginal, ATermoNorm: string): Boolean;
-var
-  TextoAlvo: string;
-begin
-  Result := False;
-  if Item = nil then Exit;
-
-  case cboTipoFiltro.ItemIndex of
-    1: TextoAlvo := Item.NumeroLimpo;
-    2: TextoAlvo := Item.TituloNorm;
-    3: TextoAlvo := Item.LetraNorm;
-    4: TextoAlvo := Item.AutorNorm;
-  else
-    TextoAlvo := Item.TextoBuscaGeral;
-  end;
-
-  if (CompiledQuery <> nil) and (not CompiledQuery.IsComplex) then
-    Result := CompiledQuery.Match(TextoAlvo)
-  else
-    Result := AvaliarExpressaoBooleana(TextoAlvo, ATermoOriginal, ATermoNorm, FModoBuscaDtSearch, FUsarSinonimos);
 end;
 
 procedure TFormHinos.AtualizarStatusHinarios;
@@ -1441,11 +1178,20 @@ end;
 procedure TFormHinos.btnFiltroDtSearchClick(Sender: TObject);
 var
   TextoPipe: string;
-  I: Integer;
+  I, ModoInt, SortInt: Integer;
 begin
-  if TFormFiltroHinariosDtSearch.Executar(edtPesquisa, FPastasSelecionadas,
-    FSemAcentos, FUsarSinonimos, FModoBuscaDtSearch) then
+  CarregarCacheHinosSeNecessario;
+  ModoInt := Ord(FDtOptions.Mode);
+  SortInt := Ord(FDtOptions.SortMode);
+  if TFormFiltroHinariosDtSearch.Executar(edtPesquisa, FDtIndex, FPastasSelecionadas,
+    FDtOptions.SemAcentos, FDtOptions.UsarSinonimos, FDtOptions.UsarStemming,
+    ModoInt, FDtOptions.Fuzziness, SortInt) then
   begin
+    if (ModoInt >= 0) and (ModoInt <= 3) then
+      FDtOptions.Mode := TDtSearchMode(ModoInt);
+    if (SortInt >= 0) and (SortInt <= 2) then
+      FDtOptions.SortMode := TDtSortMode(SortInt);
+    SalvarPreferenciasDtSearch;
     AtualizarStatusHinarios;
 
     // Se marcou todos os hinarios existentes, salva vazio para indicar "Todos os Hinarios"
@@ -1665,21 +1411,83 @@ begin
   if pbCards <> nil then pbCards.Invalidate;
 end;
 
+procedure SortMetricsLookup(var AIds, AScores, AHits: array of Integer; L, R: Integer);
+var
+  I, J, Pivot, TmpId, TmpScore, TmpHits: Integer;
+begin
+  if L >= R then Exit;
+  I := L;
+  J := R;
+  Pivot := AIds[(L + R) div 2];
+  repeat
+    while AIds[I] < Pivot do Inc(I);
+    while AIds[J] > Pivot do Dec(J);
+    if I <= J then
+    begin
+      if I <> J then
+      begin
+        TmpId := AIds[I];       AIds[I] := AIds[J];       AIds[J] := TmpId;
+        TmpScore := AScores[I]; AScores[I] := AScores[J]; AScores[J] := TmpScore;
+        TmpHits := AHits[I];    AHits[I] := AHits[J];     AHits[J] := TmpHits;
+      end;
+      Inc(I);
+      Dec(J);
+    end;
+  until I > J;
+  if L < J then SortMetricsLookup(AIds, AScores, AHits, L, J);
+  if I < R then SortMetricsLookup(AIds, AScores, AHits, I, R);
+end;
+
+function BuildRankOrderClause(const AResults: TDtSearchResultArray; AMatchCount: Integer): string;
+var
+  LimitRank, StartIdx, EndIdx, I: Integer;
+  ChunkWhens, CoalesceParts: string;
+begin
+  // Ordenacao fiel por relevancia dtSearch via COALESCE de blocos CASE planos (profundidade 1)
+  LimitRank := AMatchCount;
+  if LimitRank > 500 then
+    LimitRank := 500;
+  if LimitRank <= 0 then
+  begin
+    Result := 'NUMERO, TITULO';
+    Exit;
+  end;
+
+  CoalesceParts := '';
+  StartIdx := 0;
+  while StartIdx < LimitRank do
+  begin
+    EndIdx := StartIdx + 124;
+    if EndIdx >= LimitRank then
+      EndIdx := LimitRank - 1;
+
+    ChunkWhens := 'CASE ID_HINO ';
+    for I := StartIdx to EndIdx do
+      ChunkWhens := ChunkWhens + 'WHEN ' + IntToStr(AResults[I].IdHino) + ' THEN ' + IntToStr(I) + ' ';
+    ChunkWhens := ChunkWhens + 'ELSE NULL END';
+
+    if CoalesceParts <> '' then
+      CoalesceParts := CoalesceParts + ', ';
+    CoalesceParts := CoalesceParts + ChunkWhens;
+    StartIdx := EndIdx + 1;
+  end;
+
+  Result := 'COALESCE(' + CoalesceParts + ', 999999), NUMERO, TITULO';
+end;
+
 procedure TFormHinos.FiltrarHinos;
 var
-  Termo, TermoNorm, SqlBase, ClSqlIn, IdList, ClSqlPastas: string;
-  I, CountMatch, TotalNoEscopo: Integer;
-  MatchingIds, NonMatchingIds: TList;
-  Item: THinoCacheItem;
-  UsarFiltroMemoria, RestringirPastas: Boolean;
-  CompiledQuery: TPrecompiledQuery;
+  Termo, SqlBase, ClSqlIn, IdList, ClSqlPastas, OrderClause, ParseErr, StatusMsg: string;
+  I, TotalHitsAll, MatchCount: Integer;
+  RestringirPastas: Boolean;
+  EscopoPastas: TStringList;
+  Results: TDtSearchResultArray;
+  StartTick, ElapsedMs: Cardinal;
 begin
   if (FTimerBusca <> nil) and FTimerBusca.Enabled then
     FTimerBusca.Enabled := False;
 
   Termo := Trim(edtPesquisa.Text);
-  TermoNorm := AnsiUpperCase(uTextoUtils.RemoverAcentos(Termo));
-
   CarregarCacheHinosSeNecessario;
 
   // Se o usuario marcou todos os hinarios existentes, equivale a sem restricao
@@ -1696,132 +1504,113 @@ begin
     end;
   end;
 
-  // Se tem termo digitado: usa o motor ultra-rapido pre-compilado em memoria
-  UsarFiltroMemoria := (Termo <> '');
-
-  if UsarFiltroMemoria then
+  if Termo <> '' then
   begin
-    MatchingIds := TList.Create;
-    NonMatchingIds := TList.Create;
-    CompiledQuery := TPrecompiledQuery.Create;
-    try
-      CompiledQuery.Compile(TermoNorm, FModoBuscaDtSearch, FUsarSinonimos);
-      TotalNoEscopo := 0;
-
-      for I := 0 to FTodosHinosCache.Count - 1 do
-      begin
-        Item := THinoCacheItem(FTodosHinosCache[I]);
-
-        // Filtra por hinarios selecionados se houver restricao
-        if RestringirPastas and (FPastasSelecionadas.IndexOf(Item.Pasta) < 0) then
-          Continue;
-
-        Inc(TotalNoEscopo);
-
-        if HinoCorrespondeBuscaPrecomp(Item, CompiledQuery, Termo, TermoNorm) then
-          MatchingIds.Add(TObject(Item.IdHino))
-        else
-          NonMatchingIds.Add(TObject(Item.IdHino));
-      end;
-
-      if MatchingIds.Count = 0 then
-      begin
-        SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE 1=0';
-      end
-      else if MatchingIds.Count = TotalNoEscopo then
-      begin
-        // Todos os hinos do escopo casam: dispensa clausula IN gigantesca
-        SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS ';
-        if RestringirPastas then
-          SqlBase := SqlBase + 'WHERE PASTA IN (' + ClSqlPastas + ') ';
-        SqlBase := SqlBase + 'ORDER BY NUMERO, TITULO';
-      end
-      else if MatchingIds.Count <= (TotalNoEscopo div 2) then
-      begin
-        // Menos da metade casa: usa ID_HINO IN (poucos IDs)
-        SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE ';
-        IdList := '';
-        ClSqlIn := '';
-        CountMatch := 0;
-        for I := 0 to MatchingIds.Count - 1 do
-        begin
-          if IdList <> '' then
-            IdList := IdList + ',';
-          IdList := IdList + IntToStr(Integer(MatchingIds[I]));
-          Inc(CountMatch);
-
-          if (CountMatch mod 1000 = 0) or (I = MatchingIds.Count - 1) then
-          begin
-            if ClSqlIn <> '' then
-              ClSqlIn := ClSqlIn + ' OR ';
-            ClSqlIn := ClSqlIn + 'ID_HINO IN (' + IdList + ')';
-            IdList := '';
-          end;
-        end;
-        SqlBase := SqlBase + '(' + ClSqlIn + ') ORDER BY NUMERO, TITULO';
-      end
-      else
-      begin
-        // Mais da metade casa: usa ID_HINO NOT IN (poucos IDs excluidos)
-        SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE ';
-        if RestringirPastas then
-          SqlBase := SqlBase + 'PASTA IN (' + ClSqlPastas + ') AND ';
-
-        IdList := '';
-        ClSqlIn := '';
-        CountMatch := 0;
-        for I := 0 to NonMatchingIds.Count - 1 do
-        begin
-          if IdList <> '' then
-            IdList := IdList + ',';
-          IdList := IdList + IntToStr(Integer(NonMatchingIds[I]));
-          Inc(CountMatch);
-
-          if (CountMatch mod 1000 = 0) or (I = NonMatchingIds.Count - 1) then
-          begin
-            if ClSqlIn <> '' then
-              ClSqlIn := ClSqlIn + ' AND ';
-            ClSqlIn := ClSqlIn + 'ID_HINO NOT IN (' + IdList + ')';
-            IdList := '';
-          end;
-        end;
-        SqlBase := SqlBase + '(' + ClSqlIn + ') ORDER BY NUMERO, TITULO';
-      end;
-
-      dmDados.qrHinos.DisableControls;
-      try
-        dmDados.qrHinos.Close;
-        dmDados.qrHinos.SQL.Text := SqlBase;
-        dmDados.qrHinos.Open;
-      finally
-        dmDados.qrHinos.EnableControls;
-      end;
-    finally
-      CompiledQuery.Free;
-      MatchingIds.Free;
-      NonMatchingIds.Free;
+    case cboTipoFiltro.ItemIndex of
+      1: FDtOptions.FieldScope := dfNumero;
+      2: FDtOptions.FieldScope := dfTitulo;
+      3: FDtOptions.FieldScope := dfLetra;
+      4: FDtOptions.FieldScope := dfAutor;
+    else
+      FDtOptions.FieldScope := dfAny;
     end;
-  end
-  else
-  begin
-    // Sem termo digitado: busca direta filtrando pelos hinarios selecionados
-    SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE 1=1 ';
 
+    EscopoPastas := nil;
     if RestringirPastas then
-      SqlBase := SqlBase + ' AND PASTA IN (' + ClSqlPastas + ')';
+      EscopoPastas := FPastasSelecionadas;
 
-    SqlBase := SqlBase + ' ORDER BY NUMERO, TITULO';
+    StartTick := GetTickCount;
+    FDtIndex.Search(Termo, FDtOptions, EscopoPastas, Results, TotalHitsAll, ParseErr);
+    ElapsedMs := GetTickCount - StartTick;
+
+    if FHighlightTokens <> nil then
+      FDtIndex.ExtractHighlightTokens(Termo, FDtOptions, FHighlightTokens);
+
+    MatchCount := Length(Results);
+    SetLength(FMatchLookupIds, MatchCount);
+    SetLength(FMatchLookupScores, MatchCount);
+    SetLength(FMatchLookupHits, MatchCount);
+    for I := 0 to MatchCount - 1 do
+    begin
+      FMatchLookupIds[I]    := Results[I].IdHino;
+      FMatchLookupScores[I] := Results[I].ScorePercent;
+      FMatchLookupHits[I]   := Results[I].HitsCount;
+    end;
+    if MatchCount > 1 then
+      SortMetricsLookup(FMatchLookupIds, FMatchLookupScores, FMatchLookupHits, 0, MatchCount - 1);
+
+    if MatchCount = 0 then
+    begin
+      SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE 1=0';
+    end
+    else
+    begin
+      if FDtOptions.SortMode = dtsHymnNumberTitle then
+        OrderClause := 'NUMERO, TITULO'
+      else
+        OrderClause := BuildRankOrderClause(Results, MatchCount);
+
+      // Clusula ID_HINO IN (...) em blocos de 900 para Firebird 2.5
+      SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE ';
+      IdList := '';
+      ClSqlIn := '';
+      for I := 0 to MatchCount - 1 do
+      begin
+        if IdList <> '' then
+          IdList := IdList + ',';
+        IdList := IdList + IntToStr(Results[I].IdHino);
+        if (((I + 1) mod 900) = 0) or (I = MatchCount - 1) then
+        begin
+          if ClSqlIn <> '' then
+            ClSqlIn := ClSqlIn + ' OR ';
+          ClSqlIn := ClSqlIn + 'ID_HINO IN (' + IdList + ')';
+          IdList := '';
+        end;
+      end;
+      SqlBase := SqlBase + '(' + ClSqlIn + ') ORDER BY ' + OrderClause;
+    end;
+
     dmDados.qrHinos.DisableControls;
     try
       dmDados.qrHinos.Close;
+      ConfigurarColunasGridBusca(True);
       dmDados.qrHinos.SQL.Text := SqlBase;
       dmDados.qrHinos.Open;
     finally
       dmDados.qrHinos.EnableControls;
     end;
-  end;
 
-  lblContador.Caption := Format('Total de Hinos Exibidos: %d', [dmDados.qrHinos.RecordCount]);
+    StatusMsg := Format('Encontrados: %d hinos (%d hits)  ' + #149 + '  Modo: %s  ' + #149 + '  %d ms',
+      [MatchCount, TotalHitsAll, DtModeToName(FDtOptions.Mode), ElapsedMs]);
+    if ParseErr <> '' then
+      StatusMsg := StatusMsg + '  [' + ParseErr + ']';
+    lblContador.Caption := StatusMsg;
+  end
+  else
+  begin
+    if FHighlightTokens <> nil then
+      FHighlightTokens.Clear;
+    SetLength(FMatchLookupIds, 0);
+    SetLength(FMatchLookupScores, 0);
+    SetLength(FMatchLookupHits, 0);
+
+    SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE 1=1 ';
+    if RestringirPastas then
+      SqlBase := SqlBase + ' AND PASTA IN (' + ClSqlPastas + ')';
+    SqlBase := SqlBase + ' ORDER BY NUMERO, TITULO';
+
+    dmDados.qrHinos.DisableControls;
+    try
+      dmDados.qrHinos.Close;
+      ConfigurarColunasGridBusca(False);
+      dmDados.qrHinos.SQL.Text := SqlBase;
+      dmDados.qrHinos.Open;
+    finally
+      dmDados.qrHinos.EnableControls;
+    end;
+
+    lblContador.Caption := Format('Total de Hinos Exibidos: %d', [dmDados.qrHinos.RecordCount]);
+  end;
 
   if dmDados.qrHinos.IsEmpty then
     AtualizarPreview
