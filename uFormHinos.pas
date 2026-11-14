@@ -121,8 +121,6 @@ type
     procedure TimerBuscaTimer(Sender: TObject);
     procedure LimparBlocosPreview;
     procedure ProcessarBlocosHino(const ACaminhoPPTX, ALetraFallback: string);
-    function ExtrairSlidesDoPPTX(const ACaminhoArquivo: string; ASlidesTexto: TStringList;
-      out ATotalSlidesReais: Integer): Boolean;
     procedure RecalcularAlturaCards;
     procedure RenderizarCacheCards;
     procedure PreviewMouseWheel(Sender: TObject; Shift: TShiftState;
@@ -144,6 +142,7 @@ type
   private
     FBtnLowerThirdOvl3: TWebButton;
   public
+    procedure SelecionarHinarioPorNome(const APastaRaw: string);
   end;
 
 var
@@ -152,6 +151,7 @@ var
 implementation
 
 uses udmDados, uFormGeradorHino, uWebDialog, uFormImpressaoHino, uAbas,
+  uTextoUtils, uHinoParser,
      uFormFiltroHinariosDtSearch, uFormExibicao, uVMixContracts, uGtTitler,
      uHinoSlideEngine, uFormApresentadorHino, uProjectionManager;
 
@@ -254,137 +254,13 @@ end;
 
 function DescompactarDeflateRaw(const ACompBuf: Pointer; ACompSize, AUncompSize: Integer;
   out AXmlUTF8: string): Boolean;
-var
-  InMem: TMemoryStream;
-  DecStream: TDecompressionStream;
-  ZHeader: array[0..1] of Byte;
-  Lidos: Integer;
 begin
-  Result := False;
-  AXmlUTF8 := '';
-  if (ACompSize <= 0) or (AUncompSize <= 0) then Exit;
-
-  InMem := TMemoryStream.Create;
-  try
-    { Prepend 2-byte zlib header (0x78 0x9C) para compatibilidade com TDecompressionStream do Delphi 7 }
-    ZHeader[0] := $78;
-    ZHeader[1] := $9C;
-    InMem.WriteBuffer(ZHeader, 2);
-    InMem.WriteBuffer(ACompBuf^, ACompSize);
-    InMem.Position := 0;
-
-    DecStream := TDecompressionStream.Create(InMem);
-    try
-      SetLength(AXmlUTF8, AUncompSize);
-      try
-        Lidos := DecStream.Read(AXmlUTF8[1], AUncompSize);
-        if Lidos > 0 then
-        begin
-          SetLength(AXmlUTF8, Lidos);
-          Result := True;
-        end;
-      except
-        { Ignora erro de checksum Adler-32 no final se os bytes de texto ja foram lidos }
-        if Length(AXmlUTF8) > 0 then
-          Result := True;
-      end;
-    finally
-      DecStream.Free;
-    end;
-  finally
-    InMem.Free;
-  end;
+  Result := uHinoParser.DescompactarDeflateRaw(ACompBuf, ACompSize, AUncompSize, AXmlUTF8);
 end;
 
 procedure ExtrairTextoECoroDeSlideXML(const AXmlUTF8: string; out ATextoSlide: string; out AIsCoro: Boolean);
-var
-  PosCursor, P1, P2, PIniP, PFimP, PIniT, PFimT: Integer;
-  SubXml, BlocoP, BlocoPUpper, TrechoT, LinhaP: string;
-  LinhasSlide: TStringList;
 begin
-  ATextoSlide := '';
-  AIsCoro := False;
-  if AXmlUTF8 = '' then Exit;
-
-  LinhasSlide := TStringList.Create;
-  try
-    PosCursor := 1;
-    while PosCursor <= Length(AXmlUTF8) do
-    begin
-      SubXml := Copy(AXmlUTF8, PosCursor, MaxInt);
-      P1 := Pos('<a:p>', SubXml);
-      P2 := Pos('<a:p ', SubXml);
-      if (P1 > 0) and ((P2 = 0) or (P1 < P2)) then
-        PIniP := P1
-      else
-        PIniP := P2;
-
-      if PIniP = 0 then Break;
-      PIniP := PosCursor + PIniP - 1;
-
-      PFimP := Pos('</a:p>', Copy(AXmlUTF8, PIniP, MaxInt));
-      if PFimP = 0 then Break;
-      PFimP := PIniP + PFimP + 5;
-
-      BlocoP := Copy(AXmlUTF8, PIniP, PFimP - PIniP);
-      PosCursor := PFimP;
-
-      { Extrai todos os <a:t>...</a:t> dentro deste paragrafo }
-      LinhaP := '';
-      while BlocoP <> '' do
-      begin
-        P1 := Pos('<a:t>', BlocoP);
-        P2 := Pos('<a:t ', BlocoP);
-        if (P1 > 0) and ((P2 = 0) or (P1 < P2)) then
-        begin
-          Delete(BlocoP, 1, P1 + 4);
-        end
-        else if P2 > 0 then
-        begin
-          Delete(BlocoP, 1, P2 + 4);
-          PIniT := Pos('>', BlocoP);
-          if PIniT = 0 then Break;
-          Delete(BlocoP, 1, PIniT);
-        end
-        else
-          Break;
-
-        PFimT := Pos('</a:t>', BlocoP);
-        if PFimT = 0 then Break;
-
-        TrechoT := Copy(BlocoP, 1, PFimT - 1);
-        LinhaP := LinhaP + TrechoT;
-        Delete(BlocoP, 1, PFimT + 5);
-      end;
-
-      LinhaP := Trim(RemoverTagsXMLResiduais(DecodificarEntidadesXML(ConverterUTF8ParaAnsi(LinhaP))));
-      if LinhaP <> '' then
-      begin
-        BlocoPUpper := UpperCase(Copy(AXmlUTF8, PIniP, PFimP - PIniP));
-        if (Pos('VAL="FFFF00"', BlocoPUpper) > 0) or
-           (Pos('VAL="FEE12B"', BlocoPUpper) > 0) or
-           (Pos('VAL="FFE500"', BlocoPUpper) > 0) or
-           (Pos('VAL="FFD700"', BlocoPUpper) > 0) or
-           (Pos('VAL="FFC000"', BlocoPUpper) > 0) or
-           (Pos('VAL="FFCC00"', BlocoPUpper) > 0) then
-          AIsCoro := True;
-
-        LinhasSlide.Add(LinhaP);
-      end;
-    end;
-
-    if LinhasSlide.Count > 0 then
-    begin
-      ATextoSlide := Trim(StringReplace(LinhasSlide.Text, #13#10, ' ', [rfReplaceAll]));
-      if (Length(ATextoSlide) >= 2) and (ATextoSlide[1] = '*') and (ATextoSlide[Length(ATextoSlide)] = '*') then
-      begin
-        AIsCoro := True;
-        ATextoSlide := Trim(Copy(ATextoSlide, 2, Length(ATextoSlide) - 2));
-      end;
-    end;
-  finally
-    LinhasSlide.Free;
-  end;
+  uHinoParser.ExtrairTextoECoroDeSlideXML(AXmlUTF8, ATextoSlide, AIsCoro);
 end;
 
 { TFormHinos }
@@ -536,187 +412,6 @@ begin
   end;
 end;
 
-function TFormHinos.ExtrairSlidesDoPPTX(const ACaminhoArquivo: string;
-  ASlidesTexto: TStringList; out ATotalSlidesReais: Integer): Boolean;
-type
-  TZipSlideEntry = record
-    SlideNum: Integer;
-    CompMethod: Word;
-    CompSize: Integer;
-    UncompSize: Integer;
-    LocalHeaderOffset: Integer;
-  end;
-var
-  CaminhoFinal: string;
-  FS: TFileStream;
-  FileSize, SearchLen, PosEOCD, CDSize, CDOffset, PosCD, EndCD: Integer;
-  Buf: array of Byte;
-  Sig: Cardinal;
-  NameLen, ExtraLen, CommentLen, CompMethod: Word;
-  CompSize, UncompSize, LocalOffset: Integer;
-  EntryName, XmlUTF8, TextoSlide: string;
-  SlideNum, I, J: Integer;
-  Entries: array of TZipSlideEntry;
-  TmpEntry: TZipSlideEntry;
-  LocalNameLen, LocalExtraLen: Word;
-  CompBuf: Pointer;
-  EhCoro: Boolean;
-begin
-  Result := False;
-  ATotalSlidesReais := 0;
-  ASlidesTexto.Clear;
-
-  CaminhoFinal := Trim(ACaminhoArquivo);
-  if CaminhoFinal = '' then Exit;
-
-  if not FileExists(CaminhoFinal) then
-  begin
-    if (udmDados.G_CaminhoHinos <> '') and
-       FileExists(IncludeTrailingPathDelimiter(udmDados.G_CaminhoHinos) + CaminhoFinal) then
-      CaminhoFinal := IncludeTrailingPathDelimiter(udmDados.G_CaminhoHinos) + CaminhoFinal
-    else if FileExists(ExtractFilePath(ParamStr(0)) + CaminhoFinal) then
-      CaminhoFinal := ExtractFilePath(ParamStr(0)) + CaminhoFinal;
-  end;
-
-  if not FileExists(CaminhoFinal) then Exit;
-
-  try
-    FS := TFileStream.Create(CaminhoFinal, fmOpenRead or fmShareDenyNone);
-    try
-      FileSize := FS.Size;
-      if FileSize < 22 then Exit;
-
-      SearchLen := 65557;
-      if SearchLen > FileSize then SearchLen := FileSize;
-      SetLength(Buf, SearchLen);
-      FS.Position := FileSize - SearchLen;
-      FS.ReadBuffer(Buf[0], SearchLen);
-
-      PosEOCD := -1;
-      for I := SearchLen - 22 downto 0 do
-      begin
-        if (Buf[I] = $50) and (Buf[I + 1] = $4B) and (Buf[I + 2] = $05) and (Buf[I + 3] = $06) then
-        begin
-          PosEOCD := I;
-          Break;
-        end;
-      end;
-      if PosEOCD < 0 then Exit;
-
-      CDSize := PInteger(@Buf[PosEOCD + 12])^;
-      CDOffset := PInteger(@Buf[PosEOCD + 16])^;
-      if (CDOffset < 0) or (CDSize <= 0) or (CDOffset + CDSize > FileSize) then Exit;
-
-      SetLength(Buf, CDSize);
-      FS.Position := CDOffset;
-      FS.ReadBuffer(Buf[0], CDSize);
-
-      PosCD := 0;
-      EndCD := CDSize;
-      SetLength(Entries, 0);
-
-      while PosCD + 46 <= EndCD do
-      begin
-        Sig := PCardinal(@Buf[PosCD])^;
-        if Sig <> $02014B50 then Break;
-
-        CompMethod := PWord(@Buf[PosCD + 10])^;
-        CompSize   := PInteger(@Buf[PosCD + 20])^;
-        UncompSize := PInteger(@Buf[PosCD + 24])^;
-        NameLen    := PWord(@Buf[PosCD + 28])^;
-        ExtraLen   := PWord(@Buf[PosCD + 30])^;
-        CommentLen := PWord(@Buf[PosCD + 32])^;
-        LocalOffset := PInteger(@Buf[PosCD + 42])^;
-
-        if PosCD + 46 + NameLen > EndCD then Break;
-        SetString(EntryName, PAnsiChar(@Buf[PosCD + 46]), NameLen);
-
-        SlideNum := ExtrairNumeroSlideNome(EntryName);
-        if SlideNum > 0 then
-        begin
-          I := Length(Entries);
-          SetLength(Entries, I + 1);
-          Entries[I].SlideNum := SlideNum;
-          Entries[I].CompMethod := CompMethod;
-          Entries[I].CompSize := CompSize;
-          Entries[I].UncompSize := UncompSize;
-          Entries[I].LocalHeaderOffset := LocalOffset;
-        end;
-
-        Inc(PosCD, 46 + NameLen + ExtraLen + CommentLen);
-      end;
-
-      if Length(Entries) = 0 then Exit;
-
-      { Ordena os slides numericamente (slide1, slide2, slide3...) }
-      for I := 0 to High(Entries) - 1 do
-        for J := I + 1 to High(Entries) do
-          if Entries[J].SlideNum < Entries[I].SlideNum then
-          begin
-            TmpEntry := Entries[I];
-            Entries[I] := Entries[J];
-            Entries[J] := TmpEntry;
-          end;
-
-      ATotalSlidesReais := Length(Entries);
-
-      { Percorre slides de letra (pula slide 1 de capa se houver mais de 1 slide) }
-      for I := 0 to High(Entries) do
-      begin
-        if (I = 0) and (Length(Entries) > 1) then
-          Continue;
-
-        if Entries[I].LocalHeaderOffset + 30 > FileSize then Continue;
-        FS.Position := Entries[I].LocalHeaderOffset;
-        FS.ReadBuffer(Sig, 4);
-        if Sig <> $04034B50 then Continue;
-
-        FS.Position := Entries[I].LocalHeaderOffset + 26;
-        FS.ReadBuffer(LocalNameLen, 2);
-        FS.ReadBuffer(LocalExtraLen, 2);
-
-        FS.Position := Entries[I].LocalHeaderOffset + 30 + LocalNameLen + LocalExtraLen;
-        if Entries[I].CompSize <= 0 then Continue;
-
-        XmlUTF8 := '';
-        if Entries[I].CompMethod = 0 then
-        begin
-          SetLength(XmlUTF8, Entries[I].UncompSize);
-          FS.ReadBuffer(XmlUTF8[1], Entries[I].UncompSize);
-        end
-        else if Entries[I].CompMethod = 8 then
-        begin
-          GetMem(CompBuf, Entries[I].CompSize);
-          try
-            FS.ReadBuffer(CompBuf^, Entries[I].CompSize);
-            DescompactarDeflateRaw(CompBuf, Entries[I].CompSize, Entries[I].UncompSize, XmlUTF8);
-          finally
-            FreeMem(CompBuf);
-          end;
-        end;
-
-        if XmlUTF8 <> '' then
-        begin
-          ExtrairTextoECoroDeSlideXML(XmlUTF8, TextoSlide, EhCoro);
-          if TextoSlide <> '' then
-          begin
-            if EhCoro then
-              ASlidesTexto.AddObject('*' + TextoSlide + '*', TObject(Entries[I].SlideNum))
-            else
-              ASlidesTexto.AddObject(TextoSlide, TObject(Entries[I].SlideNum));
-          end;
-        end;
-      end;
-
-      Result := ASlidesTexto.Count > 0;
-    finally
-      FS.Free;
-    end;
-  except
-    Result := False;
-  end;
-end;
-
 procedure TFormHinos.ProcessarBlocosHino(const ACaminhoPPTX, ALetraFallback: string);
 var
   SlidesExtraidos, LinhasBrutas: TStringList;
@@ -733,7 +428,7 @@ begin
   LinhasBrutas := TStringList.Create;
   try
     { 1. Tenta ler diretamente os slides e cores do arquivo .pptx (instantaneo em memoria) }
-    if not ExtrairSlidesDoPPTX(ACaminhoPPTX, SlidesExtraidos, TotalSlidesPPT) then
+    if not uHinoParser.ExtrairSlidesTextoDoPPTX(ACaminhoPPTX, SlidesExtraidos, TotalSlidesPPT, udmDados.G_CaminhoHinos) then
     begin
       { 2. Fallback: usa o texto LETRA_TEXTO gravado no banco Firebird }
       LinhasBrutas.Text := ALetraFallback;
@@ -1551,15 +1246,15 @@ begin
       Item := THinoCacheItem.Create;
       Item.IdHino := qr.FieldByName('ID_HINO').AsInteger;
       Item.Numero := Trim(qr.FieldByName('NUMERO').AsString);
-      Item.NumeroLimpo := Trim(RemoverAcentos(Item.Numero));
+      Item.NumeroLimpo := Trim(uTextoUtils.RemoverAcentos(Item.Numero));
       Item.Titulo := Trim(qr.FieldByName('TITULO').AsString);
-      Item.TituloNorm := AnsiUpperCase(RemoverAcentos(Item.Titulo));
+      Item.TituloNorm := AnsiUpperCase(uTextoUtils.RemoverAcentos(Item.Titulo));
       Item.Autor := Trim(qr.FieldByName('AUTOR').AsString);
-      Item.AutorNorm := AnsiUpperCase(RemoverAcentos(Item.Autor));
+      Item.AutorNorm := AnsiUpperCase(uTextoUtils.RemoverAcentos(Item.Autor));
       Item.Pasta := Trim(qr.FieldByName('PASTA').AsString);
       Item.CaminhoArquivo := Trim(qr.FieldByName('CAMINHO_ARQUIVO').AsString);
       Item.LetraTexto := qr.FieldByName('LETRA_TEXTO').AsString;
-      Item.LetraNorm := AnsiUpperCase(RemoverAcentos(Item.LetraTexto));
+      Item.LetraNorm := AnsiUpperCase(uTextoUtils.RemoverAcentos(Item.LetraTexto));
       Item.TextoBuscaGeral := Item.NumeroLimpo + ' ' + Item.TituloNorm + ' ' + Item.AutorNorm + ' ' + Item.LetraNorm;
 
       if Item.Pasta <> '' then
@@ -1983,7 +1678,7 @@ begin
     FTimerBusca.Enabled := False;
 
   Termo := Trim(edtPesquisa.Text);
-  TermoNorm := AnsiUpperCase(RemoverAcentos(Termo));
+  TermoNorm := AnsiUpperCase(uTextoUtils.RemoverAcentos(Termo));
 
   CarregarCacheHinosSeNecessario;
 
@@ -2431,6 +2126,24 @@ begin
     Payload.Subhead := Hin;
 
   ProjectionManager.AlternarTituloOverlayGT(3, Payload);
+end;
+
+procedure TFormHinos.SelecionarHinarioPorNome(const APastaRaw: string);
+var
+  Alvo: string;
+begin
+  Alvo := Trim(APastaRaw);
+  GarantirInicializacaoDados;
+  if FPastasSelecionadas <> nil then
+  begin
+    FPastasSelecionadas.Clear;
+    if Alvo <> '' then
+      FPastasSelecionadas.Add(Alvo);
+  end;
+  AtualizarStatusHinarios;
+  if dmDados <> nil then
+    dmDados.SalvarHinariosSelecionados(Alvo);
+  FiltrarHinos;
 end;
 
 end.

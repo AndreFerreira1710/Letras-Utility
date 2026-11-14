@@ -450,8 +450,8 @@ begin
     if CfgPres.UsarApresentadorNativo then
     begin
       IdHinoGer := 0;
-      if dmDados.qrHinos.Active and dmDados.qrHinos.Locate('CAMINHO_ARQUIVO', CaminhoGerado, []) then
-        IdHinoGer := dmDados.qrHinos.FieldByName('ID_HINO').AsInteger;
+      if not dmDados.LocalizarHinoPorCaminho(CaminhoGerado, IdHinoGer) then
+        IdHinoGer := 0;
 
       NumGer := '';
       TitGer := Trim(edtNome.Text);

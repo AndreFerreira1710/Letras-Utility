@@ -7,6 +7,10 @@ uses
   StdCtrls, ExtCtrls, ShellAPI, WinInet, uWebButton, uWebLabel, uWebPanel,
   uWebInput, uWebToggle, uWebListBox;
 
+const
+  WM_WEB_BUSCA_DONE = WM_APP + 245;
+  WM_WEB_LETRA_DONE = WM_APP + 246;
+
 type
   TResultadoLetraWeb = record
     Titulo: string;
@@ -85,17 +89,17 @@ type
     FAutorEscolhido: string;
     FLetraEscolhida: string;
     FFormatarDuasLinhas: Boolean;
+    FBuscaGeneration: Integer;
+    FLetraGeneration: Integer;
+    FBuscaEmAndamento: Boolean;
+    procedure WMWebBuscaDone(var Msg: TMessage); message WM_WEB_BUSCA_DONE;
+    procedure WMWebLetraDone(var Msg: TMessage); message WM_WEB_LETRA_DONE;
     procedure ExecutarPesquisaWeb;
     procedure CarregarLetraDoItem(AIndex: Integer);
+    procedure AplicarLetraNaPreview(AIndex: Integer; const ALetraObtida: string);
     procedure MontarEstrofesPreview(const ALetraBase: string);
     function GerarTextoFinalParaGerador: string;
-    function BaixarUrlUTF8(const AUrl: string): string;
-    function BuscarLetraNoLetrasSolr(const ATitulo, AAutor, AArtistaSlug, AMusicaSlug: string): string;
-    function BuscarLetraNoVagalume(const AArtistaSlug, AMusicaSlug: string): string;
-    function BuscarLetraNoLrcLib(const ATitulo, AAutor: string): string;
     function ReconstruirEstrofesLetrasMusBr(const ALetraSolr: string): string;
-    procedure AdicionarResultadoUnico(const ATitulo, AAutor, AArtSlug, AMusSlug,
-      AUrl, AFonte, ALetra: string);
   public
     property TermoInicial: string read FTermoInicial write FTermoInicial;
     property TituloEscolhido: string read FTituloEscolhido;
@@ -109,7 +113,7 @@ var
 
 implementation
 
-uses uWebDialog, uFormAguarde;
+uses uWebDialog, uFormAguarde, uTextoUtils;
 
 {$R *.dfm}
 
@@ -166,55 +170,9 @@ begin
   end;
 end;
 
-{ Conversor UTF-8 byte a byte tolerante a falhas: nunca aborta se houver bytes
-  Windows-1252 misturados no HTML (problema que fazia Utf8ToAnsi do Delphi 7 retornar vazio) }
 function DecodificarUTF8Seguro(const S: string): string;
-var
-  I, Len, CodePoint: Integer;
-  B1, B2, B3, B4: Byte;
 begin
-  Result := '';
-  Len := Length(S);
-  I := 1;
-  while I <= Len do
-  begin
-    B1 := Byte(S[I]);
-    if B1 < $80 then
-    begin
-      Result := Result + S[I];
-      Inc(I);
-    end
-    else if (B1 in [$C2..$DF]) and (I + 1 <= Len) and (Byte(S[I + 1]) in [$80..$BF]) then
-    begin
-      B2 := Byte(S[I + 1]);
-      CodePoint := ((B1 and $1F) shl 6) or (B2 and $3F);
-      Result := Result + ConverterCodePointParaAnsi(CodePoint);
-      Inc(I, 2);
-    end
-    else if (B1 in [$E0..$EF]) and (I + 2 <= Len) and
-            (Byte(S[I + 1]) in [$80..$BF]) and (Byte(S[I + 2]) in [$80..$BF]) then
-    begin
-      B2 := Byte(S[I + 1]);
-      B3 := Byte(S[I + 2]);
-      CodePoint := ((B1 and $0F) shl 12) or ((B2 and $3F) shl 6) or (B3 and $3F);
-      Result := Result + ConverterCodePointParaAnsi(CodePoint);
-      Inc(I, 3);
-    end
-    else if (B1 in [$F0..$F4]) and (I + 3 <= Len) and
-            (Byte(S[I + 1]) in [$80..$BF]) and (Byte(S[I + 2]) in [$80..$BF]) and
-            (Byte(S[I + 3]) in [$80..$BF]) then
-    begin
-      B4 := Byte(S[I + 3]);
-      if B4 > 0 then ;
-      Inc(I, 4);
-    end
-    else
-    begin
-      { Byte ja em Windows-1252 / Latin-1 isolado: preserva intacto }
-      Result := Result + S[I];
-      Inc(I);
-    end;
-  end;
+  Result := ConverterUTF8ParaAnsi(S);
 end;
 
 function DecodificarJsonString(const S: string): string;
@@ -426,6 +384,433 @@ begin
   Result := (C in ['A'..'Z']) or (C in [#192..#221]);
 end;
 
+function BaixarUrlUTF8Http(const AUrl: string): string;
+var
+  hInet, hUrl: HINTERNET;
+  Buffer: array[0..32767] of Byte;
+  BytesRead, TimeoutMs, Flags: DWORD;
+  MS: TMemoryStream;
+  RawUTF8, Headers: string;
+begin
+  Result := '';
+  hInet := InternetOpen('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    INTERNET_OPEN_TYPE_PRECONFIG, nil, nil, 0);
+  if hInet = nil then Exit;
+  try
+    TimeoutMs := 10000;
+    InternetSetOption(hInet, INTERNET_OPTION_CONNECT_TIMEOUT, @TimeoutMs, SizeOf(TimeoutMs));
+    InternetSetOption(hInet, INTERNET_OPTION_SEND_TIMEOUT, @TimeoutMs, SizeOf(TimeoutMs));
+    InternetSetOption(hInet, INTERNET_OPTION_RECEIVE_TIMEOUT, @TimeoutMs, SizeOf(TimeoutMs));
+
+    Headers := 'Accept: application/json, text/html, */*'#13#10 +
+               'Accept-Language: pt-BR,pt;q=0.9,en-US;q=0.8'#13#10;
+    Flags := INTERNET_FLAG_RELOAD or INTERNET_FLAG_NO_CACHE_WRITE;
+    if Pos('https://', LowerCase(AUrl)) = 1 then
+      Flags := Flags or INTERNET_FLAG_SECURE;
+
+    hUrl := InternetOpenUrl(hInet, PChar(AUrl), PChar(Headers), Length(Headers), Flags, 0);
+    if hUrl <> nil then
+    try
+      MS := TMemoryStream.Create;
+      try
+        repeat
+          BytesRead := 0;
+          if not InternetReadFile(hUrl, @Buffer[0], SizeOf(Buffer), BytesRead) then
+            Break;
+          if BytesRead > 0 then
+            MS.WriteBuffer(Buffer[0], BytesRead);
+        until BytesRead = 0;
+        if MS.Size > 0 then
+        begin
+          SetString(RawUTF8, PChar(MS.Memory), MS.Size);
+          Result := DecodificarUTF8Seguro(RawUTF8);
+        end;
+      finally
+        MS.Free;
+      end;
+    finally
+      InternetCloseHandle(hUrl);
+    end;
+  finally
+    InternetCloseHandle(hInet);
+  end;
+end;
+
+function BuscarLetraNoLetrasSolrHttp(const ATitulo, AAutor,
+  AArtistaSlug, AMusicaSlug: string): string;
+var
+  Consulta, JsonResp, Resto, Bloco, LetraCand, DnsCand: string;
+  P1, P2: Integer;
+begin
+  Result := '';
+  Consulta := StringReplace(ATitulo + ' ' + AAutor, '-', ' ', [rfReplaceAll]);
+  Consulta := StringReplace(Consulta, '/', ' ', [rfReplaceAll]);
+  Consulta := StringReplace(Consulta, '(', ' ', [rfReplaceAll]);
+  Consulta := StringReplace(Consulta, ')', ' ', [rfReplaceAll]);
+
+  JsonResp := BaixarUrlUTF8Http('https://solr.sscdn.co/cc/s1/?q=' + UrlEncodeUTF8(Consulta));
+  Resto := JsonResp;
+  while True do
+  begin
+    P1 := Pos('"t":', Resto);
+    if P1 = 0 then Break;
+    P2 := Pos('},', Copy(Resto, P1, MaxInt));
+    if P2 = 0 then P2 := Pos('}]', Copy(Resto, P1, MaxInt));
+    if P2 = 0 then Break;
+    Bloco := Copy(Resto, P1, P2);
+    Delete(Resto, 1, P1 + P2 - 1);
+
+    LetraCand := ExtrairCampoJson(Bloco, 'letra');
+    DnsCand := ExtrairCampoJson(Bloco, 'dns');
+    if LetraCand <> '' then
+    begin
+      if (AArtistaSlug <> '') and SameText(DnsCand, AArtistaSlug) then
+      begin
+        Result := LetraCand;
+        Exit;
+      end;
+      if Result = '' then
+        Result := LetraCand;
+    end;
+  end;
+end;
+
+function BuscarLetraNoVagalumeHttp(const AArtistaSlug, AMusicaSlug: string): string;
+var
+  UrlVag, Html, SlugSemNum: string;
+  P1, P2, HifenPos: Integer;
+begin
+  Result := '';
+  if (AArtistaSlug = '') or (AMusicaSlug = '') then Exit;
+
+  UrlVag := 'https://www.vagalume.com.br/' + AArtistaSlug + '/' + AMusicaSlug + '.html';
+  Html := BaixarUrlUTF8Http(UrlVag);
+  if (Html = '') or (Pos('lyrics', Html) = 0) then
+  begin
+    HifenPos := LastDelimiter('-', AMusicaSlug);
+    if (HifenPos > 1) and (StrToIntDef(Copy(AMusicaSlug, HifenPos + 1, MaxInt), -1) >= 0) then
+    begin
+      SlugSemNum := Copy(AMusicaSlug, 1, HifenPos - 1);
+      UrlVag := 'https://www.vagalume.com.br/' + AArtistaSlug + '/' + SlugSemNum + '.html';
+      Html := BaixarUrlUTF8Http(UrlVag);
+    end;
+  end;
+
+  P1 := Pos('id=lyrics', Html);
+  if P1 = 0 then P1 := Pos('id="lyrics"', Html);
+  if P1 > 0 then
+  begin
+    Delete(Html, 1, P1);
+    P1 := Pos('>', Html);
+    P2 := Pos('</div>', Html);
+    if (P1 > 0) and (P2 > P1) then
+      Result := Trim(LimparTagsEEntidadesHTML(Copy(Html, P1 + 1, P2 - P1 - 1)));
+  end;
+end;
+
+function BuscarLetraNoLrcLibHttp(const ATitulo, AAutor: string): string;
+var
+  Consulta, JsonResp, Resto, Bloco, LetraCand: string;
+  P1, P2: Integer;
+begin
+  Result := '';
+  Consulta := StringReplace(ATitulo, '-', ' ', [rfReplaceAll]) + ' ' + AAutor;
+  JsonResp := BaixarUrlUTF8Http('https://lrclib.net/api/search?q=' + UrlEncodeUTF8(Consulta));
+  Resto := JsonResp;
+  P1 := Pos('"plainLyrics":', Resto);
+  if P1 > 0 then
+  begin
+    Bloco := Copy(Resto, P1 - 2, 16000);
+    P2 := Pos(',"syncedLyrics":', Bloco);
+    if P2 > 0 then
+      Bloco := Copy(Bloco, 1, P2);
+    LetraCand := ExtrairCampoJson(Bloco, 'plainLyrics');
+    if LetraCand <> '' then
+      Result := LetraCand;
+  end;
+end;
+
+type
+  TWebBuscaPayload = class
+  public
+    Items: array of TResultadoLetraWeb;
+    ErroMsg: string;
+  end;
+
+  TWebBuscaThread = class(TThread)
+  private
+    FOwnerWnd: HWND;
+    FGeneration: Integer;
+    FTermo: string;
+    FUseLetrasMusBr: Boolean;
+    FUseComplementar: Boolean;
+    FItems: array of TResultadoLetraWeb;
+    procedure AddUnique(const ATitulo, AAutor, AArtSlug, AMusSlug, AUrl, AFonte, ALetra: string);
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AOwnerWnd: HWND; AGeneration: Integer; const ATermo: string;
+      AUseLetrasMusBr, AUseComplementar: Boolean);
+  end;
+
+  TWebLetraPayload = class
+  public
+    ItemIndex: Integer;
+    LetraBruta: string;
+  end;
+
+  TWebLetraThread = class(TThread)
+  private
+    FOwnerWnd: HWND;
+    FGeneration: Integer;
+    FItemIndex: Integer;
+    FItem: TResultadoLetraWeb;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AOwnerWnd: HWND; AGeneration, AItemIndex: Integer;
+      const AItem: TResultadoLetraWeb);
+  end;
+
+constructor TWebBuscaThread.Create(AOwnerWnd: HWND; AGeneration: Integer; const ATermo: string;
+  AUseLetrasMusBr, AUseComplementar: Boolean);
+begin
+  inherited Create(True);
+  FreeOnTerminate := True;
+  FOwnerWnd := AOwnerWnd;
+  FGeneration := AGeneration;
+  FTermo := ATermo;
+  FUseLetrasMusBr := AUseLetrasMusBr;
+  FUseComplementar := AUseComplementar;
+  Resume;
+end;
+
+procedure TWebBuscaThread.AddUnique(const ATitulo, AAutor, AArtSlug, AMusSlug, AUrl, AFonte, ALetra: string);
+var
+  I, N: Integer;
+  ChaveNova, ChaveAtual: string;
+begin
+  if Trim(ATitulo) = '' then Exit;
+  ChaveNova := LowerCase(Trim(ATitulo) + '|' + Trim(AAutor));
+  for I := 0 to High(FItems) do
+  begin
+    ChaveAtual := LowerCase(Trim(FItems[I].Titulo) + '|' + Trim(FItems[I].Autor));
+    if (ChaveAtual = ChaveNova) or ((AUrl <> '') and SameText(FItems[I].UrlCompleta, AUrl)) then
+    begin
+      if (FItems[I].LetraBruta = '') and (ALetra <> '') then
+        FItems[I].LetraBruta := ALetra;
+      Exit;
+    end;
+  end;
+
+  N := Length(FItems);
+  SetLength(FItems, N + 1);
+  FItems[N].Titulo := Trim(ATitulo);
+  FItems[N].Autor := Trim(AAutor);
+  FItems[N].ArtistaSlug := Trim(AArtSlug);
+  FItems[N].MusicaSlug := Trim(AMusSlug);
+  FItems[N].UrlCompleta := Trim(AUrl);
+  FItems[N].FonteBadge := Trim(AFonte);
+  FItems[N].LetraBruta := ALetra;
+  FItems[N].LetraFormatada := '';
+end;
+
+procedure TWebBuscaThread.Execute;
+var
+  TermoLimpoSolr, JsonResp, Resto, Bloco: string;
+  Tit, Aut, Dns, Slug, Letra, UrlItem: string;
+  P1, P2, I: Integer;
+  Payload: TWebBuscaPayload;
+begin
+  Payload := TWebBuscaPayload.Create;
+  SetLength(FItems, 0);
+  try
+    TermoLimpoSolr := StringReplace(FTermo, '-', ' ', [rfReplaceAll]);
+    TermoLimpoSolr := StringReplace(TermoLimpoSolr, '/', ' ', [rfReplaceAll]);
+
+    if FUseLetrasMusBr and (not Terminated) and IsWindow(FOwnerWnd) then
+    begin
+      JsonResp := BaixarUrlUTF8Http('https://solr.sscdn.co/cc/h2/?q=' + UrlEncodeUTF8(TermoLimpoSolr));
+      Resto := JsonResp;
+      while (not Terminated) and IsWindow(FOwnerWnd) do
+      begin
+        P1 := Pos('{', Resto);
+        if P1 = 0 then Break;
+        P2 := Pos('}', Copy(Resto, P1, MaxInt));
+        if P2 = 0 then Break;
+        Bloco := Copy(Resto, P1, P2);
+        Delete(Resto, 1, P1 + P2 - 1);
+
+        if ExtrairCampoJson(Bloco, 't') = '2' then
+        begin
+          Tit := ExtrairCampoJson(Bloco, 'm');
+          Aut := ExtrairCampoJson(Bloco, 'a');
+          Dns := ExtrairCampoJson(Bloco, 'd');
+          Slug := ExtrairCampoJson(Bloco, 'u');
+          if (Tit <> '') and (Dns <> '') and (Slug <> '') then
+          begin
+            UrlItem := 'https://www.letras.mus.br/' + Dns + '/' + Slug + '/';
+            AddUnique(Tit, Aut, Dns, Slug, UrlItem, 'letras.mus.br', '');
+          end;
+        end;
+      end;
+
+      if (not Terminated) and IsWindow(FOwnerWnd) then
+      begin
+        JsonResp := BaixarUrlUTF8Http('https://solr.sscdn.co/cc/s1/?q=' + UrlEncodeUTF8(TermoLimpoSolr));
+        Resto := JsonResp;
+        while (not Terminated) and IsWindow(FOwnerWnd) do
+        begin
+          P1 := Pos('{"id":', Resto);
+          if P1 = 0 then P1 := Pos('{'#10'        "id":', Resto);
+          if P1 = 0 then Break;
+          Delete(Resto, 1, P1 - 1);
+          P2 := Pos('},', Resto);
+          if P2 = 0 then P2 := Pos('}]', Resto);
+          if P2 = 0 then Break;
+          Bloco := Copy(Resto, 1, P2);
+          Delete(Resto, 1, P2);
+
+          if ExtrairCampoJson(Bloco, 't') = '2' then
+          begin
+            Tit := ExtrairCampoJson(Bloco, 'txt');
+            Aut := ExtrairCampoJson(Bloco, 'art');
+            Dns := ExtrairCampoJson(Bloco, 'dns');
+            Slug := ExtrairCampoJson(Bloco, 'url');
+            Letra := ExtrairCampoJson(Bloco, 'letra');
+            if (Tit <> '') and (Dns <> '') and (Slug <> '') then
+            begin
+              UrlItem := 'https://www.letras.mus.br/' + Dns + '/' + Slug + '/';
+              AddUnique(Tit, Aut, Dns, Slug, UrlItem, 'letras.mus.br', Letra);
+            end;
+          end;
+        end;
+      end;
+
+      if (not Terminated) and IsWindow(FOwnerWnd) then
+      begin
+        JsonResp := BaixarUrlUTF8Http('https://solr.sscdn.co/letras/m1/?q=' + UrlEncodeUTF8(TermoLimpoSolr));
+        Resto := JsonResp;
+        while (not Terminated) and IsWindow(FOwnerWnd) do
+        begin
+          P1 := Pos('{"art":', Resto);
+          if P1 = 0 then Break;
+          Delete(Resto, 1, P1 - 1);
+          P2 := Pos('},', Resto);
+          if P2 = 0 then P2 := Pos('}]', Resto);
+          if P2 = 0 then Break;
+          Bloco := Copy(Resto, 1, P2);
+          Delete(Resto, 1, P2);
+
+          if ExtrairCampoJson(Bloco, 't') = '2' then
+          begin
+            Tit := ExtrairCampoJson(Bloco, 'txt');
+            Aut := ExtrairCampoJson(Bloco, 'art');
+            Dns := ExtrairCampoJson(Bloco, 'dns');
+            Slug := ExtrairCampoJson(Bloco, 'url');
+            if (Tit <> '') and (Dns <> '') and (Slug <> '') then
+            begin
+              UrlItem := 'https://www.letras.mus.br/' + Dns + '/' + Slug + '/';
+              AddUnique(Tit, Aut, Dns, Slug, UrlItem, 'letras.mus.br', '');
+            end;
+          end;
+        end;
+      end;
+    end;
+
+    if FUseComplementar and (not Terminated) and IsWindow(FOwnerWnd) then
+    begin
+      JsonResp := BaixarUrlUTF8Http('https://lrclib.net/api/search?q=' + UrlEncodeUTF8(FTermo));
+      Resto := JsonResp;
+      while (not Terminated) and IsWindow(FOwnerWnd) do
+      begin
+        P1 := Pos('{"id":', Resto);
+        if P1 = 0 then Break;
+        Delete(Resto, 1, P1 - 1);
+        P2 := Pos(',"syncedLyrics":', Resto);
+        if P2 = 0 then Break;
+        Bloco := Copy(Resto, 1, P2 + 20);
+        Delete(Resto, 1, P2 + 15);
+
+        Tit := ExtrairCampoJson(Bloco, 'trackName');
+        Aut := ExtrairCampoJson(Bloco, 'artistName');
+        Letra := ExtrairCampoJson(Bloco, 'plainLyrics');
+        if (Tit <> '') and (Letra <> '') then
+        begin
+          AddUnique(Tit, Aut, '', '',
+            'https://www.letras.mus.br/?q=' + UrlEncodeUTF8(Tit + ' ' + Aut),
+            'Cat'#225'logo Web', Letra);
+        end;
+      end;
+    end;
+
+    SetLength(Payload.Items, Length(FItems));
+    for I := 0 to High(FItems) do
+      Payload.Items[I] := FItems[I];
+  except
+    on E: Exception do
+      Payload.ErroMsg := E.Message;
+  end;
+
+  if (not Terminated) and IsWindow(FOwnerWnd) then
+  begin
+    if not PostMessage(FOwnerWnd, WM_WEB_BUSCA_DONE, WPARAM(FGeneration), LPARAM(Payload)) then
+      Payload.Free;
+  end
+  else
+    Payload.Free;
+end;
+
+constructor TWebLetraThread.Create(AOwnerWnd: HWND; AGeneration, AItemIndex: Integer;
+  const AItem: TResultadoLetraWeb);
+begin
+  inherited Create(True);
+  FreeOnTerminate := True;
+  FOwnerWnd := AOwnerWnd;
+  FGeneration := AGeneration;
+  FItemIndex := AItemIndex;
+  FItem := AItem;
+  Resume;
+end;
+
+procedure TWebLetraThread.Execute;
+var
+  LetraObtida: string;
+  Payload: TWebLetraPayload;
+begin
+  Payload := TWebLetraPayload.Create;
+  Payload.ItemIndex := FItemIndex;
+  LetraObtida := FItem.LetraBruta;
+  try
+    if (LetraObtida = '') or (Pos(#10, LetraObtida) = 0) then
+    begin
+      if (FItem.ArtistaSlug <> '') and (not Terminated) and IsWindow(FOwnerWnd) then
+        LetraObtida := BuscarLetraNoVagalumeHttp(FItem.ArtistaSlug, FItem.MusicaSlug);
+
+      if (LetraObtida = '') and (not Terminated) and IsWindow(FOwnerWnd) then
+        LetraObtida := BuscarLetraNoLetrasSolrHttp(
+          FItem.Titulo, FItem.Autor, FItem.ArtistaSlug, FItem.MusicaSlug);
+
+      if (LetraObtida = '') and (not Terminated) and IsWindow(FOwnerWnd) then
+        LetraObtida := BuscarLetraNoLrcLibHttp(FItem.Titulo, FItem.Autor);
+
+      if (LetraObtida = '') and (FItem.LetraBruta <> '') then
+        LetraObtida := FItem.LetraBruta;
+    end;
+    Payload.LetraBruta := LetraObtida;
+  except
+    Payload.LetraBruta := FItem.LetraBruta;
+  end;
+
+  if (not Terminated) and IsWindow(FOwnerWnd) then
+  begin
+    if not PostMessage(FOwnerWnd, WM_WEB_LETRA_DONE, WPARAM(FGeneration), LPARAM(Payload)) then
+      Payload.Free;
+  end
+  else
+    Payload.Free;
+end;
+
 { ============================================================================
   Implementacao de TFormBuscaLetraWeb
   ============================================================================ }
@@ -443,10 +828,16 @@ begin
   FAutorEscolhido := '';
   FLetraEscolhida := '';
   FFormatarDuasLinhas := True;
+  FBuscaGeneration := 0;
+  FLetraGeneration := 0;
+  FBuscaEmAndamento := False;
 end;
 
 procedure TFormBuscaLetraWeb.FormDestroy(Sender: TObject);
 begin
+  FBuscaGeneration := -1;
+  FLetraGeneration := -1;
+  FBuscaEmAndamento := False;
   SetLength(FResultados, 0);
   SetLength(FEstrofesPreview, 0);
 end;
@@ -517,48 +908,6 @@ begin
     pnlBadgeWeb.Font.Color := $00475569;
   end;
   pnlBadgeWeb.Invalidate;
-end;
-
-function TFormBuscaLetraWeb.BaixarUrlUTF8(const AUrl: string): string;
-var
-  hInet, hUrl: HINTERNET;
-  Buffer: array[0..32767] of Char;
-  BytesRead: DWORD;
-  RawUTF8: string;
-  Headers: string;
-  Flags: DWORD;
-begin
-  Result := '';
-  RawUTF8 := '';
-  hInet := InternetOpen('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-    INTERNET_OPEN_TYPE_PRECONFIG, nil, nil, 0);
-  if hInet = nil then Exit;
-  try
-    Headers := 'Accept: application/json, text/html, */*'#13#10 +
-               'Accept-Language: pt-BR,pt;q=0.9,en-US;q=0.8'#13#10;
-    Flags := INTERNET_FLAG_RELOAD or INTERNET_FLAG_NO_CACHE_WRITE;
-    if Pos('https://', LowerCase(AUrl)) = 1 then
-      Flags := Flags or INTERNET_FLAG_SECURE or INTERNET_FLAG_IGNORE_CERT_CN_INVALID or INTERNET_FLAG_IGNORE_CERT_DATE_INVALID;
-
-    hUrl := InternetOpenUrl(hInet, PChar(AUrl), PChar(Headers), Length(Headers), Flags, 0);
-    if hUrl <> nil then
-    try
-      repeat
-        BytesRead := 0;
-        if not InternetReadFile(hUrl, @Buffer, SizeOf(Buffer), BytesRead) then
-          Break;
-        if BytesRead > 0 then
-          RawUTF8 := RawUTF8 + Copy(Buffer, 1, BytesRead);
-      until BytesRead = 0;
-    finally
-      InternetCloseHandle(hUrl);
-    end;
-  finally
-    InternetCloseHandle(hInet);
-  end;
-
-  if RawUTF8 <> '' then
-    Result := DecodificarUTF8Seguro(RawUTF8);
 end;
 
 function TFormBuscaLetraWeb.ReconstruirEstrofesLetrasMusBr(const ALetraSolr: string): string;
@@ -713,187 +1062,42 @@ begin
   end;
 end;
 
-procedure TFormBuscaLetraWeb.AdicionarResultadoUnico(const ATitulo, AAutor,
-  AArtSlug, AMusSlug, AUrl, AFonte, ALetra: string);
+procedure TFormBuscaLetraWeb.WMWebBuscaDone(var Msg: TMessage);
 var
-  I, N: Integer;
-  ChaveNova, ChaveExistente: string;
+  Payload: TWebBuscaPayload;
+  I: Integer;
 begin
-  if Trim(ATitulo) = '' then Exit;
-  ChaveNova := AnsiUpperCase(Trim(ATitulo) + '|' + Trim(AAutor));
-  for I := 0 to High(FResultados) do
-  begin
-    ChaveExistente := AnsiUpperCase(Trim(FResultados[I].Titulo) + '|' + Trim(FResultados[I].Autor));
-    if (ChaveExistente = ChaveNova) or
-       ((AUrl <> '') and (SameText(FResultados[I].UrlCompleta, AUrl))) then
+  Payload := TWebBuscaPayload(Msg.LParam);
+  try
+    if Integer(Msg.WParam) <> FBuscaGeneration then
+      Exit;
+
+    FBuscaEmAndamento := False;
+    if btnPesquisarWeb <> nil then
     begin
-      if (FResultados[I].LetraBruta = '') and (ALetra <> '') then
-        FResultados[I].LetraBruta := ALetra;
+      btnPesquisarWeb.Enabled := True;
+      btnPesquisarWeb.Caption := 'Pesquisar na Web';
+    end;
+    Screen.Cursor := crDefault;
+
+    if Payload = nil then Exit;
+    if Trim(Payload.ErroMsg) <> '' then
+    begin
+      lblTotalResultados.Caption := 'ERRO NA PESQUISA: ' + Payload.ErroMsg;
       Exit;
     end;
-  end;
 
-  N := Length(FResultados);
-  SetLength(FResultados, N + 1);
-  FResultados[N].Titulo := Trim(ATitulo);
-  FResultados[N].Autor := Trim(AAutor);
-  FResultados[N].ArtistaSlug := Trim(AArtSlug);
-  FResultados[N].MusicaSlug := Trim(AMusSlug);
-  FResultados[N].UrlCompleta := Trim(AUrl);
-  FResultados[N].FonteBadge := Trim(AFonte);
-  FResultados[N].LetraBruta := ALetra;
-  FResultados[N].LetraFormatada := '';
-end;
-
-procedure TFormBuscaLetraWeb.ExecutarPesquisaWeb;
-var
-  Termo, TermoLimpoSolr, JsonResp, Resto, Bloco: string;
-  Tit, Aut, Dns, Slug, Letra, UrlItem: string;
-  P1, P2: Integer;
-begin
-  Termo := Trim(edtBuscaWeb.Text);
-  if Termo = '' then
-  begin
-    WebAlerta('Digite o t'#237'tulo do hino, o nome do cantor/hin'#225'rio ou um trecho da letra para pesquisar.',
-      'Pesquisa na Internet', wdkInfo);
-    edtBuscaWeb.SetFocus;
-    Exit;
-  end;
-
-  if not chkLetrasMusBr.Checked and not chkBuscaComplementar.Checked then
-    chkLetrasMusBr.Checked := True;
-
-  Screen.Cursor := crHourGlass;
-  ExibirAguarde(True, 'Pesquisando hinos na internet (' + Termo + ')...');
-  try
-    SetLength(FResultados, 0);
-    SetLength(FEstrofesPreview, 0);
-    lstResultados.Items.Clear;
-    lstPreviewEstrofes.Items.Clear;
-
-    TermoLimpoSolr := StringReplace(Termo, '-', ' ', [rfReplaceAll]);
-    TermoLimpoSolr := StringReplace(TermoLimpoSolr, '/', ' ', [rfReplaceAll]);
-
-    if chkLetrasMusBr.Checked then
-    begin
-      { 1. Motor Solr h2 do Letras.mus.br (busca tanto por Titulo quanto pelo Conteudo da Letra) }
-      JsonResp := BaixarUrlUTF8('https://solr.sscdn.co/cc/h2/?q=' + UrlEncodeUTF8(TermoLimpoSolr));
-      Resto := JsonResp;
-      while True do
-      begin
-        P1 := Pos('{', Resto);
-        if P1 = 0 then Break;
-        P2 := Pos('}', Copy(Resto, P1, MaxInt));
-        if P2 = 0 then Break;
-        Bloco := Copy(Resto, P1, P2);
-        Delete(Resto, 1, P1 + P2 - 1);
-
-        if ExtrairCampoJson(Bloco, 't') = '2' then
-        begin
-          Tit := ExtrairCampoJson(Bloco, 'm');
-          Aut := ExtrairCampoJson(Bloco, 'a');
-          Dns := ExtrairCampoJson(Bloco, 'd');
-          Slug := ExtrairCampoJson(Bloco, 'u');
-          if (Tit <> '') and (Dns <> '') and (Slug <> '') then
-          begin
-            UrlItem := 'https://www.letras.mus.br/' + Dns + '/' + Slug + '/';
-            AdicionarResultadoUnico(Tit, Aut, Dns, Slug, UrlItem, 'letras.mus.br', '');
-          end;
-        end;
-      end;
-
-      { 2. Motor Solr s1 do Letras.mus.br (ja traz a letra embutida no JSON) }
-      JsonResp := BaixarUrlUTF8('https://solr.sscdn.co/cc/s1/?q=' + UrlEncodeUTF8(TermoLimpoSolr));
-      Resto := JsonResp;
-      while True do
-      begin
-        P1 := Pos('{"id":', Resto);
-        if P1 = 0 then P1 := Pos('{'#10'        "id":', Resto);
-        if P1 = 0 then Break;
-        Delete(Resto, 1, P1 - 1);
-        P2 := Pos('},', Resto);
-        if P2 = 0 then P2 := Pos('}]', Resto);
-        if P2 = 0 then Break;
-        Bloco := Copy(Resto, 1, P2);
-        Delete(Resto, 1, P2);
-
-        if ExtrairCampoJson(Bloco, 't') = '2' then
-        begin
-          Tit := ExtrairCampoJson(Bloco, 'txt');
-          Aut := ExtrairCampoJson(Bloco, 'art');
-          Dns := ExtrairCampoJson(Bloco, 'dns');
-          Slug := ExtrairCampoJson(Bloco, 'url');
-          Letra := ExtrairCampoJson(Bloco, 'letra');
-          if (Tit <> '') and (Dns <> '') and (Slug <> '') then
-          begin
-            UrlItem := 'https://www.letras.mus.br/' + Dns + '/' + Slug + '/';
-            AdicionarResultadoUnico(Tit, Aut, Dns, Slug, UrlItem, 'letras.mus.br', Letra);
-          end;
-        end;
-      end;
-
-      { 3. Motor LetrasSug m1 do Letras.mus.br para ampliar cobertura de hinos }
-      JsonResp := BaixarUrlUTF8('https://solr.sscdn.co/letras/m1/?q=' + UrlEncodeUTF8(TermoLimpoSolr));
-      Resto := JsonResp;
-      while True do
-      begin
-        P1 := Pos('{"art":', Resto);
-        if P1 = 0 then Break;
-        Delete(Resto, 1, P1 - 1);
-        P2 := Pos('},', Resto);
-        if P2 = 0 then P2 := Pos('}]', Resto);
-        if P2 = 0 then Break;
-        Bloco := Copy(Resto, 1, P2);
-        Delete(Resto, 1, P2);
-
-        if ExtrairCampoJson(Bloco, 't') = '2' then
-        begin
-          Tit := ExtrairCampoJson(Bloco, 'txt');
-          Aut := ExtrairCampoJson(Bloco, 'art');
-          Dns := ExtrairCampoJson(Bloco, 'dns');
-          Slug := ExtrairCampoJson(Bloco, 'url');
-          if (Tit <> '') and (Dns <> '') and (Slug <> '') then
-          begin
-            UrlItem := 'https://www.letras.mus.br/' + Dns + '/' + Slug + '/';
-            AdicionarResultadoUnico(Tit, Aut, Dns, Slug, UrlItem, 'letras.mus.br', '');
-          end;
-        end;
-      end;
-    end;
-
-    { 4. Busca complementar (LRCLIB API) }
-    if chkBuscaComplementar.Checked then
-    begin
-      JsonResp := BaixarUrlUTF8('https://lrclib.net/api/search?q=' + UrlEncodeUTF8(Termo));
-      Resto := JsonResp;
-      while True do
-      begin
-        P1 := Pos('{"id":', Resto);
-        if P1 = 0 then Break;
-        Delete(Resto, 1, P1 - 1);
-        P2 := Pos(',"syncedLyrics":', Resto);
-        if P2 = 0 then Break;
-        Bloco := Copy(Resto, 1, P2 + 20);
-        Delete(Resto, 1, P2 + 15);
-
-        Tit := ExtrairCampoJson(Bloco, 'trackName');
-        Aut := ExtrairCampoJson(Bloco, 'artistName');
-        Letra := ExtrairCampoJson(Bloco, 'plainLyrics');
-        if (Tit <> '') and (Letra <> '') then
-        begin
-          AdicionarResultadoUnico(Tit, Aut, '', '',
-            'https://www.letras.mus.br/?q=' + UrlEncodeUTF8(Tit + ' ' + Aut),
-            'Cat'#225'logo Web', Letra);
-        end;
-      end;
-    end;
+    SetLength(FResultados, Length(Payload.Items));
+    for I := 0 to High(Payload.Items) do
+      FResultados[I] := Payload.Items[I];
 
     lblTotalResultados.Caption := Format('HINOS ENCONTRADOS NA INTERNET (%d resultados)', [Length(FResultados)]);
 
     lstResultados.Items.BeginUpdate;
     try
-      for P1 := 0 to High(FResultados) do
-        lstResultados.Items.Add(FResultados[P1].Titulo);
+      lstResultados.Items.Clear;
+      for I := 0 to High(FResultados) do
+        lstResultados.Items.Add(FResultados[I].Titulo);
     finally
       lstResultados.Items.EndUpdate;
     end;
@@ -909,156 +1113,91 @@ begin
       lblMetaSelecionado.Caption := 'Tente pesquisar por outro trecho da letra ou apenas pelo nome principal do hino.';
     end;
   finally
-    ExibirAguarde(False);
+    Payload.Free;
+  end;
+end;
+
+procedure TFormBuscaLetraWeb.WMWebLetraDone(var Msg: TMessage);
+var
+  Payload: TWebLetraPayload;
+begin
+  Payload := TWebLetraPayload(Msg.LParam);
+  try
+    if Integer(Msg.WParam) <> FLetraGeneration then
+      Exit;
     Screen.Cursor := crDefault;
+    if (Payload <> nil) and (Payload.ItemIndex >= 0) and (Payload.ItemIndex <= High(FResultados)) then
+      AplicarLetraNaPreview(Payload.ItemIndex, Payload.LetraBruta);
+  finally
+    Payload.Free;
   end;
 end;
 
-function TFormBuscaLetraWeb.BuscarLetraNoLetrasSolr(const ATitulo, AAutor,
-  AArtistaSlug, AMusicaSlug: string): string;
+procedure TFormBuscaLetraWeb.ExecutarPesquisaWeb;
 var
-  Consulta, JsonResp, Resto, Bloco, LetraCand, DnsCand: string;
-  P1, P2: Integer;
+  Termo: string;
 begin
-  Result := '';
-  Consulta := StringReplace(ATitulo + ' ' + AAutor, '-', ' ', [rfReplaceAll]);
-  Consulta := StringReplace(Consulta, '/', ' ', [rfReplaceAll]);
-  Consulta := StringReplace(Consulta, '(', ' ', [rfReplaceAll]);
-  Consulta := StringReplace(Consulta, ')', ' ', [rfReplaceAll]);
-
-  JsonResp := BaixarUrlUTF8('https://solr.sscdn.co/cc/s1/?q=' + UrlEncodeUTF8(Consulta));
-  Resto := JsonResp;
-  while True do
+  Termo := Trim(edtBuscaWeb.Text);
+  if Termo = '' then
   begin
-    P1 := Pos('"t":', Resto);
-    if P1 = 0 then Break;
-    P2 := Pos('},', Copy(Resto, P1, MaxInt));
-    if P2 = 0 then P2 := Pos('}]', Copy(Resto, P1, MaxInt));
-    if P2 = 0 then Break;
-    Bloco := Copy(Resto, P1, P2);
-    Delete(Resto, 1, P1 + P2 - 1);
-
-    LetraCand := ExtrairCampoJson(Bloco, 'letra');
-    DnsCand := ExtrairCampoJson(Bloco, 'dns');
-    if LetraCand <> '' then
-    begin
-      if (AArtistaSlug <> '') and SameText(DnsCand, AArtistaSlug) then
-      begin
-        Result := LetraCand;
-        Exit;
-      end;
-      if Result = '' then
-        Result := LetraCand;
-    end;
+    WebAlerta('Digite o t'#237'tulo do hino, o nome do cantor/hin'#225'rio ou um trecho da letra para pesquisar.',
+      'Pesquisa na Internet', wdkInfo);
+    edtBuscaWeb.SetFocus;
+    Exit;
   end;
+
+  if not chkLetrasMusBr.Checked and not chkBuscaComplementar.Checked then
+    chkLetrasMusBr.Checked := True;
+
+  Inc(FBuscaGeneration);
+  Inc(FLetraGeneration);
+  FBuscaEmAndamento := True;
+
+  SetLength(FResultados, 0);
+  SetLength(FEstrofesPreview, 0);
+  lstResultados.Items.Clear;
+  lstPreviewEstrofes.Items.Clear;
+  mmoEdicaoManual.Lines.Clear;
+
+  lblTotalResultados.Caption := 'PESQUISANDO NA INTERNET... (' + Termo + ')';
+  lblTituloSelecionado.Caption := 'AGUARDE: CONSULTANDO SERVIDORES...';
+  lblMetaSelecionado.Caption := 'Buscando resultados sem travar a interface...';
+  if btnPesquisarWeb <> nil then
+  begin
+    btnPesquisarWeb.Enabled := False;
+    btnPesquisarWeb.Caption := 'Buscando...';
+  end;
+
+  TWebBuscaThread.Create(Handle, FBuscaGeneration, Termo,
+    chkLetrasMusBr.Checked, chkBuscaComplementar.Checked);
 end;
 
-function TFormBuscaLetraWeb.BuscarLetraNoVagalume(const AArtistaSlug,
-  AMusicaSlug: string): string;
-var
-  UrlVag, Html, SlugSemNum: string;
-  P1, P2, HifenPos: Integer;
+procedure TFormBuscaLetraWeb.AplicarLetraNaPreview(AIndex: Integer; const ALetraObtida: string);
 begin
-  Result := '';
-  if (AArtistaSlug = '') or (AMusicaSlug = '') then Exit;
-
-  UrlVag := 'https://www.vagalume.com.br/' + AArtistaSlug + '/' + AMusicaSlug + '.html';
-  Html := BaixarUrlUTF8(UrlVag);
-  if (Html = '') or (Pos('lyrics', Html) = 0) then
-  begin
-    { Tenta sem sufixo numerico caso exista }
-    HifenPos := LastDelimiter('-', AMusicaSlug);
-    if (HifenPos > 1) and (StrToIntDef(Copy(AMusicaSlug, HifenPos + 1, MaxInt), -1) >= 0) then
-    begin
-      SlugSemNum := Copy(AMusicaSlug, 1, HifenPos - 1);
-      UrlVag := 'https://www.vagalume.com.br/' + AArtistaSlug + '/' + SlugSemNum + '.html';
-      Html := BaixarUrlUTF8(UrlVag);
-    end;
-  end;
-
-  P1 := Pos('id=lyrics', Html);
-  if P1 = 0 then P1 := Pos('id="lyrics"', Html);
-  if P1 > 0 then
-  begin
-    Delete(Html, 1, P1);
-    P1 := Pos('>', Html);
-    P2 := Pos('</div>', Html);
-    if (P1 > 0) and (P2 > P1) then
-      Result := Trim(LimparTagsEEntidadesHTML(Copy(Html, P1 + 1, P2 - P1 - 1)));
-  end;
-end;
-
-function TFormBuscaLetraWeb.BuscarLetraNoLrcLib(const ATitulo, AAutor: string): string;
-var
-  Consulta, JsonResp, Resto, Bloco, LetraCand: string;
-  P1, P2: Integer;
-begin
-  Result := '';
-  Consulta := StringReplace(ATitulo, '-', ' ', [rfReplaceAll]) + ' ' + AAutor;
-  JsonResp := BaixarUrlUTF8('https://lrclib.net/api/search?q=' + UrlEncodeUTF8(Consulta));
-  Resto := JsonResp;
-  P1 := Pos('"plainLyrics":', Resto);
-  if P1 > 0 then
-  begin
-    Bloco := Copy(Resto, P1 - 2, 16000);
-    P2 := Pos(',"syncedLyrics":', Bloco);
-    if P2 > 0 then
-      Bloco := Copy(Bloco, 1, P2);
-    LetraCand := ExtrairCampoJson(Bloco, 'plainLyrics');
-    if LetraCand <> '' then
-      Result := LetraCand;
-  end;
+  if (AIndex < 0) or (AIndex > High(FResultados)) then Exit;
+  FResultados[AIndex].LetraBruta := ALetraObtida;
+  FResultados[AIndex].LetraFormatada := ReconstruirEstrofesLetrasMusBr(ALetraObtida);
+  mmoEdicaoManual.Lines.Text := FResultados[AIndex].LetraFormatada;
+  lblTituloSelecionado.Caption := 'PR'#201'-VISUALIZA'#199#195'O: ' + FResultados[AIndex].Titulo;
+  MontarEstrofesPreview(FResultados[AIndex].LetraFormatada);
 end;
 
 procedure TFormBuscaLetraWeb.CarregarLetraDoItem(AIndex: Integer);
-var
-  LetraObtida: string;
 begin
   if (AIndex < 0) or (AIndex > High(FResultados)) then Exit;
 
-  Screen.Cursor := crHourGlass;
-  try
-    LetraObtida := FResultados[AIndex].LetraBruta;
-
-    { 1. Se ainda nao tiver letra em cache ou se vier sem quebras de linha, tenta fontes com quebra exata }
-    if (LetraObtida = '') or (Pos(#10, LetraObtida) = 0) then
-    begin
-      if FResultados[AIndex].ArtistaSlug <> '' then
-      begin
-        { Tenta obter versao com <br> exato do Vagalume para o mesmo slug artist/song }
-        LetraObtida := BuscarLetraNoVagalume(FResultados[AIndex].ArtistaSlug, FResultados[AIndex].MusicaSlug);
-      end;
-
-      if LetraObtida = '' then
-      begin
-        { Tenta no Solr s1 oficial do letras.mus.br }
-        LetraObtida := BuscarLetraNoLetrasSolr(
-          FResultados[AIndex].Titulo,
-          FResultados[AIndex].Autor,
-          FResultados[AIndex].ArtistaSlug,
-          FResultados[AIndex].MusicaSlug);
-      end;
-
-      if LetraObtida = '' then
-      begin
-        { Fallback no LRCLIB }
-        LetraObtida := BuscarLetraNoLrcLib(FResultados[AIndex].Titulo, FResultados[AIndex].Autor);
-      end;
-
-      if (LetraObtida = '') and (FResultados[AIndex].LetraBruta <> '') then
-        LetraObtida := FResultados[AIndex].LetraBruta;
-
-      FResultados[AIndex].LetraBruta := LetraObtida;
-    end;
-
-    FResultados[AIndex].LetraFormatada := ReconstruirEstrofesLetrasMusBr(LetraObtida);
-    mmoEdicaoManual.Lines.Text := FResultados[AIndex].LetraFormatada;
-
-    lblTituloSelecionado.Caption := 'PR'#201'-VISUALIZA'#199#195'O: ' + FResultados[AIndex].Titulo;
-    MontarEstrofesPreview(FResultados[AIndex].LetraFormatada);
-  finally
-    Screen.Cursor := crDefault;
+  if (FResultados[AIndex].LetraBruta <> '') and (Pos(#10, FResultados[AIndex].LetraBruta) > 0) then
+  begin
+    AplicarLetraNaPreview(AIndex, FResultados[AIndex].LetraBruta);
+    Exit;
   end;
+
+  Inc(FLetraGeneration);
+  lstPreviewEstrofes.Items.Clear;
+  mmoEdicaoManual.Lines.Clear;
+  lblTituloSelecionado.Caption := 'CARREGANDO LETRA: ' + FResultados[AIndex].Titulo;
+  lblMetaSelecionado.Caption := 'Consultando Vagalume / Letras.mus.br / LRCLIB em segundo plano...';
+  TWebLetraThread.Create(Handle, FLetraGeneration, AIndex, FResultados[AIndex]);
 end;
 
 procedure TFormBuscaLetraWeb.MontarEstrofesPreview(const ALetraBase: string);

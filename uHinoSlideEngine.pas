@@ -230,7 +230,7 @@ function ResolverNomeFonteAtiva(const AEstilo: TEstiloSlideHino): string;
 implementation
 
 uses
-  udmDados;
+  udmDados, uTextoUtils, uHinoParser;
 
 const
   FR_PRIVATE = $10;
@@ -714,179 +714,38 @@ begin
 end;
 
 function ExtrairSlideNum(const AEntryName: string): Integer;
-var
-  Norm: string;
-  P, I: Integer;
-  Digs: string;
 begin
-  Result := 0;
-  Norm := LowerCase(StringReplace(AEntryName, '\', '/', [rfReplaceAll]));
-  P := Pos('ppt/slides/slide', Norm);
-  if P <> 1 then Exit;
-  I := 17;
-  Digs := '';
-  while (I <= Length(Norm)) and (Norm[I] in ['0'..'9']) do
-  begin
-    Digs := Digs + Norm[I];
-    Inc(I);
-  end;
-  if (Digs <> '') and SameText(Copy(Norm, I, 4), '.xml') and (Length(Norm) = I + 3) then
-    Result := StrToIntDef(Digs, 0);
+  Result := ExtrairSlideNumDeNomeZip(AEntryName);
 end;
 
 function EhCorAmarelaCoro(const AXmlUpper: string; out ACorHex: string): Boolean;
-const
-  C_CORO: array[0..5] of string = ('FFFF00', 'FEE12B', 'FFE500', 'FFD700', 'FFC000', 'FFCC00');
-var
-  I: Integer;
 begin
-  Result := False;
-  ACorHex := '';
-  for I := Low(C_CORO) to High(C_CORO) do
-  begin
-    if Pos('VAL="' + C_CORO[I] + '"', AXmlUpper) > 0 then
-    begin
-      Result := True;
-      ACorHex := C_CORO[I];
-      Exit;
-    end;
-  end;
+  Result := uHinoParser.EhCorAmarelaCoro(AXmlUpper, ACorHex);
 end;
 
 procedure ExtrairLinhasDeParagrafo(const ABlocoP: string; ALinhasOut: TStrings);
-var
-  Resto, LinhaCur, Trecho: string;
-  PBr, PT1, PT2, PFimT, GT: Integer;
 begin
-  { Divide <a:br> / <a:br/> antes de extrair runs <a:t> }
-  Resto := StringReplace(ABlocoP, '<a:br/>', #13#10'<BR_MARK>', [rfReplaceAll]);
-  Resto := StringReplace(Resto, '<a:br ', #13#10'<BR_MARK ', [rfReplaceAll]);
-
-  LinhaCur := '';
-  while Resto <> '' do
-  begin
-    PBr := Pos('<BR_MARK', Resto);
-    PT1 := Pos('<a:t>', Resto);
-    PT2 := Pos('<a:t ', Resto);
-    if (PT2 > 0) and ((PT1 = 0) or (PT2 < PT1)) then
-      PT1 := PT2;
-
-    if (PBr > 0) and ((PT1 = 0) or (PBr < PT1)) then
-    begin
-      LinhaCur := Trim(ConverterUTF8ParaAnsi(DecodificarEntidadesXML(RemoverTagsXML(LinhaCur))));
-      if LinhaCur <> '' then
-        ALinhasOut.Add(LinhaCur);
-      LinhaCur := '';
-      GT := Pos('>', Copy(Resto, PBr, MaxInt));
-      if GT <= 0 then Break;
-      Delete(Resto, 1, PBr + GT - 1);
-      Continue;
-    end;
-
-    if PT1 = 0 then Break;
-    Delete(Resto, 1, PT1 + 3);
-    if Resto = '' then Break;
-    if Resto[1] = '/' then
-    begin
-      GT := Pos('>', Resto);
-      if GT <= 0 then Break;
-      Delete(Resto, 1, GT);
-      Continue;
-    end;
-    if Resto[1] <> '>' then
-    begin
-      GT := Pos('>', Resto);
-      if GT <= 0 then Break;
-      Delete(Resto, 1, GT);
-    end
-    else
-      Delete(Resto, 1, 1);
-
-    PFimT := Pos('</a:t>', Resto);
-    if PFimT = 0 then Break;
-
-    Trecho := Copy(Resto, 1, PFimT - 1);
-    LinhaCur := LinhaCur + Trecho;
-    Delete(Resto, 1, PFimT + 5);
-  end;
-
-  LinhaCur := Trim(ConverterUTF8ParaAnsi(DecodificarEntidadesXML(RemoverTagsXML(LinhaCur))));
-  if LinhaCur <> '' then
-    ALinhasOut.Add(LinhaCur);
+  ExtrairLinhasDeParagrafoPPTX(ABlocoP, ALinhasOut);
 end;
 
 function EhSlide1RealCapa(const AXmlUTF8: string): Boolean;
-var
-  PosC, P1, P2, PIniP, PFimP, J: Integer;
-  Sub, BlocoP, L0, LU: string;
-  ParagP: TStringList;
-  TemTexto, AllCentered, HasMeta, StartsNum: Boolean;
 begin
-  Result := False;
-  TemTexto := False;
-  AllCentered := True;
-  HasMeta := False;
-  StartsNum := False;
+  Result := EhSlide1RealCapaXML(AXmlUTF8);
+end;
 
-  ParagP := TStringList.Create;
-  try
-    PosC := 1;
-    while PosC <= Length(AXmlUTF8) do
-    begin
-      Sub := Copy(AXmlUTF8, PosC, MaxInt);
-      P1 := Pos('<a:p>', Sub);
-      P2 := Pos('<a:p ', Sub);
-      if (P1 > 0) and ((P2 = 0) or (P1 < P2)) then
-        PIniP := P1
-      else
-        PIniP := P2;
-      if PIniP = 0 then Break;
-      PIniP := PosC + PIniP - 1;
-      PFimP := Pos('</a:p>', Copy(AXmlUTF8, PIniP, MaxInt));
-      if PFimP = 0 then Break;
-      PFimP := PIniP + PFimP + 5;
-      BlocoP := Copy(AXmlUTF8, PIniP, PFimP - PIniP);
-      PosC := PFimP;
-
-      ParagP.Clear;
-      ExtrairLinhasDeParagrafo(BlocoP, ParagP);
-      if ParagP.Count = 0 then Continue;
-
-      if not TemTexto then
-      begin
-        L0 := Trim(ParagP[0]);
-        J := 1;
-        while (J <= Length(L0)) and (L0[J] in ['0'..'9']) do Inc(J);
-        while (J <= Length(L0)) and (L0[J] = ' ') do Inc(J);
-        if (J > 1) and (J <= Length(L0)) and ((L0[J] = '-') or (L0[J] = #150)) then
-          StartsNum := True;
-      end;
-      TemTexto := True;
-
-      if Pos('algn="ctr"', BlocoP) = 0 then
-        AllCentered := False;
-
-      for J := 0 to ParagP.Count - 1 do
-      begin
-        LU := UpperCase(Trim(ParagP[J]));
-        if (Pos('(AUTOR', LU) > 0) or (Pos('AUTOR:', LU) > 0) or
-           (Pos('CANTOR CRIST', LU) > 0) or (Pos('HARPA CRIST', LU) > 0) or
-           (Pos('SALMOS E HINOS', LU) > 0) then
-          HasMeta := True;
-      end;
-    end;
-  finally
-    ParagP.Free;
-  end;
-
-  if not TemTexto then
-    Result := True
-  else if HasMeta or StartsNum then
-    Result := True
-  else if not AllCentered then
-    Result := True
-  else
-    Result := False;
+function LerZipEntryOffset(AStream: TStream; ACompMethod: Word;
+  ACompSize, AUncompSize, ALocalOffset: Cardinal; out ASaida: string): Boolean;
+var
+  Entry: TZipEntryHeaderRec;
+begin
+  Entry.Name := '';
+  Entry.EntryLow := '';
+  Entry.SlideNum := 0;
+  Entry.CompMethod := ACompMethod;
+  Entry.CompSize := ACompSize;
+  Entry.UncompSize := AUncompSize;
+  Entry.LocalHeaderOffset := ALocalOffset;
+  Result := ZipExtrairEntrada(AStream, Entry, ASaida);
 end;
 
 { THinoDeckSlide }
@@ -1738,25 +1597,8 @@ begin
 end;
 
 function THinoPresentation.ResolverCaminhoPPTX(const ACaminho: string): string;
-var
-  P: string;
 begin
-  Result := '';
-  P := Trim(ACaminho);
-  if P = '' then Exit;
-  if FileExists(P) then
-  begin
-    Result := P;
-    Exit;
-  end;
-  if (udmDados.G_CaminhoHinos <> '') and
-     FileExists(IncludeTrailingPathDelimiter(udmDados.G_CaminhoHinos) + P) then
-  begin
-    Result := IncludeTrailingPathDelimiter(udmDados.G_CaminhoHinos) + P;
-    Exit;
-  end;
-  if FileExists(ExtractFilePath(ParamStr(0)) + P) then
-    Result := ExtractFilePath(ParamStr(0)) + P;
+  Result := ResolverCaminhoArquivoHino(ACaminho, udmDados.G_CaminhoHinos);
 end;
 
 procedure THinoPresentation.ParseSlideCapaXML(const AXmlUTF8: string; ASlide: THinoDeckSlide);
@@ -1840,7 +1682,7 @@ begin
   ASlide.CorHexCustom := '';
   IsCoro := False;
 
-  SzCentiPt := ExtrairAttrInt(AXmlUTF8, 'sz', 0);
+  SzCentiPt := ExtrairAttrIntXML(AXmlUTF8, 'sz', 0);
   if SzCentiPt > 0 then
   begin
     if FSrcSlideHeightEmu > 0 then
@@ -2251,81 +2093,31 @@ begin
             end;
 
             { Extrai dimensao logica do presentation.xml }
-            if HasPresEntry and (PresEntry.LocalHeaderOffset + 30 <= FileSize) and (PresEntry.CompSize > 0) then
+            if HasPresEntry and (PresEntry.CompSize > 0) and
+               LerZipEntryOffset(FS, PresEntry.CompMethod, PresEntry.CompSize,
+                 PresEntry.UncompSize, PresEntry.LocalHeaderOffset, PresXml) and
+               (PresXml <> '') then
             begin
-              FS.Position := PresEntry.LocalHeaderOffset;
-              FS.ReadBuffer(Sig, 4);
-              if Sig = $04034B50 then
+              I := Pos('<p:sldSz', PresXml);
+              if I > 0 then
               begin
-                FS.Position := PresEntry.LocalHeaderOffset + 26;
-                FS.ReadBuffer(LocalNameLen, 2);
-                FS.ReadBuffer(LocalExtraLen, 2);
-                FS.Position := PresEntry.LocalHeaderOffset + 30 + LocalNameLen + LocalExtraLen;
-                PresXml := '';
-                if PresEntry.CompMethod = 0 then
-                begin
-                  SetLength(PresXml, PresEntry.UncompSize);
-                  FS.ReadBuffer(PresXml[1], PresEntry.UncompSize);
-                end
-                else if PresEntry.CompMethod = 8 then
-                begin
-                  GetMem(CompBuf, PresEntry.CompSize);
-                  try
-                    FS.ReadBuffer(CompBuf^, PresEntry.CompSize);
-                    DescompactarDeflateRawHino(CompBuf, PresEntry.CompSize, PresEntry.UncompSize, PresXml);
-                  finally
-                    FreeMem(CompBuf);
-                  end;
-                end;
-                if PresXml <> '' then
-                begin
-                  I := Pos('<p:sldSz', PresXml);
-                  if I > 0 then
-                  begin
-                    J := ExtrairAttrInt(Copy(PresXml, I, 120), 'cx', FSrcSlideWidthEmu);
-                    if J > 0 then FSrcSlideWidthEmu := J;
-                    J := ExtrairAttrInt(Copy(PresXml, I, 120), 'cy', FSrcSlideHeightEmu);
-                    if J > 0 then FSrcSlideHeightEmu := J;
-                  end;
-                end;
+                J := ExtrairAttrIntXML(Copy(PresXml, I, 120), 'cx', FSrcSlideWidthEmu);
+                if J > 0 then FSrcSlideWidthEmu := J;
+                J := ExtrairAttrIntXML(Copy(PresXml, I, 120), 'cy', FSrcSlideHeightEmu);
+                if J > 0 then FSrcSlideHeightEmu := J;
               end;
             end;
 
             { Extrai fundo embutido image1.* se existir }
-            if HasMediaEntry and (MediaEntry.LocalHeaderOffset + 30 <= FileSize) and (MediaEntry.CompSize > 0) then
+            if HasMediaEntry and (MediaEntry.CompSize > 0) and
+               LerZipEntryOffset(FS, MediaEntry.CompMethod, MediaEntry.CompSize,
+                 MediaEntry.UncompSize, MediaEntry.LocalHeaderOffset, RawStr) and
+               (RawStr <> '') then
             begin
-              FS.Position := MediaEntry.LocalHeaderOffset;
-              FS.ReadBuffer(Sig, 4);
-              if Sig = $04034B50 then
-              begin
-                FS.Position := MediaEntry.LocalHeaderOffset + 26;
-                FS.ReadBuffer(LocalNameLen, 2);
-                FS.ReadBuffer(LocalExtraLen, 2);
-                FS.Position := MediaEntry.LocalHeaderOffset + 30 + LocalNameLen + LocalExtraLen;
-                RawStr := '';
-                if MediaEntry.CompMethod = 0 then
-                begin
-                  SetLength(RawStr, MediaEntry.UncompSize);
-                  FS.ReadBuffer(RawStr[1], MediaEntry.UncompSize);
-                end
-                else if MediaEntry.CompMethod = 8 then
-                begin
-                  GetMem(CompBuf, MediaEntry.CompSize);
-                  try
-                    FS.ReadBuffer(CompBuf^, MediaEntry.CompSize);
-                    DescompactarDeflateRawHino(CompBuf, MediaEntry.CompSize, MediaEntry.UncompSize, RawStr);
-                  finally
-                    FreeMem(CompBuf);
-                  end;
-                end;
-                if RawStr <> '' then
-                begin
-                  FFundoPPTXStream := TMemoryStream.Create;
-                  FFundoPPTXStream.WriteBuffer(RawStr[1], Length(RawStr));
-                  FFundoPPTXStream.Position := 0;
-                  FFundoPPTXSig := Format('MEM_%s_%d_%d', [MediaEntry.Name, Length(RawStr), MediaEntry.CompSize]);
-                end;
-              end;
+              FFundoPPTXStream := TMemoryStream.Create;
+              FFundoPPTXStream.WriteBuffer(RawStr[1], Length(RawStr));
+              FFundoPPTXStream.Position := 0;
+              FFundoPPTXSig := Format('MEM_%s_%d_%d', [MediaEntry.Name, Length(RawStr), MediaEntry.CompSize]);
             end;
 
             { Ordena e extrai todos os slides }
@@ -2342,37 +2134,13 @@ begin
 
               for I := 0 to High(SlideEntries) do
               begin
-                if SlideEntries[I].LocalHeaderOffset + 30 > FileSize then Continue;
-                FS.Position := SlideEntries[I].LocalHeaderOffset;
-                FS.ReadBuffer(Sig, 4);
-                if Sig <> $04034B50 then Continue;
-
-                FS.Position := SlideEntries[I].LocalHeaderOffset + 26;
-                FS.ReadBuffer(LocalNameLen, 2);
-                FS.ReadBuffer(LocalExtraLen, 2);
-                FS.Position := SlideEntries[I].LocalHeaderOffset + 30 + LocalNameLen + LocalExtraLen;
                 if SlideEntries[I].CompSize <= 0 then Continue;
-
-                XmlUTF8 := '';
-                if SlideEntries[I].CompMethod = 0 then
-                begin
-                  SetLength(XmlUTF8, SlideEntries[I].UncompSize);
-                  FS.ReadBuffer(XmlUTF8[1], SlideEntries[I].UncompSize);
-                end
-                else if SlideEntries[I].CompMethod = 8 then
-                begin
-                  GetMem(CompBuf, SlideEntries[I].CompSize);
-                  try
-                    FS.ReadBuffer(CompBuf^, SlideEntries[I].CompSize);
-                    DescompactarDeflateRawHino(CompBuf, SlideEntries[I].CompSize, SlideEntries[I].UncompSize, XmlUTF8);
-                  finally
-                    FreeMem(CompBuf);
-                  end;
-                end;
+                if not LerZipEntryOffset(FS, SlideEntries[I].CompMethod, SlideEntries[I].CompSize,
+                   SlideEntries[I].UncompSize, SlideEntries[I].LocalHeaderOffset, XmlUTF8) then Continue;
 
                 SlideObj := THinoDeckSlide.Create;
                 SlideObj.SlideIndex := SlideEntries[I].SlideNum;
-                if (I = 0) and (Length(SlideEntries) > 1) and EhSlide1RealCapa(XmlUTF8) then
+                if (I = 0) and (Length(SlideEntries) > 1) and EhSlide1RealCapaXML(XmlUTF8) then
                   ParseSlideCapaXML(XmlUTF8, SlideObj)
                 else
                   ParseSlideLetraXML(XmlUTF8, SlideObj);

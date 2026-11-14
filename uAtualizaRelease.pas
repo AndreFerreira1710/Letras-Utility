@@ -18,6 +18,7 @@ function ExecutarScriptSQL(const AComandos: array of string; out AErro: string):
 
 { Consultas ao catalogo de metadados do Firebird }
 function TabelaExiste(const ANomeTabela: string): Boolean;
+procedure LimparCacheTabelaExiste;
 function CampoExiste(const ANomeTabela, ANomeCampo: string): Boolean;
 function GeneratorExiste(const ANomeGenerator: string): Boolean;
 function TriggerExiste(const ANomeTrigger: string): Boolean;
@@ -233,13 +234,39 @@ end;
 { ----------------------------------------------------------------------------
   Verifica a existencia de uma tabela nos metadados do Firebird
 ---------------------------------------------------------------------------- }
+var
+  G_TabExisteCache: TStringList = nil;
+
+procedure LimparCacheTabelaExiste;
+begin
+  if G_TabExisteCache <> nil then
+    G_TabExisteCache.Clear;
+end;
+
 function TabelaExiste(const ANomeTabela: string): Boolean;
 var
   qrMeta: TIB_Query;
   Trans: TIB_Transaction;
+  CacheKey, ValStr: string;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+
+  if G_TabExisteCache = nil then
+  begin
+    G_TabExisteCache := TStringList.Create;
+    G_TabExisteCache.CaseSensitive := False;
+    G_TabExisteCache.Duplicates := dupIgnore;
+  end;
+
+  CacheKey := UpperCase(Trim(dmDados.cnMestre.Server) + ':' + Trim(dmDados.cnMestre.Path)) +
+              '|' + UpperCase(Trim(ANomeTabela));
+  ValStr := G_TabExisteCache.Values[CacheKey];
+  if ValStr <> '' then
+  begin
+    Result := (ValStr = '1');
+    Exit;
+  end;
 
   Trans := TIB_Transaction.Create(nil);
   try
@@ -259,6 +286,10 @@ begin
       Result := not qrMeta.IsEmpty;
       qrMeta.Close;
       Trans.Commit;
+      if Result then
+        G_TabExisteCache.Values[CacheKey] := '1'
+      else
+        G_TabExisteCache.Values[CacheKey] := '0';
     finally
       qrMeta.Free;
     end;
@@ -433,7 +464,10 @@ begin
   SQL := 'CREATE TABLE ' + Trim(ANomeTabela) + ' (' + ADefinicaoColunas + ')';
   Result := ExecutarComandoSQL(SQL, AErro);
   if Result then
-    GravarLogRelease('Tabela criada com sucesso: ' + UpperCase(ANomeTabela))
+  begin
+    LimparCacheTabelaExiste;
+    GravarLogRelease('Tabela criada com sucesso: ' + UpperCase(ANomeTabela));
+  end
   else
     GravarLogRelease('Falha ao criar tabela ' + UpperCase(ANomeTabela) + ': ' + AErro);
 end;
@@ -1924,5 +1958,10 @@ begin
       GravarLogRelease('Excecao fatal em ExecutarAtualizacaoReleases: ' + E.Message);
   end;
 end;
+
+initialization
+
+finalization
+  FreeAndNil(G_TabExisteCache);
 
 end.

@@ -54,6 +54,7 @@ type
     procedure FecharAba(AIndex: Integer);
     procedure FecharAbaAtiva;
     procedure FecharAbaDoForm(AForm: TForm);
+    procedure FecharAbaPorChave(const AChave: string);
     procedure FecharOutrasAbas(AIndexManter: Integer);
     procedure FecharTodasAbas;
 
@@ -397,7 +398,10 @@ begin
     if ANovaChave <> '' then
       Item.Chave := ANovaChave;
     if FWebTabBar <> nil then
+    begin
+      FWebTabBar.SyncTabs;
       FWebTabBar.Invalidate;
+    end;
   end;
 end;
 
@@ -546,6 +550,16 @@ var
 begin
   Item := ObterItemPorForm(AForm);
   if Item <> nil then
+    FecharAba(Item.TabSheet.PageIndex);
+end;
+
+procedure TGerenciadorAbas.FecharAbaPorChave(const AChave: string);
+var
+  Item: TItemAba;
+begin
+  if Trim(AChave) = '' then Exit;
+  Item := ObterItemPorChave(AChave);
+  if (Item <> nil) and (Item.TabSheet <> nil) then
     FecharAba(Item.TabSheet.PageIndex);
 end;
 

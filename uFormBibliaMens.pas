@@ -14,7 +14,8 @@ uses
 
   uWebButton, uWebLabel, uWebPanel, uWebGrid, uWebInput, uWebTabBar, uWebToggle, uWebListBox, uProjectionManager;
 
-
+const
+  WM_WMB_IA_DONE = WM_APP + 240;
 
 type
 
@@ -779,9 +780,21 @@ type
     FEstudoAtivoID: Integer;
 
     FEstudoAtivoTitulo: string;
+    FTabWmbExiste: Integer;
+    FTabEstudosExiste: Integer;
+    FTimerFiltroLivro: TTimer;
+    FTimerFiltroMsg: TTimer;
+    FTimerFiltroIntMsg: TTimer;
+    FBuscaIAEmAndamento: Boolean;
+    FBuscaIAGeneration: Integer;
 
-
-
+    procedure WMWmbIADone(var Msg: TMessage); message WM_WMB_IA_DONE;
+    procedure TimerFiltroLivroTimer(Sender: TObject);
+    procedure TimerFiltroMsgTimer(Sender: TObject);
+    procedure TimerFiltroIntMsgTimer(Sender: TObject);
+    function TabelaWmbMensagensExiste: Boolean;
+    function TabelaEstudosExiste: Boolean;
+    procedure ProcessarResultadoPesquisaIA(const AJsonStr, AErroMsg: string);
     procedure LimparListaObjetos(ALista: TList);
 
     procedure GarantirInicializacaoBiblia;
@@ -876,6 +889,8 @@ type
 
       const AParFoco: Integer; const AResumo: string = '');
 
+    procedure AbrirEstudoPorID(AIdEstudo: Integer);
+
   end;
 
 
@@ -894,7 +909,145 @@ uses
 
   Math, udmDados, uFormExibicao, uFormEditorBiblia, uWebDialog, uAtualizaRelease, uFormSelecaoParagrafosMsg,
 
-  uFormAguarde, uImportadorMensagens, uVMixContracts, uGtTitler;
+  uFormAguarde, uImportadorMensagens, uVMixContracts, uGtTitler, uTextoUtils;
+
+type
+  TWmbIAResultPayload = class
+  public
+    JsonStr: string;
+    ErroMsg: string;
+  end;
+
+  TBuscaWmbIAThread = class(TThread)
+  private
+    FOwnerWnd: HWND;
+    FGeneration: Integer;
+    FPyScript: string;
+    FTermo: string;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AOwnerWnd: HWND; AGeneration: Integer;
+      const APyScript, ATermo: string);
+  end;
+
+constructor TBuscaWmbIAThread.Create(AOwnerWnd: HWND; AGeneration: Integer;
+  const APyScript, ATermo: string);
+begin
+  inherited Create(True);
+  FreeOnTerminate := True;
+  FOwnerWnd := AOwnerWnd;
+  FGeneration := AGeneration;
+  FPyScript := APyScript;
+  FTermo := ATermo;
+  Resume;
+end;
+
+procedure TBuscaWmbIAThread.Execute;
+var
+  TmpDir, QueryFile, OutJson, CmdLine: string;
+  SLQuery, SLOut: TStringList;
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  WaitRes, ElapsedMs: DWORD;
+  Payload: TWmbIAResultPayload;
+  ProcAlive: Boolean;
+begin
+  Payload := TWmbIAResultPayload.Create;
+  SetLength(TmpDir, MAX_PATH + 1);
+  SetLength(TmpDir, GetTempPath(MAX_PATH, PChar(TmpDir)));
+  TmpDir := IncludeTrailingPathDelimiter(TmpDir);
+  QueryFile := TmpDir + Format('ia_wmb_q_%d_%d.txt', [GetCurrentProcessId, GetTickCount]);
+  OutJson := TmpDir + Format('ia_wmb_r_%d_%d.json', [GetCurrentProcessId, GetTickCount]);
+
+  try
+    try
+      SLQuery := TStringList.Create;
+      try
+        SLQuery.Text := FTermo;
+        SLQuery.SaveToFile(QueryFile);
+      finally
+        SLQuery.Free;
+      end;
+
+      CmdLine := Format('python.exe "%s" -q "%s" -o "%s"', [FPyScript, QueryFile, OutJson]);
+      FillChar(SI, SizeOf(SI), 0);
+      SI.cb := SizeOf(SI);
+      SI.dwFlags := STARTF_USESHOWWINDOW;
+      SI.wShowWindow := SW_HIDE;
+
+      if not CreateProcess(nil, PChar(CmdLine), nil, nil, False,
+           CREATE_NO_WINDOW or NORMAL_PRIORITY_CLASS, nil, nil, SI, PI) then
+      begin
+        Payload.ErroMsg := 'N'#227'o foi poss'#237'vel executar o motor Python de pesquisa com IA.';
+      end
+      else
+      begin
+        try
+          ElapsedMs := 0;
+          ProcAlive := True;
+          while ProcAlive do
+          begin
+            if Terminated or (not IsWindow(FOwnerWnd)) then
+            begin
+              TerminateProcess(PI.hProcess, 1);
+              Payload.ErroMsg := 'Pesquisa cancelada.';
+              Break;
+            end;
+            WaitRes := WaitForSingleObject(PI.hProcess, 100);
+            if WaitRes <> WAIT_TIMEOUT then
+              ProcAlive := False
+            else
+            begin
+              Inc(ElapsedMs, 100);
+              if ElapsedMs >= 45000 then
+              begin
+                TerminateProcess(PI.hProcess, 1);
+                Payload.ErroMsg := 'Tempo limite excedido na consulta IA.';
+                Break;
+              end;
+            end;
+          end;
+        finally
+          CloseHandle(PI.hProcess);
+          CloseHandle(PI.hThread);
+        end;
+
+        if Payload.ErroMsg = '' then
+        begin
+          if FileExists(OutJson) then
+          begin
+            SLOut := TStringList.Create;
+            try
+              SLOut.LoadFromFile(OutJson);
+              Payload.JsonStr := SLOut.Text;
+            finally
+              SLOut.Free;
+            end;
+          end
+          else
+            Payload.ErroMsg := 'Nenhum resultado retornado pela consulta com IA.';
+        end;
+      end;
+    except
+      on E: Exception do
+        Payload.ErroMsg := 'Erro na consulta IA: ' + E.Message;
+    end;
+  finally
+    if FileExists(QueryFile) then
+      SysUtils.DeleteFile(QueryFile);
+    if FileExists(OutJson) then
+      SysUtils.DeleteFile(OutJson);
+  end;
+
+  if IsWindow(FOwnerWnd) then
+  begin
+    if not PostMessage(FOwnerWnd, WM_WMB_IA_DONE, WPARAM(FGeneration), LPARAM(Payload)) then
+      Payload.Free;
+  end
+  else
+    Payload.Free;
+end;
 
 
 
@@ -923,35 +1076,55 @@ end;
 
 
 function TFormBibliaMens.RemoverAcentos(const S: string): string;
-
-const
-
-  ComAcento = #192#193#194#195#196#200#201#202#203#204#205#206#207#210#211#212#213#214#217#218#219#220#199 +
-
-              #224#225#226#227#228#232#233#234#235#236#237#238#239#242#243#244#245#246#249#250#251#252#231;
-
-  SemAcento = 'AAAAAEEEEIIIIOOOOOUUUUCaaaaaeeeeiiiiooooouuuuc';
-
-var
-
-  I, P: Integer;
-
 begin
+  Result := uTextoUtils.RemoverAcentos(S);
+end;
 
-  Result := S;
-
-  for I := 1 to Length(Result) do
-
+function TFormBibliaMens.TabelaWmbMensagensExiste: Boolean;
+begin
+  if FTabWmbExiste = 1 then
   begin
-
-    P := Pos(Result[I], ComAcento);
-
-    if P > 0 then
-
-      Result[I] := SemAcento[P];
-
+    Result := True;
+    Exit;
   end;
+  Result := TabelaExiste('WMB_MENSAGENS');
+  if Result then
+    FTabWmbExiste := 1;
+end;
 
+function TFormBibliaMens.TabelaEstudosExiste: Boolean;
+begin
+  if FTabEstudosExiste = 1 then
+  begin
+    Result := True;
+    Exit;
+  end;
+  Result := TabelaExiste('ESTUDOS');
+  if Result then
+    FTabEstudosExiste := 1;
+end;
+
+procedure TFormBibliaMens.TimerFiltroLivroTimer(Sender: TObject);
+begin
+  if FTimerFiltroLivro <> nil then
+    FTimerFiltroLivro.Enabled := False;
+  if not FCarregando then
+    FiltrarLivros;
+end;
+
+procedure TFormBibliaMens.TimerFiltroMsgTimer(Sender: TObject);
+begin
+  if FTimerFiltroMsg <> nil then
+    FTimerFiltroMsg.Enabled := False;
+  CarregarCatalogoMensagens;
+end;
+
+procedure TFormBibliaMens.TimerFiltroIntMsgTimer(Sender: TObject);
+begin
+  if FTimerFiltroIntMsg <> nil then
+    FTimerFiltroIntMsg.Enabled := False;
+  if FMensagemAtiva <> nil then
+    CarregarParagrafosMensagem(FMensagemAtiva, 1);
 end;
 
 
@@ -1374,8 +1547,26 @@ begin
   FResultadosIA := TList.Create;
 
   FEstudoAtivoID := 0;
-
   FEstudoAtivoTitulo := '';
+  FTabWmbExiste := -1;
+  FTabEstudosExiste := -1;
+  FBuscaIAEmAndamento := False;
+  FBuscaIAGeneration := 0;
+
+  FTimerFiltroLivro := TTimer.Create(Self);
+  FTimerFiltroLivro.Enabled := False;
+  FTimerFiltroLivro.Interval := 180;
+  FTimerFiltroLivro.OnTimer := TimerFiltroLivroTimer;
+
+  FTimerFiltroMsg := TTimer.Create(Self);
+  FTimerFiltroMsg.Enabled := False;
+  FTimerFiltroMsg.Interval := 220;
+  FTimerFiltroMsg.OnTimer := TimerFiltroMsgTimer;
+
+  FTimerFiltroIntMsg := TTimer.Create(Self);
+  FTimerFiltroIntMsg.Enabled := False;
+  FTimerFiltroIntMsg.Interval := 200;
+  FTimerFiltroIntMsg.OnTimer := TimerFiltroIntMsgTimer;
 
 
 
@@ -1413,10 +1604,14 @@ end;
 
 
 procedure TFormBibliaMens.FormDestroy(Sender: TObject);
-
 begin
+  FBuscaIAGeneration := -1;
+  FBuscaIAEmAndamento := False;
+  if FTimerFiltroLivro <> nil then FTimerFiltroLivro.Enabled := False;
+  if FTimerFiltroMsg <> nil then FTimerFiltroMsg.Enabled := False;
+  if FTimerFiltroIntMsg <> nil then FTimerFiltroIntMsg.Enabled := False;
 
-    if ProjectionManager.EstaNoArComo(poBiblia, Self) or
+  if ProjectionManager.EstaNoArComo(poBiblia, Self) or
      ProjectionManager.EstaNoArComo(poMensagem, Self) then
     ProjectionManager.PararProgram(True)
   else if FormExibicao <> nil then
@@ -2539,13 +2734,20 @@ end;
 
 
 procedure TFormBibliaMens.edtFiltroLivroChange(Sender: TObject);
-
 begin
-
   if FCarregando then Exit;
-
-  FiltrarLivros;
-
+  if Trim(edtFiltroLivro.Text) = '' then
+  begin
+    if FTimerFiltroLivro <> nil then FTimerFiltroLivro.Enabled := False;
+    FiltrarLivros;
+  end
+  else if FTimerFiltroLivro <> nil then
+  begin
+    FTimerFiltroLivro.Enabled := False;
+    FTimerFiltroLivro.Enabled := True;
+  end
+  else
+    FiltrarLivros;
 end;
 
 
@@ -2844,8 +3046,9 @@ begin
 
 
 
-    if AVersiculoAlvo > 1 then
-
+    if AVersiculoAlvo >= 999 then
+      qrVersiculos.Last
+    else if AVersiculoAlvo > 1 then
       qrVersiculos.Locate('VERSICULO', AVersiculoAlvo, []);
 
 
@@ -2863,21 +3066,17 @@ begin
 
 
   if qrVersiculos.Active and (not qrVersiculos.IsEmpty) then
-
+  begin
     DefinirItemPreview(
-
       qrVersiculos.FieldByName('REFERENCIA').AsString,
-
       qrVersiculos.FieldByName('TESTAMENTO').AsString,
-
       qrVersiculos.FieldByName('NOME_LIVRO').AsString,
-
       qrVersiculos.FieldByName('CAPITULO').AsInteger,
-
       qrVersiculos.FieldByName('VERSICULO').AsInteger,
-
       qrVersiculos.FieldByName('TEXTO').AsString);
-
+    if chkSincronizarTelao.Checked and FTelaoAtivo and (pgcBibliaMens.ActivePage = tsBiblia) then
+      ProjetarPreviewAtual(False);
+  end;
 end;
 
 
@@ -3194,98 +3393,55 @@ begin
       AtualizarGradeCapitulos;
 
       CarregarCapitulo(FLivroAtualID, FCapituloAtual, 999);
-
-      qrVersiculos.Last;
-
-      if FTelaoAtivo then
-
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then
         ProjetarPreviewAtual(False);
-
     end;
-
   end
-
   else if pgcBibliaMens.ActivePage = tsBuscaBiblia then
-
   begin
-
     if lbResultadosBuscaBiblia.ItemIndex > 0 then
-
     begin
-
       lbResultadosBuscaBiblia.ItemIndex := lbResultadosBuscaBiblia.ItemIndex - 1;
-
       lbResultadosBuscaBibliaClick(Self);
-
-      if FTelaoAtivo then ProjetarPreviewAtual(False);
-
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then ProjetarPreviewAtual(False);
     end;
-
   end
-
   else if pgcBibliaMens.ActivePage = tsMensagens then
-
   begin
-
     if lbParagrafosMensagem.ItemIndex > 0 then
-
     begin
-
       lbParagrafosMensagem.ItemIndex := lbParagrafosMensagem.ItemIndex - 1;
-
       lbParagrafosMensagemClick(Self);
-
-      if FTelaoAtivo then ProjetarPreviewAtual(False);
-
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then ProjetarPreviewAtual(False);
     end;
-
   end
-
   else if pgcBibliaMens.ActivePage = tsBuscaMensagens then
-
   begin
-
     if lbResultadosBuscaMsg.ItemIndex > 0 then
-
     begin
-
       lbResultadosBuscaMsg.ItemIndex := lbResultadosBuscaMsg.ItemIndex - 1;
-
       lbResultadosBuscaMsgClick(Self);
-
-      if FTelaoAtivo then ProjetarPreviewAtual(False);
-
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then ProjetarPreviewAtual(False);
     end;
-
   end
-
   else if pgcBibliaMens.ActivePage = tsPesquisaIA then
   begin
     if lbResultadosIA.ItemIndex > 0 then
     begin
       lbResultadosIA.ItemIndex := lbResultadosIA.ItemIndex - 1;
       lbResultadosIAClick(Self);
-      if FTelaoAtivo then ProjetarPreviewAtual(False);
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then ProjetarPreviewAtual(False);
     end;
   end
   else if pgcBibliaMens.ActivePage = tsEstudo then
-
   begin
-
     if lbItensEstudo.ItemIndex > 0 then
-
     begin
-
       lbItensEstudo.ItemIndex := lbItensEstudo.ItemIndex - 1;
-
       lbItensEstudoClick(Self);
-
-      if FTelaoAtivo then ProjetarPreviewAtual(False);
-
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then ProjetarPreviewAtual(False);
     end;
-
   end;
-
 end;
 
 
@@ -3321,96 +3477,55 @@ begin
       AtualizarGradeCapitulos;
 
       CarregarCapitulo(FLivroAtualID, FCapituloAtual, 1);
-
-      if FTelaoAtivo then
-
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then
         ProjetarPreviewAtual(False);
-
     end;
-
   end
-
   else if pgcBibliaMens.ActivePage = tsBuscaBiblia then
-
   begin
-
     if lbResultadosBuscaBiblia.ItemIndex < lbResultadosBuscaBiblia.Items.Count - 1 then
-
     begin
-
       lbResultadosBuscaBiblia.ItemIndex := lbResultadosBuscaBiblia.ItemIndex + 1;
-
       lbResultadosBuscaBibliaClick(Self);
-
-      if FTelaoAtivo then ProjetarPreviewAtual(False);
-
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then ProjetarPreviewAtual(False);
     end;
-
   end
-
   else if pgcBibliaMens.ActivePage = tsMensagens then
-
   begin
-
     if lbParagrafosMensagem.ItemIndex < lbParagrafosMensagem.Items.Count - 1 then
-
     begin
-
       lbParagrafosMensagem.ItemIndex := lbParagrafosMensagem.ItemIndex + 1;
-
       lbParagrafosMensagemClick(Self);
-
-      if FTelaoAtivo then ProjetarPreviewAtual(False);
-
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then ProjetarPreviewAtual(False);
     end;
-
   end
-
   else if pgcBibliaMens.ActivePage = tsBuscaMensagens then
-
   begin
-
     if lbResultadosBuscaMsg.ItemIndex < lbResultadosBuscaMsg.Items.Count - 1 then
-
     begin
-
       lbResultadosBuscaMsg.ItemIndex := lbResultadosBuscaMsg.ItemIndex + 1;
-
       lbResultadosBuscaMsgClick(Self);
-
-      if FTelaoAtivo then ProjetarPreviewAtual(False);
-
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then ProjetarPreviewAtual(False);
     end;
-
   end
-
   else if pgcBibliaMens.ActivePage = tsPesquisaIA then
   begin
     if lbResultadosIA.ItemIndex < lbResultadosIA.Items.Count - 1 then
     begin
       lbResultadosIA.ItemIndex := lbResultadosIA.ItemIndex + 1;
       lbResultadosIAClick(Self);
-      if FTelaoAtivo then ProjetarPreviewAtual(False);
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then ProjetarPreviewAtual(False);
     end;
   end
   else if pgcBibliaMens.ActivePage = tsEstudo then
-
   begin
-
     if lbItensEstudo.ItemIndex < lbItensEstudo.Items.Count - 1 then
-
     begin
-
       lbItensEstudo.ItemIndex := lbItensEstudo.ItemIndex + 1;
-
       lbItensEstudoClick(Self);
-
-      if FTelaoAtivo then ProjetarPreviewAtual(False);
-
+      if FTelaoAtivo and (not chkSincronizarTelao.Checked) then ProjetarPreviewAtual(False);
     end;
-
   end;
-
 end;
 
 
@@ -4618,7 +4733,7 @@ begin
 
   if not dmDados.cnMestre.Connected then Exit;
 
-  if not TabelaExiste('WMB_MENSAGENS') then Exit;
+  if not TabelaWmbMensagensExiste then Exit;
 
 
 
@@ -4795,11 +4910,19 @@ end;
 
 
 procedure TFormBibliaMens.edtFiltroTituloMsgChange(Sender: TObject);
-
 begin
-
-  CarregarCatalogoMensagens;
-
+  if Trim(edtFiltroTituloMsg.Text) = '' then
+  begin
+    if FTimerFiltroMsg <> nil then FTimerFiltroMsg.Enabled := False;
+    CarregarCatalogoMensagens;
+  end
+  else if FTimerFiltroMsg <> nil then
+  begin
+    FTimerFiltroMsg.Enabled := False;
+    FTimerFiltroMsg.Enabled := True;
+  end
+  else
+    CarregarCatalogoMensagens;
 end;
 
 
@@ -5244,13 +5367,20 @@ end;
 
 
 procedure TFormBibliaMens.edtBuscaInternaMsgChange(Sender: TObject);
-
 begin
-
-  if FMensagemAtiva <> nil then
-
+  if FMensagemAtiva = nil then Exit;
+  if Trim(edtBuscaInternaMsg.Text) = '' then
+  begin
+    if FTimerFiltroIntMsg <> nil then FTimerFiltroIntMsg.Enabled := False;
     CarregarParagrafosMensagem(FMensagemAtiva, 1);
-
+  end
+  else if FTimerFiltroIntMsg <> nil then
+  begin
+    FTimerFiltroIntMsg.Enabled := False;
+    FTimerFiltroIntMsg.Enabled := True;
+  end
+  else
+    CarregarParagrafosMensagem(FMensagemAtiva, 1);
 end;
 
 
@@ -6121,7 +6251,7 @@ begin
 
   if not dmDados.cnMestre.Connected then Exit;
 
-  if not TabelaExiste('ESTUDOS') then Exit;
+  if not TabelaEstudosExiste then Exit;
 
 
 
@@ -7265,17 +7395,169 @@ begin
   edtPromptIA.SetFocus;
 end;
 
-procedure TFormBibliaMens.btnExecutarPesquisaIAClick(Sender: TObject);
+procedure TFormBibliaMens.WMWmbIADone(var Msg: TMessage);
 var
-  Termo, PyScript, OutJson, CmdLine: string;
-  SI: TStartupInfo;
-  PI: TProcessInformation;
-  SL: TStringList;
+  Payload: TWmbIAResultPayload;
+begin
+  Payload := TWmbIAResultPayload(Msg.LParam);
+  try
+    if Integer(Msg.WParam) <> FBuscaIAGeneration then
+      Exit;
+    FBuscaIAEmAndamento := False;
+    if btnExecutarPesquisaIA <> nil then
+      btnExecutarPesquisaIA.Enabled := True;
+    Screen.Cursor := crDefault;
+    if Payload <> nil then
+      ProcessarResultadoPesquisaIA(Payload.JsonStr, Payload.ErroMsg);
+  finally
+    Payload.Free;
+  end;
+end;
+
+procedure TFormBibliaMens.ProcessarResultadoPesquisaIA(const AJsonStr, AErroMsg: string);
+var
   JsonStr, ResumoIA, Bloco, Cod, Tit, Dt, Loc, Txt: string;
   P1, P2, Ano, NumP, IDMsg, CountRes: Integer;
   Item: TItemParagrafoMsg;
   qrMsg: TIB_Query;
 begin
+  if Trim(AErroMsg) <> '' then
+  begin
+    lblStatsResultadosIA.Caption := 'Pesquisa IA: ' + AErroMsg;
+    WebAlerta(AErroMsg, 'Pesquisa IA');
+    Exit;
+  end;
+
+  JsonStr := AJsonStr;
+  if Trim(JsonStr) = '' then
+  begin
+    lblStatsResultadosIA.Caption := 'Nenhum resultado retornado pela consulta com IA.';
+    Exit;
+  end;
+
+  ResumoIA := ExtrairCampoJsonVal(JsonStr, 'resumo');
+  FUltimoResumoIA := ResumoIA;
+  if Trim(ResumoIA) <> '' then
+    lblTextoResumoIA.Caption := ResumoIA
+  else
+    lblTextoResumoIA.Caption := 'Serm'#245'es identificados a partir do contexto pesquisado.';
+
+  lbResultadosIA.Items.BeginUpdate;
+  try
+    lbResultadosIA.Items.Clear;
+    LimparListaObjetos(FResultadosIA);
+
+    P1 := Pos('{"score":', JsonStr);
+    if P1 = 0 then P1 := Pos('{"id_mensagem":', JsonStr);
+    if P1 = 0 then P1 := Pos('{"codigo":', JsonStr);
+
+    CountRes := 0;
+    while P1 > 0 do
+    begin
+      Delete(JsonStr, 1, P1 - 1);
+      P2 := Pos('}', JsonStr);
+      if P2 = 0 then Break;
+      Bloco := Copy(JsonStr, 1, P2);
+      Delete(JsonStr, 1, P2);
+
+      Cod := ExtrairCampoJsonVal(Bloco, 'codigo');
+      Tit := ExtrairCampoJsonVal(Bloco, 'titulo');
+      Dt := ExtrairCampoJsonVal(Bloco, 'data');
+      Loc := ExtrairCampoJsonVal(Bloco, 'local');
+      Txt := ExtrairCampoJsonVal(Bloco, 'texto');
+      Ano := StrToIntDef(ExtrairCampoJsonVal(Bloco, 'ano'), 0);
+      NumP := StrToIntDef(ExtrairCampoJsonVal(Bloco, 'paragrafo'), 0);
+      IDMsg := StrToIntDef(ExtrairCampoJsonVal(Bloco, 'id_mensagem'), 0);
+
+      if (Tit <> '') and (NumP > 0) then
+      begin
+        Item := TItemParagrafoMsg.Create;
+        Item.IDMensagem := IDMsg;
+        Item.CodigoMensagem := Cod;
+        Item.TituloMensagem := Tit;
+        Item.DataFormatada := FormatDateBrSimples(Dt);
+        Item.LocalSermao := Loc;
+        Item.Ano := Ano;
+        Item.NumParagrafo := NumP;
+        Item.Texto := Txt;
+        Item.Traducao := 'Tabern'#225'culo da F'#233;
+
+        FResultadosIA.Add(Item);
+        lbResultadosIA.Items.AddObject(Item.TituloMensagem, Item);
+        Inc(CountRes);
+      end;
+
+      P1 := Pos('{"score":', JsonStr);
+      if P1 = 0 then P1 := Pos('{"id_mensagem":', JsonStr);
+      if P1 = 0 then P1 := Pos('{"codigo":', JsonStr);
+    end;
+  finally
+    lbResultadosIA.Items.EndUpdate;
+  end;
+
+  if FResultadosIA.Count > 0 then
+  begin
+    qrMsg := TIB_Query.Create(Self);
+    try
+      qrMsg.IB_Connection := dmDados.cnMestre;
+      qrMsg.IB_Transaction := dmDados.IB_Transaction1;
+      for P1 := 0 to FResultadosIA.Count - 1 do
+      begin
+        Item := TItemParagrafoMsg(FResultadosIA[P1]);
+        if (Item <> nil) and (Item.CodigoMensagem <> '') then
+        begin
+          qrMsg.Close;
+          qrMsg.SQL.Text := 'SELECT ID_MENSAGEM, TITULO, DATA_FORMATADA, LOCAL_SERMAO FROM WMB_MENSAGENS WHERE CODIGO = ' + QuotedStr(Item.CodigoMensagem);
+          qrMsg.Open;
+          if not qrMsg.Eof then
+          begin
+            Item.IDMensagem := qrMsg.FieldByName('ID_MENSAGEM').AsInteger;
+            if qrMsg.FieldByName('TITULO').AsString <> '' then
+            begin
+              Item.TituloMensagem := qrMsg.FieldByName('TITULO').AsString;
+              lbResultadosIA.Items[P1] := Item.TituloMensagem;
+            end;
+            if qrMsg.FieldByName('DATA_FORMATADA').AsString <> '' then
+              Item.DataFormatada := qrMsg.FieldByName('DATA_FORMATADA').AsString;
+            if qrMsg.FieldByName('LOCAL_SERMAO').AsString <> '' then
+              Item.LocalSermao := qrMsg.FieldByName('LOCAL_SERMAO').AsString;
+          end;
+
+          if (Item.IDMensagem > 0) and (Item.NumParagrafo > 0) then
+          begin
+            qrMsg.Close;
+            qrMsg.SQL.Text := Format('SELECT TEXTO FROM WMB_PARAGRAFOS WHERE ID_MENSAGEM = %d AND NUM_PARAGRAFO = %d',
+              [Item.IDMensagem, Item.NumParagrafo]);
+            qrMsg.Open;
+            if (not qrMsg.Eof) and (Trim(qrMsg.FieldByName('TEXTO').AsString) <> '') then
+              Item.Texto := qrMsg.FieldByName('TEXTO').AsString;
+          end;
+        end;
+      end;
+    finally
+      qrMsg.Free;
+    end;
+
+    RecalcularAlturasResultadosIA;
+    lbResultadosIA.ItemIndex := 0;
+    lbResultadosIAClick(Self);
+    lblStatsResultadosIA.Caption := Format('%d serm'#227'o(es) identificado(s) '#149' Duplo-clique para abrir focado no '#167' alvo',
+      [FResultadosIA.Count]);
+  end
+  else
+    lblStatsResultadosIA.Caption := 'Nenhum resultado relevante encontrado para essa consulta na pesquisa com IA.';
+end;
+
+procedure TFormBibliaMens.btnExecutarPesquisaIAClick(Sender: TObject);
+var
+  Termo, PyScript: string;
+begin
+  if FBuscaIAEmAndamento then
+  begin
+    WebAlerta('Uma consulta com IA j'#225' est'#225' em andamento. Aguarde a conclus'#227'o.', 'Pesquisa IA');
+    Exit;
+  end;
+
   Termo := Trim(edtPromptIA.Text);
   if Termo = '' then
   begin
@@ -7286,176 +7568,19 @@ begin
 
   PyScript := ExtractFilePath(ParamStr(0)) + 'gemini_wmb_search.py';
   if not FileExists(PyScript) then
-    PyScript := 'D:\Projects\Letras Utility\gemini_wmb_search.py';
-
-  OutJson := ExtractFilePath(ParamStr(0)) + 'DATA\temp_ia_res.json';
-  if FileExists(OutJson) then
-    SysUtils.DeleteFile(OutJson);
-
-  Screen.Cursor := crHourGlass;
-  lblStatsResultadosIA.Caption := 'Consultando Gemini 3.8 Flash... Rastreando mensagens no Firebird...';
-  Application.ProcessMessages;
-  try
-    CmdLine := Format('python.exe "%s" "%s" -o "%s"', [PyScript, Termo, OutJson]);
-
-    FillChar(SI, SizeOf(SI), 0);
-    SI.cb := SizeOf(SI);
-    SI.dwFlags := STARTF_USESHOWWINDOW;
-    SI.wShowWindow := SW_HIDE;
-
-    if CreateProcess(nil, PChar(CmdLine), nil, nil, False,
-         CREATE_NO_WINDOW or NORMAL_PRIORITY_CLASS, nil, nil, SI, PI) then
-    begin
-      try
-        while WaitForSingleObject(PI.hProcess, 50) = WAIT_TIMEOUT do
-          Application.ProcessMessages;
-      finally
-        CloseHandle(PI.hProcess);
-        CloseHandle(PI.hThread);
-      end;
-    end
-    else
-    begin
-      WebErro('N'#227'o foi poss'#237'vel executar o motor Python de pesquisa com IA.', 'Erro');
-      Exit;
-    end;
-
-    if not FileExists(OutJson) then
-    begin
-      WebAlerta('Nenhum resultado retornado pela consulta com IA.', 'Pesquisa IA');
-      Exit;
-    end;
-
-    SL := TStringList.Create;
-    try
-      SL.LoadFromFile(OutJson);
-      JsonStr := SL.Text;
-    finally
-      SL.Free;
-      SysUtils.DeleteFile(OutJson);
-    end;
-
-    // O arquivo temp_ia_res.json e gravado diretamente em CP1252 (ANSI) pelo motor Python.
-
-    ResumoIA := ExtrairCampoJsonVal(JsonStr, 'resumo');
-    FUltimoResumoIA := ResumoIA;
-    if Trim(ResumoIA) <> '' then
-      lblTextoResumoIA.Caption := ResumoIA
-    else
-      lblTextoResumoIA.Caption := 'Serm'#245'es identificados a partir do contexto pesquisado.';
-
-    lbResultadosIA.Items.BeginUpdate;
-    try
-      lbResultadosIA.Items.Clear;
-      LimparListaObjetos(FResultadosIA);
-
-      P1 := Pos('{"score":', JsonStr);
-      if P1 = 0 then P1 := Pos('{"id_mensagem":', JsonStr);
-      if P1 = 0 then P1 := Pos('{"codigo":', JsonStr);
-
-      CountRes := 0;
-      while P1 > 0 do
-      begin
-        Delete(JsonStr, 1, P1 - 1);
-        P2 := Pos('}', JsonStr);
-        if P2 = 0 then Break;
-        Bloco := Copy(JsonStr, 1, P2);
-        Delete(JsonStr, 1, P2);
-
-        Cod := ExtrairCampoJsonVal(Bloco, 'codigo');
-        Tit := ExtrairCampoJsonVal(Bloco, 'titulo');
-        Dt := ExtrairCampoJsonVal(Bloco, 'data');
-        Loc := ExtrairCampoJsonVal(Bloco, 'local');
-        Txt := ExtrairCampoJsonVal(Bloco, 'texto');
-        Ano := StrToIntDef(ExtrairCampoJsonVal(Bloco, 'ano'), 0);
-        NumP := StrToIntDef(ExtrairCampoJsonVal(Bloco, 'paragrafo'), 0);
-        IDMsg := StrToIntDef(ExtrairCampoJsonVal(Bloco, 'id_mensagem'), 0);
-
-        if (Tit <> '') and (NumP > 0) then
-        begin
-          Item := TItemParagrafoMsg.Create;
-          Item.IDMensagem := IDMsg;
-          Item.CodigoMensagem := Cod;
-          Item.TituloMensagem := Tit;
-          Item.DataFormatada := FormatDateBrSimples(Dt);
-          Item.LocalSermao := Loc;
-          Item.Ano := Ano;
-          Item.NumParagrafo := NumP;
-          Item.Texto := Txt;
-          Item.Traducao := 'Tabern'#225'culo da F'#233;
-
-          FResultadosIA.Add(Item);
-          lbResultadosIA.Items.AddObject(Item.TituloMensagem, Item);
-          Inc(CountRes);
-        end;
-
-        P1 := Pos('{"score":', JsonStr);
-        if P1 = 0 then P1 := Pos('{"id_mensagem":', JsonStr);
-        if P1 = 0 then P1 := Pos('{"codigo":', JsonStr);
-      end;
-    finally
-      lbResultadosIA.Items.EndUpdate;
-    end;
-
-    // Resgata os ID_MENSAGEM corretos no banco Firebird caso nao tenham vindo
-    if FResultadosIA.Count > 0 then
-    begin
-      qrMsg := TIB_Query.Create(Self);
-      try
-        qrMsg.IB_Connection := dmDados.cnMestre;
-        qrMsg.IB_Transaction := dmDados.IB_Transaction1;
-        for P1 := 0 to FResultadosIA.Count - 1 do
-        begin
-          Item := TItemParagrafoMsg(FResultadosIA[P1]);
-          if (Item <> nil) and (Item.CodigoMensagem <> '') then
-          begin
-            qrMsg.Close;
-            qrMsg.SQL.Text := 'SELECT ID_MENSAGEM, TITULO, DATA_FORMATADA, LOCAL_SERMAO FROM WMB_MENSAGENS WHERE CODIGO = ' + QuotedStr(Item.CodigoMensagem);
-            qrMsg.Open;
-            if not qrMsg.Eof then
-            begin
-              Item.IDMensagem := qrMsg.FieldByName('ID_MENSAGEM').AsInteger;
-              if qrMsg.FieldByName('TITULO').AsString <> '' then
-              begin
-                Item.TituloMensagem := qrMsg.FieldByName('TITULO').AsString;
-                lbResultadosIA.Items[P1] := Item.TituloMensagem;
-              end;
-              if qrMsg.FieldByName('DATA_FORMATADA').AsString <> '' then
-                Item.DataFormatada := qrMsg.FieldByName('DATA_FORMATADA').AsString;
-              if qrMsg.FieldByName('LOCAL_SERMAO').AsString <> '' then
-                Item.LocalSermao := qrMsg.FieldByName('LOCAL_SERMAO').AsString;
-            end;
-
-            // Garante o texto do parágrafo completo direto da base de dados se disponível
-            if (Item.IDMensagem > 0) and (Item.NumParagrafo > 0) then
-            begin
-              qrMsg.Close;
-              qrMsg.SQL.Text := Format('SELECT TEXTO FROM WMB_PARAGRAFOS WHERE ID_MENSAGEM = %d AND NUM_PARAGRAFO = %d',
-                [Item.IDMensagem, Item.NumParagrafo]);
-              qrMsg.Open;
-              if (not qrMsg.Eof) and (Trim(qrMsg.FieldByName('TEXTO').AsString) <> '') then
-                Item.Texto := qrMsg.FieldByName('TEXTO').AsString;
-            end;
-          end;
-        end;
-      finally
-        qrMsg.Free;
-      end;
-
-      RecalcularAlturasResultadosIA;
-
-      lbResultadosIA.ItemIndex := 0;
-      lbResultadosIAClick(Self);
-
-      lblStatsResultadosIA.Caption := Format('%d serm'#227'o(es) identificado(s) '#149' Duplo-clique para abrir focado no '#167' alvo',
-        [FResultadosIA.Count]);
-    end
-    else
-      lblStatsResultadosIA.Caption := 'Nenhum resultado relevante encontrado para essa consulta na pesquisa com IA.';
-
-  finally
-    Screen.Cursor := crDefault;
+    PyScript := ExtractFilePath(ParamStr(0)) + 'SCRIPTS\gemini_wmb_search.py';
+  if not FileExists(PyScript) then
+  begin
+    WebErro('Script gemini_wmb_search.py n'#227'o encontrado na pasta da aplica'#231#227'o.', 'Pesquisa IA');
+    Exit;
   end;
+
+  FBuscaIAEmAndamento := True;
+  Inc(FBuscaIAGeneration);
+  if btnExecutarPesquisaIA <> nil then
+    btnExecutarPesquisaIA.Enabled := False;
+  lblStatsResultadosIA.Caption := 'Consultando Gemini em segundo plano... Rastreando mensagens...';
+  TBuscaWmbIAThread.Create(Handle, FBuscaIAGeneration, PyScript, Termo);
 end;
 
 procedure TFormBibliaMens.btnAbrirSermaoFocadoIAClick(Sender: TObject);
@@ -7706,4 +7831,28 @@ begin
   ProjectionManager.AlternarTituloOverlayGT(3, Payload, MonIdx);
 end;
 
+procedure TFormBibliaMens.AbrirEstudoPorID(AIdEstudo: Integer);
+var
+  I: Integer;
+  Item: TItemEstudoCab;
+begin
+  if (tabBarBibliaMens <> nil) and (tsEstudo <> nil) then
+    tabBarBibliaMens.ActivateTab(tsEstudo.PageIndex)
+  else if (pgcBibliaMens <> nil) and (tsEstudo <> nil) then
+    pgcBibliaMens.ActivePage := tsEstudo;
+
+  if AIdEstudo <= 0 then Exit;
+  if lbEstudos = nil then Exit;
+
+  for I := 0 to lbEstudos.Items.Count - 1 do
+  begin
+    Item := TItemEstudoCab(lbEstudos.Items.Objects[I]);
+    if (Item <> nil) and (Item.IDEstudo = AIdEstudo) then
+    begin
+      lbEstudos.ItemIndex := I;
+      lbEstudosClick(Self);
+      Break;
+    end;
+  end;
+end;
 end.

@@ -4,8 +4,11 @@ interface
 
 uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
-  StdCtrls, ExtCtrls, ComCtrls, IB_Components, IB_Access,
+  StdCtrls, ExtCtrls, ComCtrls, IB_Components, IB_Access, IB_Session,
   uWebButton, uWebLabel, uWebPanel, uWebInput, uWebTabBar, uWebController;
+
+const
+  WM_TELEMETRIA_DONE = WM_APP + 247;
 
 type
   TFilaMateriaItem = record
@@ -19,6 +22,7 @@ type
   end;
 
   TRecenteCultoItem = record
+    IdRegistro: Integer;
     EhEstudo: Boolean;
     Titulo: string;
     Subtitulo: string;
@@ -26,6 +30,7 @@ type
 
   THinarioDistItem = record
     Pasta: string;
+    PastaRaw: string;
     Total: Integer;
   end;
 
@@ -204,21 +209,25 @@ type
     FAcervoBarCount: Integer;
     FAcervoLogRect: TRect;
     FAcervoHover: Integer;
+    FTelemetriaGen: Integer;
+    FTelemetriaEmAndamento: Boolean;
+    FTelemetriaUltimoTick: Cardinal;
     procedure ConfigurarTemaEstiloA;
     procedure InicializarBentoCockpit;
     procedure LimparHoverBento;
     procedure BentoContainerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure CarregarMensagemDoDia;
-    procedure ColetarTelemetriaSistema;
-    procedure ColetarDadosCockpit(qr: TIB_Query);
+    procedure AtualizarStatusTelaoInstantaneo;
+    procedure WMTelemetriaDone(var Msg: TMessage); message WM_TELEMETRIA_DONE;
     procedure AplicarKPIsNaInterface;
-    procedure AtualizarStatus;
+    procedure AtualizarStatus(AForcar: Boolean = False);
     procedure AjustarLayoutKPIs;
     procedure AjustarLayoutModulos;
     procedure DefinirEstadoCardKPI(AIndice: Integer; ADotCor, ADotHalo: TColor;
       const AValor, ASubtexto, AHint: string; ASubCor: TColor;
       ACard: TWebPanel; ALblVal, ALblSub: TWebLabel; APbDot: TPaintBox);
     procedure AbrirConfigCaminhos;
+    procedure AbrirConfigAuditoriaOuCaminhos;
     procedure AbrirBibliaAba(AIdx: Integer);
     procedure QuickNovoDestaqueClick(Sender: TObject);
     procedure QuickEstudosClick(Sender: TObject);
@@ -255,6 +264,7 @@ uses
   uFormBibliaMens,
   uFormMaterias,
   uFormDestaques,
+  uFormCadDestaque,
   uFormConfiguracoes,
   uFormExibicao,
   uAtualizaRelease,
@@ -534,6 +544,430 @@ begin
   end;
 end;
 
+type
+  TTelemetriaSnapInput = record
+    DbConectadoInicial: Boolean;
+    FbServer: string;
+    FbPath: string;
+    FbUser: string;
+    FbPass: string;
+    AppDir: string;
+    PastaHinos: string;
+    PastaDestaques: string;
+    SelPipe: string;
+  end;
+
+  TTelemetriaPayload = class
+  public
+    KPIs: TSistemaKPIs;
+  end;
+
+  TTelemetriaThread = class(TThread)
+  private
+    FOwnerWnd: HWND;
+    FGeneration: Integer;
+    FIn: TTelemetriaSnapInput;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AOwnerWnd: HWND; AGeneration: Integer;
+      const AInput: TTelemetriaSnapInput);
+  end;
+
+constructor TTelemetriaThread.Create(AOwnerWnd: HWND; AGeneration: Integer;
+  const AInput: TTelemetriaSnapInput);
+begin
+  inherited Create(True);
+  FreeOnTerminate := True;
+  FOwnerWnd := AOwnerWnd;
+  FGeneration := AGeneration;
+  FIn := AInput;
+  Resume;
+end;
+
+procedure TTelemetriaThread.Execute;
+var
+  Payload: TTelemetriaPayload;
+  Sess: TIB_Session;
+  Conn: TIB_Connection;
+  Trans: TIB_Transaction;
+  qr: TIB_Query;
+  Tabs: TStringList;
+  I, DurMat, QtdItens: Integer;
+  T0: Cardinal;
+  CaminhoMat, TipoMat, TitMat, PastaRaw, NomePasta, DtTxt, Preg, TitTxt: string;
+
+  function HasTab(const ATabName: string): Boolean;
+  begin
+    Result := (Tabs <> nil) and (Tabs.IndexOf(UpperCase(Trim(ATabName))) >= 0);
+  end;
+
+  function ExecScalarInt(const ASQL: string): Integer;
+  begin
+    Result := 0;
+    try
+      qr.Close;
+      qr.SQL.Text := ASQL;
+      qr.Open;
+      if not qr.IsEmpty then
+        Result := qr.Fields[0].AsInteger;
+      qr.Close;
+    except
+      Result := 0;
+    end;
+  end;
+begin
+  Payload := TTelemetriaPayload.Create;
+  FillChar(Payload.KPIs, SizeOf(TSistemaKPIs), 0);
+  Payload.KPIs.VersaoSistema := VERSAO_SISTEMA_ATUAL;
+  Payload.KPIs.ReleaseBanco := ULTIMA_RELEASE_CODIGO;
+  Payload.KPIs.DbConectado := FIn.DbConectadoInicial;
+  Payload.KPIs.DbTamanhoMB := ObterTamanhoArquivoBytes(FIn.FbPath) / (1024.0 * 1024.0);
+  Payload.KPIs.PastaHinosOk := (Trim(FIn.PastaHinos) <> '') and DirectoryExists(FIn.PastaHinos);
+  Payload.KPIs.PastaDestaquesOk := (Trim(FIn.PastaDestaques) <> '') and DirectoryExists(FIn.PastaDestaques);
+  Payload.KPIs.ScriptsHinoOk := FileExists(FIn.AppDir + 'template_hino.pptx') and FileExists(FIn.AppDir + 'index_hinos.ps1');
+  Payload.KPIs.IndiceWmbFtsOk := FileExists(FIn.AppDir + 'DATA\wmb_index.db');
+  Payload.KPIs.IndiceWmbMB := ObterTamanhoArquivoBytes(FIn.AppDir + 'DATA\wmb_index.db') / (1024.0 * 1024.0);
+  Payload.KPIs.GeminiApiKeyOk := VerificarChaveGemini(FIn.AppDir);
+  Payload.KPIs.AtualizadoEm := Now;
+
+  if (not Terminated) and IsWindow(FOwnerWnd) and FIn.DbConectadoInicial and (Trim(FIn.FbPath) <> '') then
+  begin
+    Tabs := TStringList.Create;
+    Tabs.Sorted := True;
+    Tabs.Duplicates := dupIgnore;
+    Sess := TIB_Session.Create(nil);
+    try
+      Conn := TIB_Connection.Create(Sess);
+      Trans := TIB_Transaction.Create(Sess);
+      qr := TIB_Query.Create(Sess);
+      try
+        Conn.Protocol := cpTCP_IP;
+        Conn.Server := FIn.FbServer;
+        Conn.Path := FIn.FbPath;
+        Conn.Username := FIn.FbUser;
+        Conn.Password := FIn.FbPass;
+        Conn.CharSet := 'WIN1252';
+        Trans.IB_Connection := Conn;
+        Trans.Isolation := tiCommitted;
+        qr.IB_Connection := Conn;
+        qr.IB_Transaction := Trans;
+
+        try
+          T0 := GetTickCount;
+          Conn.Connect;
+          Payload.KPIs.DbConectado := Conn.Connected;
+          Payload.KPIs.DbLatenciaMs := GetTickCount - T0;
+        except
+          Payload.KPIs.DbConectado := False;
+        end;
+
+        if Payload.KPIs.DbConectado and (not Terminated) and IsWindow(FOwnerWnd) then
+        begin
+          try
+            qr.Close;
+            qr.SQL.Text := 'SELECT TRIM(RDB$RELATION_NAME) FROM RDB$RELATIONS WHERE COALESCE(RDB$SYSTEM_FLAG, 0) = 0';
+            qr.Open;
+            while not qr.Eof do
+            begin
+              Tabs.Add(UpperCase(Trim(qr.Fields[0].AsString)));
+              qr.Next;
+            end;
+            qr.Close;
+          except
+          end;
+
+          try
+            qr.Close;
+            qr.SQL.Text :=
+              'SELECT COUNT(*) AS TOTAL, COUNT(DISTINCT PASTA) AS QTD_HINARIOS, ' +
+              'COALESCE(SUM(CASE WHEN LETRA_TEXTO IS NULL OR CHAR_LENGTH(LETRA_TEXTO) = 0 THEN 1 ELSE 0 END), 0) AS SEM_LETRA ' +
+              'FROM HINOS';
+            qr.Open;
+            if not qr.IsEmpty then
+            begin
+              Payload.KPIs.TotalHinos := qr.FieldByName('TOTAL').AsInteger;
+              Payload.KPIs.QtdHinarios := qr.FieldByName('QTD_HINARIOS').AsInteger;
+              Payload.KPIs.HinosSemLetra := qr.FieldByName('SEM_LETRA').AsInteger;
+            end;
+            qr.Close;
+          except
+            try
+              qr.Close;
+              qr.SQL.Text := 'SELECT COUNT(*) AS TOTAL, COUNT(DISTINCT PASTA) AS QTD_HINARIOS FROM HINOS';
+              qr.Open;
+              if not qr.IsEmpty then
+              begin
+                Payload.KPIs.TotalHinos := qr.FieldByName('TOTAL').AsInteger;
+                Payload.KPIs.QtdHinarios := qr.FieldByName('QTD_HINARIOS').AsInteger;
+              end;
+              qr.Close;
+            except
+            end;
+          end;
+
+          Payload.KPIs.QtdHinariosAtivos := ContarItensPipe(FIn.SelPipe);
+          if Payload.KPIs.QtdHinariosAtivos <= 0 then
+            Payload.KPIs.QtdHinariosAtivos := Payload.KPIs.QtdHinarios;
+
+          if HasTab('WMB_MENSAGENS') then
+          begin
+            try
+              qr.Close;
+              qr.SQL.Text := 'SELECT COUNT(*) AS QTD_MSG, COALESCE(SUM(QTD_PARAGRAFOS), 0) AS QTD_PAR FROM WMB_MENSAGENS';
+              qr.Open;
+              if not qr.IsEmpty then
+              begin
+                Payload.KPIs.TotalMensagensWMB := qr.FieldByName('QTD_MSG').AsInteger;
+                Payload.KPIs.TotalParagrafosWMB := qr.FieldByName('QTD_PAR').AsInteger;
+              end;
+              qr.Close;
+            except
+            end;
+          end;
+
+          if HasTab('BIBLIA_VERSICULOS') then
+            Payload.KPIs.TotalVersiculosBiblia := ExecScalarInt('SELECT COUNT(*) FROM BIBLIA_VERSICULOS');
+          if HasTab('ESTUDOS') then
+            Payload.KPIs.TotalEstudos := ExecScalarInt('SELECT COUNT(*) FROM ESTUDOS');
+          if HasTab('ESTUDOS_ITENS') then
+            Payload.KPIs.TotalEstudosItens := ExecScalarInt('SELECT COUNT(*) FROM ESTUDOS_ITENS');
+
+          try
+            qr.Close;
+            try
+              qr.SQL.Text :=
+                'SELECT ID_MATERIA, TITULO, CAMINHO_ARQUIVO, TIPO, ' +
+                'COALESCE(DURACAO_SEG, 0) AS DURACAO_SEG, ' +
+                'COALESCE(AUDIO_ATIVO, ''S'') AS AUDIO_ATIVO, ' +
+                'COALESCE(LOOP_ATIVO, ''N'') AS LOOP_ATIVO ' +
+                'FROM MATERIAS ORDER BY ORDEM, ID_MATERIA';
+              qr.Open;
+            except
+              qr.Close;
+              qr.SQL.Text :=
+                'SELECT ID_MATERIA, TITULO, CAMINHO_ARQUIVO, TIPO, 0 AS DURACAO_SEG, ' +
+                '''S'' AS AUDIO_ATIVO, ''N'' AS LOOP_ATIVO FROM MATERIAS ORDER BY ORDEM, ID_MATERIA';
+              qr.Open;
+            end;
+            while (not qr.Eof) and (not Terminated) do
+            begin
+              Inc(Payload.KPIs.TotalMaterias);
+              TipoMat := UpperCase(Trim(qr.FieldByName('TIPO').AsString));
+              if Pos('VIDEO', TipoMat) > 0 then
+                Inc(Payload.KPIs.MateriasVideo)
+              else
+                Inc(Payload.KPIs.MateriasImagem);
+
+              DurMat := qr.FieldByName('DURACAO_SEG').AsInteger;
+              Payload.KPIs.MateriasDuracaoSeg := Payload.KPIs.MateriasDuracaoSeg + DurMat;
+              CaminhoMat := Trim(qr.FieldByName('CAMINHO_ARQUIVO').AsString);
+              if (CaminhoMat = '') or (not FileExists(CaminhoMat)) then
+                Inc(Payload.KPIs.MateriasAusentes);
+
+              if Payload.KPIs.QtdFilaItens < 5 then
+              begin
+                I := Payload.KPIs.QtdFilaItens;
+                TitMat := Trim(qr.FieldByName('TITULO').AsString);
+                if TitMat = '' then TitMat := ExtractFileName(CaminhoMat);
+                if TitMat = '' then TitMat := Format('Item #%d', [Payload.KPIs.TotalMaterias]);
+                Payload.KPIs.FilaMaterias[I].IdMateria := qr.FieldByName('ID_MATERIA').AsInteger;
+                Payload.KPIs.FilaMaterias[I].Titulo := TitMat;
+                Payload.KPIs.FilaMaterias[I].Tipo := TipoMat;
+                Payload.KPIs.FilaMaterias[I].AudioAtivo := UpperCase(Trim(qr.FieldByName('AUDIO_ATIVO').AsString)) <> 'N';
+                Payload.KPIs.FilaMaterias[I].LoopAtivo := UpperCase(Trim(qr.FieldByName('LOOP_ATIVO').AsString)) = 'S';
+                Payload.KPIs.FilaMaterias[I].DuracaoSeg := DurMat;
+                Payload.KPIs.FilaMaterias[I].ArquivoExiste := (CaminhoMat <> '') and FileExists(CaminhoMat);
+                Inc(Payload.KPIs.QtdFilaItens);
+              end;
+              qr.Next;
+            end;
+            qr.Close;
+          except
+          end;
+
+          Payload.KPIs.TotalDestaques := ExecScalarInt('SELECT COUNT(*) FROM DESTAQUES');
+          try
+            qr.Close;
+            qr.SQL.Text := 'SELECT FIRST 1 PREGADOR, DATA_CULTO FROM DESTAQUES ORDER BY DATA_CULTO DESC, ID_DESTAQUE DESC';
+            qr.Open;
+            if not qr.IsEmpty then
+            begin
+              if not qr.FieldByName('DATA_CULTO').IsNull then
+                Payload.KPIs.UltimoDestaqueData := FormatDateTime('dd/mm', qr.FieldByName('DATA_CULTO').AsDateTime);
+              Payload.KPIs.UltimoDestaquePregador := Trim(qr.FieldByName('PREGADOR').AsString);
+            end;
+            qr.Close;
+          except
+          end;
+
+          if HasTab('SNIPPETS_CULTOS') then
+            Payload.KPIs.TotalSnippets := ExecScalarInt('SELECT COUNT(*) FROM SNIPPETS_CULTOS');
+
+          Payload.KPIs.OperadoresAtivos := ExecScalarInt('SELECT COUNT(*) FROM OPERADORES WHERE ATIVO = ''S''');
+
+          if HasTab('LOG_SISTEMA') then
+          begin
+            Payload.KPIs.FalhasLoginHoje := ExecScalarInt(
+              'SELECT COUNT(*) FROM LOG_SISTEMA WHERE ACAO = ''LOGIN_FALHA'' AND DATA_HORA >= CURRENT_DATE');
+            try
+              qr.Close;
+              qr.SQL.Text := 'SELECT FIRST 1 USUARIO, MODULO, ACAO, DATA_HORA FROM LOG_SISTEMA ORDER BY ID_LOG DESC';
+              qr.Open;
+              if not qr.IsEmpty then
+              begin
+                Payload.KPIs.UltimoLogUsuario := Trim(qr.FieldByName('USUARIO').AsString);
+                Payload.KPIs.UltimoLogAcao := Trim(qr.FieldByName('ACAO').AsString);
+                if not qr.FieldByName('DATA_HORA').IsNull then
+                  Payload.KPIs.UltimoLogHora := FormatDateTime('hh:nn', qr.FieldByName('DATA_HORA').AsDateTime);
+              end;
+              qr.Close;
+            except
+            end;
+          end;
+
+          if HasTab('CONTROLE_VERSAO') then
+          begin
+            try
+              qr.Close;
+              qr.SQL.Text := 'SELECT FIRST 1 ULTIMA_RELEASE, VERSAO_SISTEMA FROM CONTROLE_VERSAO WHERE ID_CONTROLE = 1';
+              qr.Open;
+              if not qr.IsEmpty then
+              begin
+                Payload.KPIs.ReleaseBanco := qr.FieldByName('ULTIMA_RELEASE').AsInteger;
+                if Trim(qr.FieldByName('VERSAO_SISTEMA').AsString) <> '' then
+                  Payload.KPIs.VersaoSistema := Trim(qr.FieldByName('VERSAO_SISTEMA').AsString);
+              end;
+              qr.Close;
+            except
+            end;
+          end;
+
+          // Cockpit: Ultimos Destaques (FIRST 2)
+          try
+            qr.Close;
+            qr.SQL.Text :=
+              'SELECT FIRST 2 ID_DESTAQUE, TITULO, PREGADOR, DATA_CULTO FROM DESTAQUES ' +
+              'ORDER BY DATA_CULTO DESC, ID_DESTAQUE DESC';
+            qr.Open;
+            while (not qr.Eof) and (Payload.KPIs.QtdRecentes < 2) do
+            begin
+              DtTxt := '';
+              if not qr.FieldByName('DATA_CULTO').IsNull then
+                DtTxt := FormatDateTime('dd/mm', qr.FieldByName('DATA_CULTO').AsDateTime);
+              Preg := Trim(qr.FieldByName('PREGADOR').AsString);
+              TitTxt := Trim(qr.FieldByName('TITULO').AsString);
+
+              I := Payload.KPIs.QtdRecentes;
+              Payload.KPIs.Recentes[I].IdRegistro := qr.FieldByName('ID_DESTAQUE').AsInteger;
+              Payload.KPIs.Recentes[I].EhEstudo := False;
+              if TitTxt <> '' then
+                Payload.KPIs.Recentes[I].Titulo := TitTxt
+              else if (DtTxt <> '') and (Preg <> '') then
+                Payload.KPIs.Recentes[I].Titulo := Format('Culto %s %s %s', [DtTxt, #149, Preg])
+              else
+                Payload.KPIs.Recentes[I].Titulo := 'Culto ' + DtTxt;
+
+              if Preg <> '' then
+                Payload.KPIs.Recentes[I].Subtitulo := Trim(Format('%s %s Pregador: %s', [DtTxt, #149, Preg]))
+              else
+                Payload.KPIs.Recentes[I].Subtitulo := 'Destaque salvo ' + DtTxt;
+              Inc(Payload.KPIs.QtdRecentes);
+              qr.Next;
+            end;
+            qr.Close;
+          except
+          end;
+
+          // Cockpit: Estudos recentes (FIRST 2)
+          if HasTab('ESTUDOS') then
+          begin
+            try
+              qr.Close;
+              if HasTab('ESTUDOS_ITENS') then
+                qr.SQL.Text :=
+                  'SELECT FIRST 2 E.ID_ESTUDO, E.TITULO, E.DATA_ATUALIZACAO, ' +
+                  '(SELECT COUNT(*) FROM ESTUDOS_ITENS I WHERE I.ID_ESTUDO = E.ID_ESTUDO) AS QTD_ITENS ' +
+                  'FROM ESTUDOS E ORDER BY E.DATA_ATUALIZACAO DESC, E.ID_ESTUDO DESC'
+              else
+                qr.SQL.Text :=
+                  'SELECT FIRST 2 ID_ESTUDO, TITULO, DATA_ATUALIZACAO, 0 AS QTD_ITENS ' +
+                  'FROM ESTUDOS ORDER BY DATA_ATUALIZACAO DESC, ID_ESTUDO DESC';
+              qr.Open;
+              while (not qr.Eof) and (Payload.KPIs.QtdRecentes < 4) do
+              begin
+                TitTxt := Trim(qr.FieldByName('TITULO').AsString);
+                if TitTxt = '' then TitTxt := 'Estudo sem t'#237'tulo';
+                QtdItens := qr.FieldByName('QTD_ITENS').AsInteger;
+                DtTxt := '';
+                if not qr.FieldByName('DATA_ATUALIZACAO').IsNull then
+                  DtTxt := FormatDateTime('dd/mm', qr.FieldByName('DATA_ATUALIZACAO').AsDateTime);
+
+                I := Payload.KPIs.QtdRecentes;
+                Payload.KPIs.Recentes[I].IdRegistro := qr.FieldByName('ID_ESTUDO').AsInteger;
+                Payload.KPIs.Recentes[I].EhEstudo := True;
+                Payload.KPIs.Recentes[I].Titulo := TitTxt;
+                if QtdItens > 0 then
+                  Payload.KPIs.Recentes[I].Subtitulo := Format('%d trecho(s) %s Atualiz. %s', [QtdItens, #149, DtTxt])
+                else
+                  Payload.KPIs.Recentes[I].Subtitulo := 'Estudo salvo ' + DtTxt;
+                Inc(Payload.KPIs.QtdRecentes);
+                qr.Next;
+              end;
+              qr.Close;
+            except
+            end;
+          end;
+
+          // Cockpit: Top 3 Hinarios
+          try
+            qr.Close;
+            qr.SQL.Text :=
+              'SELECT FIRST 3 PASTA, COUNT(1) AS TOTAL FROM HINOS ' +
+              'WHERE PASTA IS NOT NULL GROUP BY PASTA ORDER BY 2 DESC';
+            qr.Open;
+            while (not qr.Eof) and (Payload.KPIs.QtdHinariosDist < 3) do
+            begin
+              PastaRaw := Trim(qr.FieldByName('PASTA').AsString);
+              NomePasta := ExtractFileName(ExcludeTrailingPathDelimiter(PastaRaw));
+              if NomePasta = '' then NomePasta := PastaRaw;
+              if NomePasta = '' then NomePasta := 'Raiz';
+              I := Payload.KPIs.QtdHinariosDist;
+              Payload.KPIs.HinariosDist[I].Pasta := NomePasta;
+              Payload.KPIs.HinariosDist[I].PastaRaw := PastaRaw;
+              Payload.KPIs.HinariosDist[I].Total := qr.FieldByName('TOTAL').AsInteger;
+              Inc(Payload.KPIs.QtdHinariosDist);
+              qr.Next;
+            end;
+            qr.Close;
+          except
+          end;
+
+          if Trans.InTransaction then
+            Trans.Commit;
+          if Conn.Connected then
+            Conn.Disconnect;
+        end;
+      finally
+        qr.Free;
+        Trans.Free;
+        Conn.Free;
+      end;
+    finally
+      Sess.Free;
+      Tabs.Free;
+    end;
+  end;
+
+  if (not Terminated) and IsWindow(FOwnerWnd) then
+  begin
+    if not PostMessage(FOwnerWnd, WM_TELEMETRIA_DONE, WPARAM(FGeneration), LPARAM(Payload)) then
+      Payload.Free;
+  end
+  else
+    Payload.Free;
+end;
+
 procedure TFormPrincipal.ConfigurarTemaEstiloA;
 begin
   Color := RGB(228, 234, 242);
@@ -754,6 +1188,9 @@ begin
   FKPIs.VersaoSistema := VERSAO_SISTEMA_ATUAL;
   FKPIs.ReleaseBanco := ULTIMA_RELEASE_CODIGO;
   FTickStatus := 0;
+  FTelemetriaGen := 0;
+  FTelemetriaEmAndamento := False;
+  FTelemetriaUltimoTick := 0;
   KeyPreview := True;
   OnKeyDown := FormGlobalKeyDown;
   GerenciadorAbas.Inicializar(pgcAbas, tabPrincipal);
@@ -1216,419 +1653,6 @@ begin
   end;
 end;
 
-procedure TFormPrincipal.ColetarDadosCockpit(qr: TIB_Query);
-var
-  PastaPasta, NomePasta, DtTxt, Preg, TitTxt: string;
-  QtdItens: Integer;
-begin
-  FKPIs.QtdRecentes := 0;
-  FKPIs.QtdHinariosDist := 0;
-  FKPIs.UltimoLogUsuario := '';
-  FKPIs.UltimoLogAcao := '';
-  FKPIs.UltimoLogHora := '';
-
-  // 1. Ultimos Destaques do Culto (FIRST 2)
-  try
-    qr.Close;
-    qr.SQL.Text :=
-      'SELECT FIRST 2 TITULO, PREGADOR, DATA_CULTO FROM DESTAQUES ' +
-      'ORDER BY DATA_CULTO DESC, ID_DESTAQUE DESC';
-    qr.Open;
-    while (not qr.Eof) and (FKPIs.QtdRecentes < 2) do
-    begin
-      DtTxt := '';
-      if not qr.FieldByName('DATA_CULTO').IsNull then
-        DtTxt := FormatDateTime('dd/mm', qr.FieldByName('DATA_CULTO').AsDateTime);
-      Preg := Trim(qr.FieldByName('PREGADOR').AsString);
-      TitTxt := Trim(qr.FieldByName('TITULO').AsString);
-
-      FKPIs.Recentes[FKPIs.QtdRecentes].EhEstudo := False;
-      if TitTxt <> '' then
-        FKPIs.Recentes[FKPIs.QtdRecentes].Titulo := TitTxt
-      else if (DtTxt <> '') and (Preg <> '') then
-        FKPIs.Recentes[FKPIs.QtdRecentes].Titulo := Format('Culto %s %s %s', [DtTxt, #149, Preg])
-      else
-        FKPIs.Recentes[FKPIs.QtdRecentes].Titulo := 'Culto ' + DtTxt;
-
-      if Preg <> '' then
-        FKPIs.Recentes[FKPIs.QtdRecentes].Subtitulo :=
-          Trim(Format('%s %s Pregador: %s', [DtTxt, #149, Preg]))
-      else
-        FKPIs.Recentes[FKPIs.QtdRecentes].Subtitulo := 'Destaque salvo ' + DtTxt;
-      Inc(FKPIs.QtdRecentes);
-      qr.Next;
-    end;
-    qr.Close;
-  except
-  end;
-
-  // 2. Estudos Biblicos recentes (FIRST 2)
-  if TabelaExiste('ESTUDOS') then
-  begin
-    try
-      qr.Close;
-      if TabelaExiste('ESTUDOS_ITENS') then
-        qr.SQL.Text :=
-          'SELECT FIRST 2 E.TITULO, E.DATA_ATUALIZACAO, ' +
-          '(SELECT COUNT(*) FROM ESTUDOS_ITENS I WHERE I.ID_ESTUDO = E.ID_ESTUDO) AS QTD_ITENS ' +
-          'FROM ESTUDOS E ORDER BY E.DATA_ATUALIZACAO DESC, E.ID_ESTUDO DESC'
-      else
-        qr.SQL.Text :=
-          'SELECT FIRST 2 TITULO, DATA_ATUALIZACAO, 0 AS QTD_ITENS ' +
-          'FROM ESTUDOS ORDER BY DATA_ATUALIZACAO DESC, ID_ESTUDO DESC';
-      qr.Open;
-      while (not qr.Eof) and (FKPIs.QtdRecentes < 4) do
-      begin
-        TitTxt := Trim(qr.FieldByName('TITULO').AsString);
-        if TitTxt = '' then TitTxt := 'Estudo sem t'#237'tulo';
-        QtdItens := qr.FieldByName('QTD_ITENS').AsInteger;
-        DtTxt := '';
-        if not qr.FieldByName('DATA_ATUALIZACAO').IsNull then
-          DtTxt := FormatDateTime('dd/mm', qr.FieldByName('DATA_ATUALIZACAO').AsDateTime);
-
-        FKPIs.Recentes[FKPIs.QtdRecentes].EhEstudo := True;
-        FKPIs.Recentes[FKPIs.QtdRecentes].Titulo := TitTxt;
-        if QtdItens > 0 then
-          FKPIs.Recentes[FKPIs.QtdRecentes].Subtitulo :=
-            Format('%d trecho(s) %s Atualiz. %s', [QtdItens, #149, DtTxt])
-        else
-          FKPIs.Recentes[FKPIs.QtdRecentes].Subtitulo := 'Estudo salvo ' + DtTxt;
-        Inc(FKPIs.QtdRecentes);
-        qr.Next;
-      end;
-      qr.Close;
-    except
-    end;
-  end;
-
-  // 3. Top 3 Hinarios por quantidade de hinos
-  try
-    qr.Close;
-    qr.SQL.Text :=
-      'SELECT FIRST 3 PASTA, COUNT(1) AS TOTAL FROM HINOS ' +
-      'WHERE PASTA IS NOT NULL GROUP BY PASTA ORDER BY 2 DESC';
-    qr.Open;
-    while (not qr.Eof) and (FKPIs.QtdHinariosDist < 3) do
-    begin
-      PastaPasta := Trim(qr.FieldByName('PASTA').AsString);
-      NomePasta := ExtractFileName(ExcludeTrailingPathDelimiter(PastaPasta));
-      if NomePasta = '' then NomePasta := PastaPasta;
-      if NomePasta = '' then NomePasta := 'Raiz';
-      FKPIs.HinariosDist[FKPIs.QtdHinariosDist].Pasta := NomePasta;
-      FKPIs.HinariosDist[FKPIs.QtdHinariosDist].Total := qr.FieldByName('TOTAL').AsInteger;
-      Inc(FKPIs.QtdHinariosDist);
-      qr.Next;
-    end;
-    qr.Close;
-  except
-  end;
-
-  // 4. Ultimo evento da tabela LOG_SISTEMA
-  if TabelaExiste('LOG_SISTEMA') then
-  begin
-    try
-      qr.Close;
-      qr.SQL.Text :=
-        'SELECT FIRST 1 USUARIO, MODULO, ACAO, DATA_HORA FROM LOG_SISTEMA ORDER BY ID_LOG DESC';
-      qr.Open;
-      if not qr.IsEmpty then
-      begin
-        FKPIs.UltimoLogUsuario := Trim(qr.FieldByName('USUARIO').AsString);
-        FKPIs.UltimoLogAcao := Trim(qr.FieldByName('ACAO').AsString);
-        if not qr.FieldByName('DATA_HORA').IsNull then
-          FKPIs.UltimoLogHora := FormatDateTime('hh:nn', qr.FieldByName('DATA_HORA').AsDateTime);
-      end;
-      qr.Close;
-    except
-    end;
-  end;
-end;
-
-procedure TFormPrincipal.ColetarTelemetriaSistema;
-var
-  AppDir, SelPipe, CaminhoMat, TipoMat, TitMat: string;
-  T0: Cardinal;
-  Trans: TIB_Transaction;
-  qr: TIB_Query;
-  MonIdx, I, DurMat: Integer;
-
-  function ExecScalarInt(const ASQL: string): Integer;
-  begin
-    Result := 0;
-    try
-      qr.Close;
-      qr.SQL.Text := ASQL;
-      qr.Open;
-      if not qr.IsEmpty then
-        Result := qr.Fields[0].AsInteger;
-      qr.Close;
-    except
-      Result := 0;
-    end;
-  end;
-begin
-  // Inicializacao segura de todos os campos
-  FKPIs.DbConectado := (dmDados <> nil) and dmDados.cnMestre.Connected;
-  FKPIs.DbLatenciaMs := 0;
-  FKPIs.DbTamanhoMB := ObterTamanhoArquivoBytes(udmDados.G_BancoFB) / (1024.0 * 1024.0);
-  FKPIs.ReleaseBanco := ULTIMA_RELEASE_CODIGO;
-  FKPIs.VersaoSistema := VERSAO_SISTEMA_ATUAL;
-  FKPIs.TotalHinos := 0;
-  FKPIs.QtdHinarios := 0;
-  FKPIs.QtdHinariosAtivos := 0;
-  FKPIs.HinosSemLetra := 0;
-  FKPIs.TotalMensagensWMB := 0;
-  FKPIs.TotalParagrafosWMB := 0;
-  FKPIs.TotalVersiculosBiblia := 0;
-  FKPIs.TotalEstudos := 0;
-  FKPIs.TotalEstudosItens := 0;
-  FKPIs.TotalMaterias := 0;
-  FKPIs.MateriasVideo := 0;
-  FKPIs.MateriasImagem := 0;
-  FKPIs.MateriasDuracaoSeg := 0;
-  FKPIs.MateriasAusentes := 0;
-  FKPIs.TotalDestaques := 0;
-  FKPIs.TotalSnippets := 0;
-  FKPIs.UltimoDestaqueData := '';
-  FKPIs.UltimoDestaquePregador := '';
-  FKPIs.OperadoresAtivos := 0;
-  FKPIs.FalhasLoginHoje := 0;
-  FKPIs.QtdFilaItens := 0;
-  FKPIs.QtdRecentes := 0;
-  FKPIs.QtdHinariosDist := 0;
-  FKPIs.UltimoLogUsuario := '';
-  FKPIs.UltimoLogAcao := '';
-  FKPIs.UltimoLogHora := '';
-  for I := 0 to 4 do
-  begin
-    FKPIs.FilaMaterias[I].IdMateria := 0;
-    FKPIs.FilaMaterias[I].Titulo := '';
-    FKPIs.FilaMaterias[I].Tipo := '';
-    FKPIs.FilaMaterias[I].AudioAtivo := True;
-    FKPIs.FilaMaterias[I].LoopAtivo := False;
-    FKPIs.FilaMaterias[I].DuracaoSeg := 0;
-    FKPIs.FilaMaterias[I].ArquivoExiste := False;
-  end;
-  for I := 0 to 3 do
-  begin
-    FKPIs.Recentes[I].EhEstudo := False;
-    FKPIs.Recentes[I].Titulo := '';
-    FKPIs.Recentes[I].Subtitulo := '';
-    FKPIs.HinariosDist[I].Pasta := '';
-    FKPIs.HinariosDist[I].Total := 0;
-  end;
-
-  // Hardware, Monitores, Telao e Integridade em Disco
-  AppDir := ExtractFilePath(ParamStr(0));
-  FKPIs.QtdMonitores := Screen.MonitorCount;
-  MonIdx := udmDados.G_MonitorPadrao;
-  if (MonIdx < 0) or (MonIdx >= Screen.MonitorCount) then
-    MonIdx := 0;
-  if Screen.MonitorCount > 0 then
-    FKPIs.MonitorTelaoTexto := Format('%dx%d', [Screen.Monitors[MonIdx].Width, Screen.Monitors[MonIdx].Height])
-  else
-    FKPIs.MonitorTelaoTexto := 'N/D';
-  FKPIs.TelaoAoVivo := (FormExibicao <> nil) and FormExibicao.Visible;
-
-  FKPIs.PastaHinosOk := (Trim(udmDados.G_CaminhoHinos) <> '') and DirectoryExists(udmDados.G_CaminhoHinos);
-  FKPIs.PastaDestaquesOk := (Trim(udmDados.G_CaminhoDestaques) <> '') and DirectoryExists(udmDados.G_CaminhoDestaques);
-  FKPIs.ScriptsHinoOk := FileExists(AppDir + 'template_hino.pptx') and FileExists(AppDir + 'index_hinos.ps1');
-  FKPIs.IndiceWmbFtsOk := FileExists(AppDir + 'DATA\wmb_index.db');
-  FKPIs.IndiceWmbMB := ObterTamanhoArquivoBytes(AppDir + 'DATA\wmb_index.db') / (1024.0 * 1024.0);
-  FKPIs.GeminiApiKeyOk := VerificarChaveGemini(AppDir);
-  FKPIs.AtualizadoEm := Now;
-
-  if not FKPIs.DbConectado then Exit;
-
-  Trans := TIB_Transaction.Create(nil);
-  try
-    Trans.IB_Connection := dmDados.cnMestre;
-    Trans.Isolation := tiCommitted;
-    qr := TIB_Query.Create(nil);
-    try
-      qr.IB_Connection := dmDados.cnMestre;
-      qr.IB_Transaction := Trans;
-
-      // 1. Ping e latencia do Firebird
-      T0 := GetTickCount;
-      ExecScalarInt('SELECT 1 FROM RDB$DATABASE');
-      FKPIs.DbLatenciaMs := GetTickCount - T0;
-
-      // 2. Hinos
-      try
-        qr.Close;
-        qr.SQL.Text :=
-          'SELECT COUNT(*) AS TOTAL, COUNT(DISTINCT PASTA) AS QTD_HINARIOS, ' +
-          'COALESCE(SUM(CASE WHEN LETRA_TEXTO IS NULL OR CHAR_LENGTH(LETRA_TEXTO) = 0 THEN 1 ELSE 0 END), 0) AS SEM_LETRA ' +
-          'FROM HINOS';
-        qr.Open;
-        if not qr.IsEmpty then
-        begin
-          FKPIs.TotalHinos := qr.FieldByName('TOTAL').AsInteger;
-          FKPIs.QtdHinarios := qr.FieldByName('QTD_HINARIOS').AsInteger;
-          FKPIs.HinosSemLetra := qr.FieldByName('SEM_LETRA').AsInteger;
-        end;
-        qr.Close;
-      except
-        try
-          qr.Close;
-          qr.SQL.Text := 'SELECT COUNT(*) AS TOTAL, COUNT(DISTINCT PASTA) AS QTD_HINARIOS FROM HINOS';
-          qr.Open;
-          if not qr.IsEmpty then
-          begin
-            FKPIs.TotalHinos := qr.FieldByName('TOTAL').AsInteger;
-            FKPIs.QtdHinarios := qr.FieldByName('QTD_HINARIOS').AsInteger;
-          end;
-          qr.Close;
-        except
-        end;
-      end;
-
-      SelPipe := dmDados.ObterHinariosSelecionados;
-      FKPIs.QtdHinariosAtivos := ContarItensPipe(SelPipe);
-      if FKPIs.QtdHinariosAtivos <= 0 then
-        FKPIs.QtdHinariosAtivos := FKPIs.QtdHinarios;
-
-      // 3. Biblia, Mensagens WMB e Estudos
-      if TabelaExiste('WMB_MENSAGENS') then
-      begin
-        try
-          qr.Close;
-          qr.SQL.Text := 'SELECT COUNT(*) AS QTD_MSG, COALESCE(SUM(QTD_PARAGRAFOS), 0) AS QTD_PAR FROM WMB_MENSAGENS';
-          qr.Open;
-          if not qr.IsEmpty then
-          begin
-            FKPIs.TotalMensagensWMB := qr.FieldByName('QTD_MSG').AsInteger;
-            FKPIs.TotalParagrafosWMB := qr.FieldByName('QTD_PAR').AsInteger;
-          end;
-          qr.Close;
-        except
-        end;
-      end;
-
-      if TabelaExiste('BIBLIA_VERSICULOS') then
-        FKPIs.TotalVersiculosBiblia := ExecScalarInt('SELECT COUNT(*) FROM BIBLIA_VERSICULOS');
-
-      if TabelaExiste('ESTUDOS') then
-        FKPIs.TotalEstudos := ExecScalarInt('SELECT COUNT(*) FROM ESTUDOS');
-
-      if TabelaExiste('ESTUDOS_ITENS') then
-        FKPIs.TotalEstudosItens := ExecScalarInt('SELECT COUNT(*) FROM ESTUDOS_ITENS');
-
-      // 4. Materias Separadas (contagem, duracao, validacao e fila do cockpit)
-      try
-        qr.Close;
-        try
-          qr.SQL.Text :=
-            'SELECT ID_MATERIA, TITULO, CAMINHO_ARQUIVO, TIPO, ' +
-            'COALESCE(DURACAO_SEG, 0) AS DURACAO_SEG, ' +
-            'COALESCE(AUDIO_ATIVO, ''S'') AS AUDIO_ATIVO, ' +
-            'COALESCE(LOOP_ATIVO, ''N'') AS LOOP_ATIVO ' +
-            'FROM MATERIAS ORDER BY ORDEM, ID_MATERIA';
-          qr.Open;
-        except
-          qr.Close;
-          qr.SQL.Text :=
-            'SELECT ID_MATERIA, TITULO, CAMINHO_ARQUIVO, TIPO, 0 AS DURACAO_SEG, ' +
-            '''S'' AS AUDIO_ATIVO, ''N'' AS LOOP_ATIVO FROM MATERIAS ORDER BY ORDEM, ID_MATERIA';
-          qr.Open;
-        end;
-        while not qr.Eof do
-        begin
-          Inc(FKPIs.TotalMaterias);
-          TipoMat := UpperCase(Trim(qr.FieldByName('TIPO').AsString));
-          if Pos('VIDEO', TipoMat) > 0 then
-            Inc(FKPIs.MateriasVideo)
-          else
-            Inc(FKPIs.MateriasImagem);
-
-          DurMat := qr.FieldByName('DURACAO_SEG').AsInteger;
-          FKPIs.MateriasDuracaoSeg := FKPIs.MateriasDuracaoSeg + DurMat;
-          CaminhoMat := Trim(qr.FieldByName('CAMINHO_ARQUIVO').AsString);
-          if (CaminhoMat = '') or (not FileExists(CaminhoMat)) then
-            Inc(FKPIs.MateriasAusentes);
-
-          if FKPIs.QtdFilaItens < 5 then
-          begin
-            TitMat := Trim(qr.FieldByName('TITULO').AsString);
-            if TitMat = '' then TitMat := ExtractFileName(CaminhoMat);
-            if TitMat = '' then TitMat := Format('Item #%d', [FKPIs.TotalMaterias]);
-            FKPIs.FilaMaterias[FKPIs.QtdFilaItens].IdMateria := qr.FieldByName('ID_MATERIA').AsInteger;
-            FKPIs.FilaMaterias[FKPIs.QtdFilaItens].Titulo := TitMat;
-            FKPIs.FilaMaterias[FKPIs.QtdFilaItens].Tipo := TipoMat;
-            FKPIs.FilaMaterias[FKPIs.QtdFilaItens].AudioAtivo :=
-              UpperCase(Trim(qr.FieldByName('AUDIO_ATIVO').AsString)) <> 'N';
-            FKPIs.FilaMaterias[FKPIs.QtdFilaItens].LoopAtivo :=
-              UpperCase(Trim(qr.FieldByName('LOOP_ATIVO').AsString)) = 'S';
-            FKPIs.FilaMaterias[FKPIs.QtdFilaItens].DuracaoSeg := DurMat;
-            FKPIs.FilaMaterias[FKPIs.QtdFilaItens].ArquivoExiste :=
-              (CaminhoMat <> '') and FileExists(CaminhoMat);
-            Inc(FKPIs.QtdFilaItens);
-          end;
-          qr.Next;
-        end;
-        qr.Close;
-      except
-      end;
-
-      // 5. Destaques do Culto e Snippets
-      FKPIs.TotalDestaques := ExecScalarInt('SELECT COUNT(*) FROM DESTAQUES');
-      try
-        qr.Close;
-        qr.SQL.Text :=
-          'SELECT FIRST 1 PREGADOR, DATA_CULTO FROM DESTAQUES ' +
-          'ORDER BY DATA_CULTO DESC, ID_DESTAQUE DESC';
-        qr.Open;
-        if not qr.IsEmpty then
-        begin
-          if not qr.FieldByName('DATA_CULTO').IsNull then
-            FKPIs.UltimoDestaqueData := FormatDateTime('dd/mm', qr.FieldByName('DATA_CULTO').AsDateTime);
-          FKPIs.UltimoDestaquePregador := Trim(qr.FieldByName('PREGADOR').AsString);
-        end;
-        qr.Close;
-      except
-      end;
-
-      if TabelaExiste('SNIPPETS_CULTOS') then
-        FKPIs.TotalSnippets := ExecScalarInt('SELECT COUNT(*) FROM SNIPPETS_CULTOS');
-
-      // 6. Operadores, Auditoria e Versao do Banco
-      FKPIs.OperadoresAtivos := ExecScalarInt('SELECT COUNT(*) FROM OPERADORES WHERE ATIVO = ''S''');
-
-      if TabelaExiste('LOG_SISTEMA') then
-        FKPIs.FalhasLoginHoje := ExecScalarInt(
-          'SELECT COUNT(*) FROM LOG_SISTEMA WHERE ACAO = ''LOGIN_FALHA'' AND DATA_HORA >= CURRENT_DATE');
-
-      if TabelaExiste('CONTROLE_VERSAO') then
-      begin
-        try
-          qr.Close;
-          qr.SQL.Text := 'SELECT FIRST 1 ULTIMA_RELEASE, VERSAO_SISTEMA FROM CONTROLE_VERSAO WHERE ID_CONTROLE = 1';
-          qr.Open;
-          if not qr.IsEmpty then
-          begin
-            FKPIs.ReleaseBanco := qr.FieldByName('ULTIMA_RELEASE').AsInteger;
-            if Trim(qr.FieldByName('VERSAO_SISTEMA').AsString) <> '' then
-              FKPIs.VersaoSistema := Trim(qr.FieldByName('VERSAO_SISTEMA').AsString);
-          end;
-          qr.Close;
-        except
-        end;
-      end;
-
-      // 7. Blocos informativos do Cockpit (Recentes, Top Hinarios, Ultimo Log)
-      ColetarDadosCockpit(qr);
-
-      if Trans.InTransaction then
-        Trans.Commit;
-    finally
-      qr.Free;
-    end;
-  finally
-    Trans.Free;
-  end;
-end;
-
 procedure TFormPrincipal.DefinirEstadoCardKPI(AIndice: Integer; ADotCor, ADotHalo: TColor;
   const AValor, ASubtexto, AHint: string; ASubCor: TColor;
   ACard: TWebPanel; ALblVal, ALblSub: TWebLabel; APbDot: TPaintBox);
@@ -1911,10 +1935,84 @@ begin
   lblHora.Caption := FormatDateTime('dd/mm/yyyy hh:nn:ss', Now);
 end;
 
-procedure TFormPrincipal.AtualizarStatus;
+procedure TFormPrincipal.AtualizarStatusTelaoInstantaneo;
+var
+  MonIdx: Integer;
 begin
-  ColetarTelemetriaSistema;
+  FKPIs.QtdMonitores := Screen.MonitorCount;
+  MonIdx := udmDados.G_MonitorPadrao;
+  if (MonIdx < 0) or (MonIdx >= Screen.MonitorCount) then
+    MonIdx := 0;
+  if Screen.MonitorCount > 0 then
+    FKPIs.MonitorTelaoTexto := Format('%dx%d', [Screen.Monitors[MonIdx].Width, Screen.Monitors[MonIdx].Height])
+  else
+    FKPIs.MonitorTelaoTexto := 'N/D';
+  FKPIs.TelaoAoVivo := (FormExibicao <> nil) and FormExibicao.Visible;
   RefreshCockpitUI;
+end;
+
+procedure TFormPrincipal.WMTelemetriaDone(var Msg: TMessage);
+var
+  Payload: TTelemetriaPayload;
+  TelaoLive: Boolean;
+  QtdMon: Integer;
+  MonTxt: string;
+begin
+  Payload := TTelemetriaPayload(Msg.LParam);
+  try
+    if Integer(Msg.WParam) <> FTelemetriaGen then
+      Exit;
+
+    FTelemetriaEmAndamento := False;
+    FTelemetriaUltimoTick := GetTickCount;
+
+    TelaoLive := (FormExibicao <> nil) and FormExibicao.Visible;
+    QtdMon := FKPIs.QtdMonitores;
+    MonTxt := FKPIs.MonitorTelaoTexto;
+
+    if Payload <> nil then
+    begin
+      FKPIs := Payload.KPIs;
+      FKPIs.TelaoAoVivo := TelaoLive;
+      FKPIs.QtdMonitores := QtdMon;
+      FKPIs.MonitorTelaoTexto := MonTxt;
+    end;
+    RefreshCockpitUI;
+  finally
+    Payload.Free;
+  end;
+end;
+
+procedure TFormPrincipal.AtualizarStatus(AForcar: Boolean);
+var
+  Snap: TTelemetriaSnapInput;
+begin
+  AtualizarStatusTelaoInstantaneo;
+
+  if (not AForcar) and (FTelemetriaUltimoTick <> 0) and
+     (GetTickCount - FTelemetriaUltimoTick < 15000) then
+    Exit;
+
+  if FTelemetriaEmAndamento and (not AForcar) then
+    Exit;
+
+  Inc(FTelemetriaGen);
+  FTelemetriaEmAndamento := True;
+
+  Snap.DbConectadoInicial := (dmDados <> nil) and dmDados.cnMestre.Connected;
+  Snap.FbServer := udmDados.G_ServidorFB;
+  Snap.FbPath := udmDados.G_BancoFB;
+  Snap.FbUser := udmDados.G_UsuarioFB;
+  Snap.FbPass := udmDados.G_SenhaFB;
+  Snap.AppDir := ExtractFilePath(ParamStr(0));
+  Snap.PastaHinos := udmDados.G_CaminhoHinos;
+  Snap.PastaDestaques := udmDados.G_CaminhoDestaques;
+  if dmDados <> nil then
+    Snap.SelPipe := dmDados.ObterHinariosSelecionados
+  else
+    Snap.SelPipe := '';
+
+  TTelemetriaThread.Create(Handle, FTelemetriaGen, Snap);
 end;
 
 procedure TFormPrincipal.pbKpiDotPaint(Sender: TObject);
@@ -2052,6 +2150,31 @@ begin
       end;
       if TFormConfiguracoes(Frm).pgcConfig <> nil then
         TFormConfiguracoes(Frm).pgcConfig.ActivePage := TFormConfiguracoes(Frm).tsCaminhos;
+    end;
+  end;
+end;
+
+procedure TFormPrincipal.AbrirConfigAuditoriaOuCaminhos;
+var
+  Frm: TForm;
+  AlvoTab: TTabSheet;
+begin
+  GerenciadorAbas.AbrirAba(TFormConfiguracoes, 'Configura'#231#245'es', Frm);
+  if Frm is TFormConfiguracoes then
+  begin
+    AlvoTab := TFormConfiguracoes(Frm).tsCaminhos;
+    if SameText(Trim(udmDados.G_Permissao), 'ADMIN') and
+       (TFormConfiguracoes(Frm).tsOperadores <> nil) then
+      AlvoTab := TFormConfiguracoes(Frm).tsOperadores;
+    if AlvoTab <> nil then
+    begin
+      if TFormConfiguracoes(Frm).tabBarConfig <> nil then
+      begin
+        TFormConfiguracoes(Frm).tabBarConfig.SyncTabs;
+        TFormConfiguracoes(Frm).tabBarConfig.ActivateTab(AlvoTab.PageIndex);
+      end;
+      if TFormConfiguracoes(Frm).pgcConfig <> nil then
+        TFormConfiguracoes(Frm).pgcConfig.ActivePage := AlvoTab;
     end;
   end;
 end;
@@ -2281,7 +2404,13 @@ begin
   Hit := BentoHitRect(FCheckRects, 4, X, Y);
   case Hit of
     0, 2: AbrirConfigCaminhos;
-    1: AtualizarStatus;
+    1:
+      begin
+        if not FKPIs.DbConectado then
+          AbrirConfigCaminhos
+        else
+          AtualizarStatus(True);
+      end;
     3: AbrirBibliaAba(5); { tsPesquisaIA }
   end;
 end;
@@ -2429,10 +2558,19 @@ end;
 
 procedure TFormPrincipal.pbFilaMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
+var
+  Hit: Integer;
+  Frm: TForm;
 begin
   if Button <> mbLeft then Exit;
-  if BentoHitRect(FFilaRects, FFilaVisCount, X, Y) >= 0 then
-    btnAbrirMateriasClick(nil);
+  Hit := BentoHitRect(FFilaRects, FFilaVisCount, X, Y);
+  if Hit >= 0 then
+  begin
+    GerenciadorAbas.AbrirAba(TFormMaterias, 'Mat'#233'rias Separadas', Frm);
+    if (Hit < FKPIs.QtdFilaItens) and (FKPIs.FilaMaterias[Hit].IdMateria > 0) and
+       (Frm is TFormMaterias) then
+      TFormMaterias(Frm).SelecionarMateriaPorID(FKPIs.FilaMaterias[Hit].IdMateria);
+  end;
 end;
 
 procedure TFormPrincipal.pbRecentesPaint(Sender: TObject);
@@ -2536,16 +2674,38 @@ procedure TFormPrincipal.pbRecentesMouseDown(Sender: TObject; Button: TMouseButt
   Shift: TShiftState; X, Y: Integer);
 var
   Hit: Integer;
+  Frm: TForm;
+  IdReg: Integer;
 begin
   if Button <> mbLeft then Exit;
   Hit := BentoHitRect(FRecentesRects, FRecentesVisCount, X, Y);
   if Hit < 0 then Exit;
   if FKPIs.QtdRecentes = 0 then
     btnAbrirDestaquesClick(nil)
-  else if FKPIs.Recentes[Hit].EhEstudo then
-    AbrirBibliaAba(4)
-  else
-    btnAbrirDestaquesClick(nil);
+  else if Hit < FKPIs.QtdRecentes then
+  begin
+    IdReg := FKPIs.Recentes[Hit].IdRegistro;
+    if FKPIs.Recentes[Hit].EhEstudo then
+    begin
+      AbrirBibliaAba(4);
+      if (IdReg > 0) and (GerenciadorAbas <> nil) then
+      begin
+        GerenciadorAbas.AbrirAba(TFormBibliaMens, 'B'#237'blia & Mensagens', Frm);
+        if Frm is TFormBibliaMens then
+          TFormBibliaMens(Frm).AbrirEstudoPorID(IdReg);
+      end;
+    end
+    else if IdReg > 0 then
+    begin
+      GerenciadorAbas.AbrirAbaMultipla(TFormCadDestaque,
+        'Destaque: ' + FKPIs.Recentes[Hit].Titulo,
+        'DESTAQUE_' + IntToStr(IdReg), Frm);
+      if (Frm is TFormCadDestaque) and (TFormCadDestaque(Frm).IdDestaque <> IdReg) then
+        TFormCadDestaque(Frm).CarregarDestaque(IdReg);
+    end
+    else
+      btnAbrirDestaquesClick(nil);
+  end;
 end;
 
 procedure TFormPrincipal.pbAcervoPaint(Sender: TObject);
@@ -2687,17 +2847,29 @@ end;
 
 procedure TFormPrincipal.pbAcervoMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
+var
+  Hit: Integer;
+  Frm: TForm;
 begin
   if Button <> mbLeft then Exit;
   if PtInRect(FAcervoLogRect, Point(X, Y)) then
-    btnAbrirConfigClick(nil)
-  else if BentoHitRect(FAcervoBarRects, FAcervoBarCount, X, Y) >= 0 then
-    btnAbrirHinosClick(nil);
+    AbrirConfigAuditoriaOuCaminhos
+  else
+  begin
+    Hit := BentoHitRect(FAcervoBarRects, FAcervoBarCount, X, Y);
+    if Hit >= 0 then
+    begin
+      GerenciadorAbas.AbrirAba(TFormHinos, 'Letras de Hinos', Frm);
+      if (Hit < FKPIs.QtdHinariosDist) and (FKPIs.HinariosDist[Hit].PastaRaw <> '') and
+         (Frm is TFormHinos) then
+        TFormHinos(Frm).SelecionarHinarioPorNome(FKPIs.HinariosDist[Hit].PastaRaw);
+    end;
+  end;
 end;
 
 procedure TFormPrincipal.btnAtualizarStatusClick(Sender: TObject);
 begin
-  AtualizarStatus;
+  AtualizarStatus(True);
 end;
 
 procedure TFormPrincipal.pgcAbasChange(Sender: TObject);
@@ -2705,7 +2877,7 @@ begin
   if (pgcAbas <> nil) and (pgcAbas.ActivePage = tabPrincipal) then
   begin
     FTickStatus := 0;
-    AtualizarStatus;
+    AtualizarStatus(False);
   end;
 end;
 
@@ -2818,6 +2990,8 @@ end;
 
 procedure TFormPrincipal.FormDestroy(Sender: TObject);
 begin
+  FTelemetriaGen := -1;
+  FTelemetriaEmAndamento := False;
   ProjectionManager.UnregisterStudioHandler(nil);
   WebControllerServer.OnAction := nil;
   WebControllerServer.Parar;
@@ -2838,7 +3012,7 @@ begin
   TelaoAtivoAgora := (FormExibicao <> nil) and FormExibicao.Visible;
   if (TelaoAtivoAgora <> FKPIs.TelaoAoVivo) or (Screen.MonitorCount <> FKPIs.QtdMonitores) then
   begin
-    AtualizarStatus;
+    AtualizarStatusTelaoInstantaneo;
     FTickStatus := 0;
     Exit;
   end;
@@ -2849,7 +3023,7 @@ begin
   begin
     FTickStatus := 0;
     if (pgcAbas <> nil) and (pgcAbas.ActivePage = tabPrincipal) then
-      AtualizarStatus;
+      AtualizarStatus(False);
   end;
 end;
 

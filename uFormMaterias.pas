@@ -338,6 +338,7 @@ type
     procedure DestroyWindowHandle; override;
   public
     destructor Destroy; override;
+    procedure SelecionarMateriaPorID(AIdMateria: Integer);
   end;
 
 var
@@ -4341,6 +4342,19 @@ begin
   end;
 
   WebControllerServer.AtualizarSnapshot(Snap);
+end;
+
+procedure TFormMaterias.SelecionarMateriaPorID(AIdMateria: Integer);
+begin
+  if AIdMateria <= 0 then Exit;
+  if not dmDados.qrMaterias.Active then
+    dmDados.AbrirDatasetsOperacionais;
+  if dmDados.qrMaterias.Active and dmDados.qrMaterias.Locate('ID_MATERIA', AIdMateria, []) then
+  begin
+    AtualizarPreviewItem;
+    if pbCards <> nil then pbCards.Invalidate;
+    if pbPlaylist <> nil then pbPlaylist.Invalidate;
+  end;
 end;
 
 initialization

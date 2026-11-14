@@ -43,6 +43,8 @@ type
     function ExportarDestaqueTXT(const ATitulo, APregador, ADescricao: string; var ANomeArquivo: string): Boolean;
     function ImportarDestaquesTXT(out AQtdImportados, AQtdAtualizados: Integer; out AErro: string): Boolean;
     function AbrirArquivoPowerPoint(const ACaminho: string): Boolean;
+    function SincronizarHinosTsvNoBanco(ALinhas: TStrings; out AQtd, AQtdIns, AQtdUpd, AQtdDel: Integer; out AErro: string): Boolean;
+    function LocalizarHinoPorCaminho(const ACaminho: string; out AIdHino: Integer): Boolean;
     function ReindexarHinos(out AQtd: Integer; out AErro: string): Boolean;
     procedure ExtrairDadosNomeHino(const ANomeHino: string; out ANumero, ATituloLimpo, ANomeArquivoPPTX: string);
     function GerarPowerPointHino(const ANomeHino, AAutor, ALetra, APastaDestino: string; out ACaminhoGerado: string; out AErro: string): Boolean;
@@ -1095,6 +1097,248 @@ begin
   end;
 end;
 
+function TdmDados.SincronizarHinosTsvNoBanco(ALinhas: TStrings;
+  out AQtd, AQtdIns, AQtdUpd, AQtdDel: Integer; out AErro: string): Boolean;
+type
+  THinoSnap = record
+    IdHino: Integer;
+    CamKey: string;
+    CamRaw: string;
+    Numero: string;
+    Titulo: string;
+    Autor: string;
+    Pasta: string;
+    Letra: string;
+    Seen: Boolean;
+  end;
+var
+  Snaps: array of THinoSnap;
+  KeyIndex: TStringList;
+  DupIds: TList;
+  qrRead, qrUpd, qrIns, qrDel: TIB_Query;
+  I, J, K, N, IdxPos: Integer;
+  Linha, CamKey, LetraNorm: string;
+  Campos: array[0..5] of string;
+  Alterado: Boolean;
+begin
+  Result := False;
+  AQtd := 0;
+  AQtdIns := 0;
+  AQtdUpd := 0;
+  AQtdDel := 0;
+  AErro := '';
+  if (not cnMestre.Connected) or (ALinhas = nil) then Exit;
+
+  if qrHinos.Active then
+    qrHinos.Close;
+  if IB_Transaction1.InTransaction then
+    IB_Transaction1.Commit;
+
+  KeyIndex := TStringList.Create;
+  DupIds := TList.Create;
+  qrRead := TIB_Query.Create(nil);
+  qrUpd := TIB_Query.Create(nil);
+  qrIns := TIB_Query.Create(nil);
+  qrDel := TIB_Query.Create(nil);
+  try
+    KeyIndex.Sorted := True;
+    KeyIndex.Duplicates := dupIgnore;
+    KeyIndex.CaseSensitive := False;
+
+    qrRead.IB_Connection := cnMestre;
+    qrRead.IB_Transaction := IB_Transaction1;
+    qrUpd.IB_Connection := cnMestre;
+    qrUpd.IB_Transaction := IB_Transaction1;
+    qrIns.IB_Connection := cnMestre;
+    qrIns.IB_Transaction := IB_Transaction1;
+    qrDel.IB_Connection := cnMestre;
+    qrDel.IB_Transaction := IB_Transaction1;
+
+    try
+      qrRead.SQL.Text := 'SELECT ID_HINO, CAMINHO_ARQUIVO, NUMERO, TITULO, AUTOR, PASTA, LETRA_TEXTO FROM HINOS ORDER BY ID_HINO';
+      qrRead.Open;
+      while not qrRead.Eof do
+      begin
+        CamKey := UpperCase(Trim(qrRead.FieldByName('CAMINHO_ARQUIVO').AsString));
+        if (CamKey <> '') and KeyIndex.Find(CamKey, IdxPos) then
+          DupIds.Add(Pointer(qrRead.FieldByName('ID_HINO').AsInteger))
+        else
+        begin
+          N := Length(Snaps);
+          SetLength(Snaps, N + 1);
+          Snaps[N].IdHino := qrRead.FieldByName('ID_HINO').AsInteger;
+          Snaps[N].CamKey := CamKey;
+          Snaps[N].CamRaw := Trim(qrRead.FieldByName('CAMINHO_ARQUIVO').AsString);
+          Snaps[N].Numero := Trim(qrRead.FieldByName('NUMERO').AsString);
+          Snaps[N].Titulo := Trim(qrRead.FieldByName('TITULO').AsString);
+          Snaps[N].Autor := Trim(qrRead.FieldByName('AUTOR').AsString);
+          Snaps[N].Pasta := Trim(qrRead.FieldByName('PASTA').AsString);
+          Snaps[N].Letra := qrRead.FieldByName('LETRA_TEXTO').AsString;
+          Snaps[N].Seen := False;
+          if CamKey <> '' then
+            KeyIndex.AddObject(CamKey, TObject(N));
+        end;
+        qrRead.Next;
+      end;
+      qrRead.Close;
+
+      qrUpd.SQL.Text := 'UPDATE HINOS SET NUMERO = :P_NUM, TITULO = :P_TIT, AUTOR = :P_AUT, ' +
+                        'PASTA = :P_PASTA, CAMINHO_ARQUIVO = :P_CAM, LETRA_TEXTO = :P_LETRA ' +
+                        'WHERE ID_HINO = :P_ID';
+      qrIns.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) ' +
+                        'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA)';
+      qrDel.SQL.Text := 'DELETE FROM HINOS WHERE ID_HINO = :P_ID';
+
+      for I := 0 to ALinhas.Count - 1 do
+      begin
+        if (I mod 25 = 0) and (FormAguarde <> nil) then
+          AtualizarAguarde('Gravando Hinos no Banco de Dados...',
+            Format('Sincronizando hino %d de %d...', [I + 1, ALinhas.Count]));
+
+        Linha := ALinhas[I];
+        if Trim(Linha) = '' then
+          Continue;
+        for J := 0 to 5 do
+          Campos[J] := '';
+        N := 0;
+        K := 1;
+        for J := 1 to Length(Linha) do
+          if Linha[J] = #9 then
+          begin
+            if N < 5 then
+              Campos[N] := Copy(Linha, K, J - K);
+            Inc(N);
+            K := J + 1;
+          end;
+        if N <> 5 then
+          Continue;
+        Campos[5] := Copy(Linha, K, MaxInt);
+
+        CamKey := UpperCase(Trim(Campos[4]));
+        if CamKey = '' then
+          Continue;
+        LetraNorm := StringReplace(Campos[5], #1, #13#10, [rfReplaceAll]);
+
+        if KeyIndex.Find(CamKey, IdxPos) then
+        begin
+          K := Integer(KeyIndex.Objects[IdxPos]);
+          Snaps[K].Seen := True;
+          Alterado := (Snaps[K].Numero <> Trim(Campos[0])) or
+                      (Snaps[K].Titulo <> Trim(Campos[1])) or
+                      (Snaps[K].Autor <> Trim(Campos[2])) or
+                      (Snaps[K].Pasta <> Trim(Campos[3])) or
+                      (Snaps[K].CamRaw <> Trim(Campos[4])) or
+                      (Snaps[K].Letra <> LetraNorm);
+          if Alterado then
+          begin
+            qrUpd.ParamByName('P_ID').AsInteger := Snaps[K].IdHino;
+            qrUpd.ParamByName('P_NUM').AsString := Copy(Trim(Campos[0]), 1, 10);
+            qrUpd.ParamByName('P_TIT').AsString := Copy(Trim(Campos[1]), 1, 150);
+            qrUpd.ParamByName('P_AUT').AsString := Copy(Trim(Campos[2]), 1, 150);
+            qrUpd.ParamByName('P_PASTA').AsString := Copy(Trim(Campos[3]), 1, 150);
+            qrUpd.ParamByName('P_CAM').AsString := Copy(Trim(Campos[4]), 1, 300);
+            qrUpd.ParamByName('P_LETRA').AsString := LetraNorm;
+            qrUpd.ExecSQL;
+            Inc(AQtdUpd);
+          end;
+        end
+        else
+        begin
+          qrIns.ParamByName('P_NUM').AsString := Copy(Trim(Campos[0]), 1, 10);
+          qrIns.ParamByName('P_TIT').AsString := Copy(Trim(Campos[1]), 1, 150);
+          qrIns.ParamByName('P_AUT').AsString := Copy(Trim(Campos[2]), 1, 150);
+          qrIns.ParamByName('P_PASTA').AsString := Copy(Trim(Campos[3]), 1, 150);
+          qrIns.ParamByName('P_CAM').AsString := Copy(Trim(Campos[4]), 1, 300);
+          qrIns.ParamByName('P_LETRA').AsString := LetraNorm;
+          qrIns.ExecSQL;
+          Inc(AQtdIns);
+        end;
+        Inc(AQtd);
+      end;
+
+      for I := 0 to DupIds.Count - 1 do
+      begin
+        qrDel.ParamByName('P_ID').AsInteger := Integer(DupIds[I]);
+        qrDel.ExecSQL;
+        Inc(AQtdDel);
+      end;
+
+      for I := 0 to High(Snaps) do
+      begin
+        if not Snaps[I].Seen then
+        begin
+          { Preserva apenas arquivos externos explicitos fora de G_CaminhoHinos que ainda existam em disco }
+          if ((Pos(':\', Snaps[I].CamRaw) > 0) or (Copy(Snaps[I].CamRaw, 1, 2) = '\\')) and
+             FileExists(Snaps[I].CamRaw) then
+            Continue;
+          qrDel.ParamByName('P_ID').AsInteger := Snaps[I].IdHino;
+          qrDel.ExecSQL;
+          Inc(AQtdDel);
+        end;
+      end;
+
+      IB_Transaction1.Commit;
+      Result := True;
+    except
+      on E: Exception do
+      begin
+        AErro := E.Message;
+        if IB_Transaction1.InTransaction then
+          IB_Transaction1.Rollback;
+      end;
+    end;
+  finally
+    qrDel.Free;
+    qrIns.Free;
+    qrUpd.Free;
+    qrRead.Free;
+    DupIds.Free;
+    KeyIndex.Free;
+  end;
+end;
+
+function TdmDados.LocalizarHinoPorCaminho(const ACaminho: string; out AIdHino: Integer): Boolean;
+var
+  CamNorm, CamRel, Raiz: string;
+  qr: TIB_Query;
+begin
+  Result := False;
+  AIdHino := 0;
+  CamNorm := StringReplace(Trim(ACaminho), '/', '\', [rfReplaceAll]);
+  if CamNorm = '' then Exit;
+
+  CamRel := CamNorm;
+  Raiz := ExcludeTrailingPathDelimiter(Trim(G_CaminhoHinos));
+  if (Raiz <> '') and SameText(Copy(CamNorm, 1, Length(Raiz)), Raiz) and
+     (Length(CamNorm) > Length(Raiz) + 1) then
+    CamRel := Copy(CamNorm, Length(Raiz) + 2, MaxInt);
+
+  if cnMestre.Connected then
+  begin
+    qr := TIB_Query.Create(nil);
+    try
+      qr.IB_Connection := cnMestre;
+      qr.IB_Transaction := IB_Transaction1;
+      qr.SQL.Text := 'SELECT FIRST 1 ID_HINO FROM HINOS ' +
+                     'WHERE UPPER(CAMINHO_ARQUIVO) = UPPER(:P1) ' +
+                     '   OR UPPER(CAMINHO_ARQUIVO) = UPPER(:P2)';
+      qr.ParamByName('P1').AsString := Copy(CamRel, 1, 300);
+      qr.ParamByName('P2').AsString := Copy(CamNorm, 1, 300);
+      qr.Open;
+      if not qr.IsEmpty then
+      begin
+        AIdHino := qr.FieldByName('ID_HINO').AsInteger;
+        Result := AIdHino > 0;
+      end;
+    finally
+      qr.Free;
+    end;
+  end;
+
+  if Result and qrHinos.Active then
+    qrHinos.Locate('ID_HINO', AIdHino, []);
+end;
+
 function TdmDados.ReindexarHinos(out AQtd: Integer; out AErro: string): Boolean;
 var
   Script, Tmp, Pasta, Cmd: string;
@@ -1102,9 +1346,7 @@ var
   PI: TProcessInformation;
   Cod: Cardinal;
   Linhas: TStringList;
-  Campos: array[0..5] of string;
-  I, J, K, N: Integer;
-  Linha: string;
+  QtdIns, QtdUpd, QtdDel: Integer;
   qr: TIB_Query;
 begin
   Result := False;
@@ -1131,7 +1373,8 @@ begin
 
   SetLength(Tmp, MAX_PATH + 1);
   SetLength(Tmp, GetTempPath(MAX_PATH, PChar(Tmp)));
-  Tmp := IncludeTrailingPathDelimiter(Tmp) + 'letras_hinos.tsv';
+  Tmp := IncludeTrailingPathDelimiter(Tmp) +
+    Format('letras_hinos_%d_%d.tsv', [GetCurrentProcessId, GetTickCount]);
   if FileExists(Tmp) then
     SysUtils.DeleteFile(Tmp);
 
@@ -1177,65 +1420,7 @@ begin
     try
       Linhas.LoadFromFile(Tmp);
 
-      if qrHinos.Active then
-        qrHinos.Close;
-      if IB_Transaction1.InTransaction then
-        IB_Transaction1.Commit;
-
-      qr.IB_Connection := cnMestre;
-      qr.IB_Transaction := IB_Transaction1;
-      try
-        qr.SQL.Text := 'DELETE FROM HINOS';
-        qr.ExecSQL;
-        qr.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) ' +
-                       'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA)';
-        for I := 0 to Linhas.Count - 1 do
-        begin
-          if (I mod 25 = 0) and (FormAguarde <> nil) then
-          begin
-            AtualizarAguarde('Gravando Hinos no Banco de Dados...',
-              Format('Indexando hino %d de %d...', [I + 1, Linhas.Count]));
-          end;
-
-          Linha := Linhas[I];
-          if Trim(Linha) = '' then
-            Continue;
-          // separa os 6 campos delimitados por TAB
-          for J := 0 to 5 do
-            Campos[J] := '';
-          N := 0;
-          K := 1;
-          for J := 1 to Length(Linha) do
-            if Linha[J] = #9 then
-            begin
-              if N < 5 then
-                Campos[N] := Copy(Linha, K, J - K);
-              Inc(N);
-              K := J + 1;
-            end;
-          if N <> 5 then
-            Continue;
-          Campos[5] := Copy(Linha, K, MaxInt);
-
-          qr.ParamByName('P_NUM').AsString := Campos[0];
-          qr.ParamByName('P_TIT').AsString := Campos[1];
-          qr.ParamByName('P_AUT').AsString := Campos[2];
-          qr.ParamByName('P_PASTA').AsString := Campos[3];
-          qr.ParamByName('P_CAM').AsString := Campos[4];
-          qr.ParamByName('P_LETRA').AsString := StringReplace(Campos[5], #1, #13#10, [rfReplaceAll]);
-          qr.ExecSQL;
-          Inc(AQtd);
-        end;
-        IB_Transaction1.Commit;
-        Result := True;
-      except
-        on E: Exception do
-        begin
-          AErro := E.Message;
-          if IB_Transaction1.InTransaction then
-            IB_Transaction1.Rollback;
-        end;
-      end;
+      Result := SincronizarHinosTsvNoBanco(Linhas, AQtd, QtdIns, QtdUpd, QtdDel, AErro);
     finally
       qr.Free;
       Linhas.Free;
@@ -1453,12 +1638,22 @@ begin
     qr.IB_Connection := cnMestre;
     qr.IB_Transaction := IB_Transaction1;
     try
-      qr.SQL.Text := 'DELETE FROM HINOS WHERE UPPER(CAMINHO_ARQUIVO) = :P_CAM';
+      qr.SQL.Text := 'SELECT FIRST 1 ID_HINO FROM HINOS WHERE UPPER(CAMINHO_ARQUIVO) = :P_CAM';
       qr.ParamByName('P_CAM').AsString := UpperCase(Copy(CaminhoRel, 1, 300));
-      qr.ExecSQL;
-
-      qr.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) ' +
-                     'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA)';
+      qr.Open;
+      if not qr.IsEmpty then
+      begin
+        qr.Close;
+        qr.SQL.Text := 'UPDATE HINOS SET NUMERO = :P_NUM, TITULO = :P_TIT, AUTOR = :P_AUT, ' +
+                       'PASTA = :P_PASTA, CAMINHO_ARQUIVO = :P_CAM, LETRA_TEXTO = :P_LETRA ' +
+                       'WHERE UPPER(CAMINHO_ARQUIVO) = UPPER(:P_CAM)';
+      end
+      else
+      begin
+        qr.Close;
+        qr.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) ' +
+                       'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA)';
+      end;
       qr.ParamByName('P_NUM').AsString := Copy(Num, 1, 10);
       qr.ParamByName('P_TIT').AsString := Copy(TitLimpo, 1, 150);
       qr.ParamByName('P_AUT').AsString := Copy(AutorFinal, 1, 150);
@@ -1534,6 +1729,7 @@ var
   qrAux: TIB_Query;
   GeradorLimpo: string;
 begin
+  Result := 0;
   GeradorLimpo := UpperCase(Trim(AGerador));
   if not EhIdentificadorSQLValido(GeradorLimpo) then
     raise Exception.CreateFmt('Nome de gerador inv'#225'lido: "%s"', [AGerador]);

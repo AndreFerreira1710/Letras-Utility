@@ -59,7 +59,9 @@ uses
   uShortcutsMidi in 'uShortcutsMidi.pas',
   uPtzControl in 'uPtzControl.pas',
   uVMixDialogs in 'uVMixDialogs.pas',
-  uProjectionManager in 'uProjectionManager.pas';
+  uProjectionManager in 'uProjectionManager.pas',
+  uTextoUtils in 'uTextoUtils.pas',
+  uHinoParser in 'uHinoParser.pas';
 
 {$R *.res}
 

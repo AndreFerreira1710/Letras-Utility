@@ -145,19 +145,43 @@ end;
 
 procedure TFormDestaques.btnExcluirClick(Sender: TObject);
 var
-  Tit: string;
+  Tit, NomeArq, CaminhoPasta, CaminhoCompleto: string;
+  IdDestaque, I: Integer;
 begin
   if not dmDados.qrDestaques.Active or dmDados.qrDestaques.IsEmpty then
     Exit;
 
+  IdDestaque := dmDados.qrDestaques.FieldByName('ID_DESTAQUE').AsInteger;
   Tit := dmDados.qrDestaques.FieldByName('TITULO').AsString;
+  NomeArq := ExtractFileName(Trim(dmDados.qrDestaques.FieldByName('ARQUIVO_TXT').AsString));
+
   if WebConfirmarExclusao('Excluir Destaque do Culto?',
        'Deseja realmente excluir as anota'#231#245'es do destaque "' + Tit + '"?' + #13#10 +
-       'Esta a'#231#227'o remover'#225' o registro do banco de dados.',
+       'Esta a'#231#227'o remover'#225' o registro do banco de dados e o TXT vinculado.',
        'Sim, Excluir', 'Cancelar') then
   begin
+    for I := Screen.FormCount - 1 downto 0 do
+    begin
+      if (Screen.Forms[I] is TFormCadDestaque) and
+         (TFormCadDestaque(Screen.Forms[I]).IdDestaque = IdDestaque) then
+      begin
+        TFormCadDestaque(Screen.Forms[I]).DescartarAlteracoesSemConfirmar;
+      end;
+    end;
+    GerenciadorAbas.FecharAbaPorChave('DESTAQUE_' + IntToStr(IdDestaque));
+
     dmDados.qrDestaques.Delete;
     dmDados.IB_Transaction1.CommitRetaining;
+
+    if NomeArq <> '' then
+    begin
+      CaminhoPasta := Trim(udmDados.G_CaminhoDestaques);
+      if CaminhoPasta = '' then
+        CaminhoPasta := ExtractFilePath(ParamStr(0)) + 'DESTAQUES';
+      CaminhoCompleto := IncludeTrailingPathDelimiter(CaminhoPasta) + NomeArq;
+      if FileExists(CaminhoCompleto) then
+        SysUtils.DeleteFile(CaminhoCompleto);
+    end;
   end;
 end;
 
@@ -202,9 +226,12 @@ end;
 
 procedure TFormDestaques.btnSnippetsClick(Sender: TObject);
 begin
-  if FormSnippetsCultos = nil then
+  try
     Application.CreateForm(TFormSnippetsCultos, FormSnippetsCultos);
-  FormSnippetsCultos.ShowModal;
+    FormSnippetsCultos.ShowModal;
+  finally
+    FreeAndNil(FormSnippetsCultos);
+  end;
 end;
 
 procedure TFormDestaques.btnImportarTXTClick(Sender: TObject);

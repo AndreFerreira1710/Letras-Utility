@@ -4,7 +4,7 @@ interface
 
 uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
-  StdCtrls, ExtCtrls, Jpeg, Printers, WinSpool, ComObj,
+  StdCtrls, ExtCtrls, Jpeg, Printers, WinSpool, ComObj, Variants,
   uWebButton, uWebLabel, uWebPanel, uWebInput;
 
 type
@@ -166,14 +166,38 @@ begin
   FLogoBmp.Free;
 end;
 
+function ResolverArquivoRecurso(const ARelPath: string): string;
+var
+  AppDir, Cand: string;
+begin
+  AppDir := ExtractFilePath(ParamStr(0));
+  Cand := AppDir + ARelPath;
+  if FileExists(Cand) then
+  begin
+    Result := Cand;
+    Exit;
+  end;
+  Cand := AppDir + 'SCRIPTS\' + ExtractFileName(ARelPath);
+  if FileExists(Cand) then
+  begin
+    Result := Cand;
+    Exit;
+  end;
+  Cand := ExpandFileName(AppDir + '..\' + ARelPath);
+  if FileExists(Cand) then
+  begin
+    Result := Cand;
+    Exit;
+  end;
+  Result := AppDir + ARelPath;
+end;
+
 procedure TFormImpressaoHino.CarregarLogo;
 var
   CaminhoJpg: string;
   Jpg: TJpegImage;
 begin
-  CaminhoJpg := ExtractFilePath(ParamStr(0)) + 'HINOS_IMPRESSOS\logo_cabecalho.jpg';
-  if not FileExists(CaminhoJpg) then
-    CaminhoJpg := 'D:\Projects\Letras Utility\HINOS_IMPRESSOS\logo_cabecalho.jpg';
+  CaminhoJpg := ResolverArquivoRecurso('HINOS_IMPRESSOS\logo_cabecalho.jpg');
 
   if FileExists(CaminhoJpg) then
   begin
@@ -236,23 +260,18 @@ end;
 
 procedure TFormImpressaoHino.ProcessarExtracaoDocx;
 var
-  Script, Modelo, TmpTxt, TmpDocx, TmpEntrada, TituloCompleto, PptxFinal: string;
+  Script, Modelo, TmpDir, TmpTxt, TmpDocx, TmpEntrada, TituloCompleto, PptxFinal: string;
   Cmd: string;
   SI: TStartupInfo;
   PI: TProcessInformation;
-  Cod: Cardinal;
   LinhasArq: TStringList;
   I: Integer;
   BlocoAtual: TBlocoHino;
   Linha: string;
+  StartTick: Cardinal;
 begin
-  Script := ExtractFilePath(ParamStr(0)) + 'gerar_docx_hino.ps1';
-  if not FileExists(Script) then
-    Script := 'D:\Projects\Letras Utility\gerar_docx_hino.ps1';
-
-  Modelo := ExtractFilePath(ParamStr(0)) + 'HINOS_IMPRESSOS\Modelo Hinos Impressos.docx';
-  if not FileExists(Modelo) then
-    Modelo := 'D:\Projects\Letras Utility\HINOS_IMPRESSOS\Modelo Hinos Impressos.docx';
+  Script := ResolverArquivoRecurso('gerar_docx_hino.ps1');
+  Modelo := ResolverArquivoRecurso('HINOS_IMPRESSOS\Modelo Hinos Impressos.docx');
 
   TituloCompleto := FNumero;
   if TituloCompleto <> '' then
@@ -270,65 +289,75 @@ begin
       PptxFinal := ExtractFilePath(ParamStr(0)) + PptxFinal;
   end;
 
-  SetLength(TmpTxt, MAX_PATH + 1);
-  SetLength(TmpTxt, GetTempPath(MAX_PATH, PChar(TmpTxt)));
-  TmpTxt := IncludeTrailingPathDelimiter(TmpTxt) + 'hino_imp_' + IntToStr(FIdHino) + '.txt';
+  if (FCaminhoDocxTemp <> '') and FileExists(FCaminhoDocxTemp) then
+    SysUtils.DeleteFile(FCaminhoDocxTemp);
+  FCaminhoDocxTemp := '';
 
-  SetLength(TmpDocx, MAX_PATH + 1);
-  SetLength(TmpDocx, GetTempPath(MAX_PATH, PChar(TmpDocx)));
-  TmpDocx := IncludeTrailingPathDelimiter(TmpDocx) + 'hino_imp_' + IntToStr(FIdHino) + '.docx';
-  FCaminhoDocxTemp := TmpDocx;
+  SetLength(TmpDir, MAX_PATH + 1);
+  SetLength(TmpDir, GetTempPath(MAX_PATH, PChar(TmpDir)));
+  TmpDir := IncludeTrailingPathDelimiter(TmpDir);
 
-  SetLength(TmpEntrada, MAX_PATH + 1);
-  SetLength(TmpEntrada, GetTempPath(MAX_PATH, PChar(TmpEntrada)));
-  TmpEntrada := IncludeTrailingPathDelimiter(TmpEntrada) + 'hino_raw_' + IntToStr(FIdHino) + '.txt';
-  LinhasArq := TStringList.Create;
-  try
-    LinhasArq.Text := FLetraTexto;
-    LinhasArq.SaveToFile(TmpEntrada);
-  finally
-    LinhasArq.Free;
-  end;
+  TmpTxt := TmpDir + Format('hino_imp_%d_%d_%d.txt', [FIdHino, GetCurrentProcessId, GetTickCount]);
+  TmpDocx := TmpDir + Format('hino_imp_%d_%d_%d.docx', [FIdHino, GetCurrentProcessId, GetTickCount]);
+  TmpEntrada := TmpDir + Format('hino_raw_%d_%d_%d.txt', [FIdHino, GetCurrentProcessId, GetTickCount]);
 
-  Cmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + Script + '"' +
-         ' -Modelo "' + Modelo + '"' +
-         ' -Titulo "' + TituloCompleto + '"' +
-         ' -SaidaDocx "' + TmpDocx + '"' +
-         ' -SaidaTxt "' + TmpTxt + '"';
-
-  if (PptxFinal <> '') and FileExists(PptxFinal) then
-    Cmd := Cmd + ' -Pptx "' + PptxFinal + '"';
-  if FileExists(TmpEntrada) then
-    Cmd := Cmd + ' -TextoEntrada "' + TmpEntrada + '"';
-
-  FillChar(SI, SizeOf(SI), 0);
-  SI.cb := SizeOf(SI);
-  SI.dwFlags := STARTF_USESHOWWINDOW;
-  SI.wShowWindow := SW_HIDE;
-
-  ExibirAguarde(True, 'Formatando Letra do Hino...',
-    'Montando estrofes e identificando coros para impress'#227'o...');
-  try
-    if CreateProcess(nil, PChar(Cmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, SI, PI) then
-    begin
-      try
-        while WaitForSingleObject(PI.hProcess, 35) = WAIT_TIMEOUT do
-        begin
-          if FormAguarde <> nil then
-            FormAguarde.AvancarAnimacao
-          else
-            Application.ProcessMessages;
-        end;
-        GetExitCodeProcess(PI.hProcess, Cod);
-      finally
-        CloseHandle(PI.hProcess);
-        CloseHandle(PI.hThread);
-      end;
+  if FileExists(Script) and FileExists(Modelo) then
+  begin
+    FCaminhoDocxTemp := TmpDocx;
+    LinhasArq := TStringList.Create;
+    try
+      LinhasArq.Text := FLetraTexto;
+      LinhasArq.SaveToFile(TmpEntrada);
+    finally
+      LinhasArq.Free;
     end;
-  finally
-    ExibirAguarde(False);
-    if (TmpEntrada <> '') and FileExists(TmpEntrada) then
-      SysUtils.DeleteFile(TmpEntrada);
+
+    Cmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + Script + '"' +
+           ' -Modelo "' + Modelo + '"' +
+           ' -Titulo "' + TituloCompleto + '"' +
+           ' -SaidaDocx "' + TmpDocx + '"' +
+           ' -SaidaTxt "' + TmpTxt + '"';
+
+    if (PptxFinal <> '') and FileExists(PptxFinal) then
+      Cmd := Cmd + ' -Pptx "' + PptxFinal + '"';
+    if FileExists(TmpEntrada) then
+      Cmd := Cmd + ' -TextoEntrada "' + TmpEntrada + '"';
+
+    FillChar(SI, SizeOf(SI), 0);
+    SI.cb := SizeOf(SI);
+    SI.dwFlags := STARTF_USESHOWWINDOW;
+    SI.wShowWindow := SW_HIDE;
+
+    ExibirAguarde(True, 'Formatando Letra do Hino...',
+      'Montando estrofes e identificando coros para impress'#227'o...');
+    try
+      if CreateProcess(nil, PChar(Cmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, SI, PI) then
+      begin
+        try
+          StartTick := GetTickCount;
+          while WaitForSingleObject(PI.hProcess, 35) = WAIT_TIMEOUT do
+          begin
+            if Application.Terminated or (csDestroying in ComponentState) or
+               (GetTickCount - StartTick >= 45000) then
+            begin
+              TerminateProcess(PI.hProcess, 1);
+              Break;
+            end;
+            if FormAguarde <> nil then
+              FormAguarde.AvancarAnimacao
+            else
+              Application.ProcessMessages;
+          end;
+        finally
+          CloseHandle(PI.hProcess);
+          CloseHandle(PI.hThread);
+        end;
+      end;
+    finally
+      ExibirAguarde(False);
+      if (TmpEntrada <> '') and FileExists(TmpEntrada) then
+        SysUtils.DeleteFile(TmpEntrada);
+    end;
   end;
 
   // Carrega FBlocos a partir do arquivo TmpTxt
@@ -336,38 +365,42 @@ begin
     TBlocoHino(FBlocos[I]).Free;
   FBlocos.Clear;
 
-  if FileExists(TmpTxt) then
-  begin
-    LinhasArq := TStringList.Create;
-    try
-      LinhasArq.LoadFromFile(TmpTxt);
-      BlocoAtual := nil;
-      for I := 0 to LinhasArq.Count - 1 do
-      begin
-        Linha := Trim(LinhasArq[I]);
-        if Linha = '' then Continue;
-        if SameText(Copy(Linha, 1, 7), 'TITULO=') then
-          Continue;
+  try
+    if FileExists(TmpTxt) then
+    begin
+      LinhasArq := TStringList.Create;
+      try
+        LinhasArq.LoadFromFile(TmpTxt);
+        BlocoAtual := nil;
+        for I := 0 to LinhasArq.Count - 1 do
+        begin
+          Linha := Trim(LinhasArq[I]);
+          if Linha = '' then Continue;
+          if SameText(Copy(Linha, 1, 7), 'TITULO=') then
+            Continue;
 
-        if (Linha = '[CORO]') or (Linha = '[ESTROFE]') then
-        begin
-          BlocoAtual := TBlocoHino.Create;
-          BlocoAtual.IsCoro := (Linha = '[CORO]');
-          FBlocos.Add(BlocoAtual);
-        end
-        else if Linha = '---' then
-        begin
-          BlocoAtual := nil;
-        end
-        else if BlocoAtual <> nil then
-        begin
-          BlocoAtual.Linhas.Add(LinhasArq[I]);
+          if (Linha = '[CORO]') or (Linha = '[ESTROFE]') then
+          begin
+            BlocoAtual := TBlocoHino.Create;
+            BlocoAtual.IsCoro := (Linha = '[CORO]');
+            FBlocos.Add(BlocoAtual);
+          end
+          else if Linha = '---' then
+          begin
+            BlocoAtual := nil;
+          end
+          else if BlocoAtual <> nil then
+          begin
+            BlocoAtual.Linhas.Add(LinhasArq[I]);
+          end;
         end;
+      finally
+        LinhasArq.Free;
       end;
-    finally
-      LinhasArq.Free;
-      SysUtils.DeleteFile(TmpTxt);
     end;
+  finally
+    if (TmpTxt <> '') and FileExists(TmpTxt) then
+      SysUtils.DeleteFile(TmpTxt);
   end;
 
   // Se nao gerou blocos, cria bloco fallback da letra
@@ -751,6 +784,8 @@ begin
   if not FileExists(ADocxPath) then
     raise Exception.Create('Arquivo Word tempor'#225'rio n'#227'o encontrado.');
 
+  WordApp := Unassigned;
+  Doc := Unassigned;
   WordApp := CreateOleObject('Word.Application');
   try
     WordApp.Visible := False;
@@ -761,10 +796,24 @@ begin
         WordApp.ActivePrinter := APrinterName;
       Doc.PrintOut(Background := False);
     finally
-      Doc.Close(False);
+      if not VarIsEmpty(Doc) then
+      begin
+        try
+          Doc.Close(False);
+        except
+        end;
+        Doc := Unassigned;
+      end;
     end;
   finally
-    WordApp.Quit;
+    if not VarIsEmpty(WordApp) then
+    begin
+      try
+        WordApp.Quit(False);
+      except
+      end;
+      WordApp := Unassigned;
+    end;
   end;
 end;
 

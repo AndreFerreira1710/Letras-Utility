@@ -109,9 +109,15 @@ type
     FFundoLimpo: Boolean;
     FTransicaoAtiva: TVMixTransitionStyle;
     FDuracaoTransMs: Integer;
+    FLetraFallbackSalva: string;
+    FBtnEditarSlide: TWebButton;
+    FBtnRecarregar: TWebButton;
 
     procedure CMDialogKey(var Msg: TCMDialogKey); message CM_DIALOGKEY;
     procedure CMMouseLeave(var Msg: TMessage); message CM_MOUSELEAVE;
+    procedure ComboCloseUpFocar(Sender: TObject);
+    procedure btnEditarSlideClick(Sender: TObject);
+    procedure btnRecarregarClick(Sender: TObject);
     procedure ConfigIconesBotoes;
     procedure CarregarMonitores;
     procedure LimparThumbnails;
@@ -142,10 +148,13 @@ type
       ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string);
     procedure RecarregarEstiloGlobal;
     procedure NotificarPerdaTelao;
+    procedure EditarTextoSlideAtual;
+    procedure RecarregarApresentacaoPPTX;
   end;
 
 function AbrirApresentadorHinoEmAba(AIdHino: Integer; const ACaminhoPPTX,
-  ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string): TFormApresentadorHino;
+  ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string;
+  AReutilizarAba: Boolean = False): TFormApresentadorHino;
 
 implementation
 
@@ -159,10 +168,14 @@ var
   G_PresentersAbertos: TList = nil;
 
 function AbrirApresentadorHinoEmAba(AIdHino: Integer; const ACaminhoPPTX,
-  ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string): TFormApresentadorHino;
+  ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string;
+  AReutilizarAba: Boolean = False): TFormApresentadorHino;
 var
   Frm: TForm;
   ChaveAba, TitAba, NumFmt, TitFmt: string;
+  Reutilizar: Boolean;
+  I: Integer;
+  PresExist, PresAlvo: TFormApresentadorHino;
 begin
   Result := nil;
   NumFmt := Trim(ANumero);
@@ -182,6 +195,23 @@ begin
 
   if Length(TitAba) > 34 then
     TitAba := Copy(TitAba, 1, 31) + '...';
+
+  Reutilizar := AReutilizarAba or ((GetKeyState(VK_SHIFT) and $8000) <> 0);
+  if Reutilizar and (GerenciadorAbas <> nil) and (G_PresentersAbertos <> nil) then
+  begin
+    PresAlvo := nil;
+    for I := 0 to G_PresentersAbertos.Count - 1 do
+    begin
+      PresExist := TFormApresentadorHino(G_PresentersAbertos[I]);
+      if (PresExist <> nil) and (PresExist <> G_ActiveHinoPresenter) and (not PresExist.FEstaNoAr) then
+      begin
+        PresAlvo := PresExist;
+        Break;
+      end;
+    end;
+    if PresAlvo <> nil then
+      GerenciadorAbas.AtualizarAbaDoForm(PresAlvo, TitAba, ChaveAba);
+  end;
 
   GerenciadorAbas.AbrirAbaMultipla(TFormApresentadorHino, TitAba, ChaveAba, Frm);
   if (Frm <> nil) and (Frm is TFormApresentadorHino) then
@@ -313,6 +343,62 @@ begin
   end;
 
   CarregarMonitores;
+  if cboMonitores <> nil then
+    cboMonitores.OnCloseUp := ComboCloseUpFocar;
+  if cboTransicao <> nil then
+    cboTransicao.OnCloseUp := ComboCloseUpFocar;
+
+  FBtnEditarSlide := TWebButton.Create(Self);
+  if pnlSlidesTop <> nil then
+    FBtnEditarSlide.Parent := pnlSlidesTop
+  else if btnEditarLayout <> nil then
+    FBtnEditarSlide.Parent := btnEditarLayout.Parent;
+  FBtnEditarSlide.ButtonStyle := wbsSecondary;
+  FBtnEditarSlide.Caption := 'Editar Slide [F2]';
+  FBtnEditarSlide.Hint := 'Editar texto do slide atual em tempo real (Atalho: F2)';
+  FBtnEditarSlide.ShowHint := True;
+  FBtnEditarSlide.IconKind := wikEdit;
+  FBtnEditarSlide.IconStyle := wisDuotone;
+  FBtnEditarSlide.Cursor := crHandPoint;
+  FBtnEditarSlide.TabStop := False;
+  FBtnEditarSlide.OnClick := btnEditarSlideClick;
+  if btnEditarLayout <> nil then
+  begin
+    FBtnEditarSlide.Top := btnEditarLayout.Top;
+    FBtnEditarSlide.Height := btnEditarLayout.Height;
+    FBtnEditarSlide.Font.Assign(btnEditarLayout.Font);
+  end
+  else
+  begin
+    FBtnEditarSlide.Top := 7;
+    FBtnEditarSlide.Height := 30;
+  end;
+
+  FBtnRecarregar := TWebButton.Create(Self);
+  if pnlSlidesTop <> nil then
+    FBtnRecarregar.Parent := pnlSlidesTop
+  else if btnEditarLayout <> nil then
+    FBtnRecarregar.Parent := btnEditarLayout.Parent;
+  FBtnRecarregar.ButtonStyle := wbsSecondary;
+  FBtnRecarregar.Caption := 'Recarregar [Ctrl+R]';
+  FBtnRecarregar.Hint := 'Recarregar slides do arquivo PPTX em disco (Atalho: Ctrl+R)';
+  FBtnRecarregar.ShowHint := True;
+  FBtnRecarregar.IconKind := wikRefresh;
+  FBtnRecarregar.IconStyle := wisDuotone;
+  FBtnRecarregar.Cursor := crHandPoint;
+  FBtnRecarregar.TabStop := False;
+  FBtnRecarregar.OnClick := btnRecarregarClick;
+  if btnEditarLayout <> nil then
+  begin
+    FBtnRecarregar.Top := btnEditarLayout.Top;
+    FBtnRecarregar.Height := btnEditarLayout.Height;
+    FBtnRecarregar.Font.Assign(btnEditarLayout.Font);
+  end
+  else
+  begin
+    FBtnRecarregar.Top := 7;
+    FBtnRecarregar.Height := 30;
+  end;
 
   if btnAbrirPPTExt <> nil then
     btnAbrirPPTExt.Visible := FCfgGeral.PermitirBotaoPPTExterno;
@@ -450,6 +536,7 @@ end;
 procedure TFormApresentadorHino.CarregarHino(AIdHino: Integer;
   const ACaminhoPPTX, ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string);
 begin
+  FLetraFallbackSalva := ALetraFallback;
   FCfgGeral := LerConfigApresentacaoHinos;
   FEstilo.AssignFrom(EstiloSlideHinoGlobal);
   FEstilo.TransicaoEstilo := FTransicaoAtiva;
@@ -592,6 +679,36 @@ begin
       end;
       btnEditarLayout.Left := Rx - 6 - btnEditarLayout.Width;
       Rx := btnEditarLayout.Left;
+    end;
+    if FBtnEditarSlide <> nil then
+    begin
+      if pnlSlidesTop.ClientWidth < 980 then
+      begin
+        FBtnEditarSlide.Width := 94;
+        FBtnEditarSlide.Caption := 'Editar [F2]';
+      end
+      else
+      begin
+        FBtnEditarSlide.Width := 126;
+        FBtnEditarSlide.Caption := 'Editar Slide [F2]';
+      end;
+      FBtnEditarSlide.Left := Rx - 6 - FBtnEditarSlide.Width;
+      Rx := FBtnEditarSlide.Left;
+    end;
+    if FBtnRecarregar <> nil then
+    begin
+      if pnlSlidesTop.ClientWidth < 980 then
+      begin
+        FBtnRecarregar.Width := 102;
+        FBtnRecarregar.Caption := 'PPTX [Ctrl+R]';
+      end
+      else
+      begin
+        FBtnRecarregar.Width := 136;
+        FBtnRecarregar.Caption := 'Recarregar [Ctrl+R]';
+      end;
+      FBtnRecarregar.Left := Rx - 6 - FBtnRecarregar.Width;
+      Rx := FBtnRecarregar.Left;
     end;
     if (lblSlidesInfo <> nil) and (Rx - 20 > 80) then
       lblSlidesInfo.Width := Rx - 20;
@@ -1766,6 +1883,205 @@ begin
     ProjetarSlideNoTelao(FLiveSlideIdx, False);
 end;
 
+procedure TFormApresentadorHino.ComboCloseUpFocar(Sender: TObject);
+begin
+  FocarParaAtalhos;
+end;
+
+procedure TFormApresentadorHino.btnEditarSlideClick(Sender: TObject);
+begin
+  EditarTextoSlideAtual;
+end;
+
+procedure TFormApresentadorHino.btnRecarregarClick(Sender: TObject);
+begin
+  RecarregarApresentacaoPPTX;
+end;
+
+procedure TFormApresentadorHino.EditarTextoSlideAtual;
+var
+  Idx, I: Integer;
+  SlideObj: THinoDeckSlide;
+  Dlg: TForm;
+  LblInfo: TWebLabel;
+  Memo: TMemo;
+  ChkCoro: TCheckBox;
+  BtnOk, BtnCancel: TWebButton;
+  RestoAut: string;
+begin
+  if (FPres = nil) or (FPres.SlideCount = 0) then
+  begin
+    FocarParaAtalhos;
+    Exit;
+  end;
+
+  if FEstaNoAr and (G_ActiveHinoPresenter = Self) then
+    Idx := FLiveSlideIdx
+  else
+    Idx := FSelSlideIdx;
+
+  if (Idx < 0) or (Idx >= FPres.SlideCount) then
+    Idx := 0;
+
+  SlideObj := FPres.ObterSlide(Idx);
+  if SlideObj = nil then
+  begin
+    FocarParaAtalhos;
+    Exit;
+  end;
+
+  Dlg := TForm.Create(Self);
+  try
+    Dlg.Caption := Format('Editar Texto do Slide %d de %d', [Idx + 1, FPres.SlideCount]);
+    Dlg.Width := 560;
+    Dlg.Height := 340;
+    Dlg.Position := poMainFormCenter;
+    Dlg.BorderStyle := bsDialog;
+    Dlg.Color := clWhite;
+
+    LblInfo := TWebLabel.Create(Dlg);
+    LblInfo.Parent := Dlg;
+    LblInfo.SetBounds(16, 12, 520, 20);
+    LblInfo.Font.Name := 'Segoe UI';
+    LblInfo.Font.Size := 10;
+    LblInfo.Font.Style := [fsBold];
+    LblInfo.Caption := Format('Slide %d/%d - Edite as linhas para ajuste rapido em tela:', [Idx + 1, FPres.SlideCount]);
+
+    Memo := TMemo.Create(Dlg);
+    Memo.Parent := Dlg;
+    Memo.SetBounds(16, 38, 520, 186);
+    Memo.Font.Name := 'Segoe UI';
+    Memo.Font.Size := 11;
+    Memo.ScrollBars := ssVertical;
+    Memo.Lines.Assign(SlideObj.Linhas);
+
+    ChkCoro := TCheckBox.Create(Dlg);
+    ChkCoro.Parent := Dlg;
+    ChkCoro.SetBounds(16, 232, 320, 22);
+    ChkCoro.Font.Name := 'Segoe UI';
+    ChkCoro.Font.Size := 9;
+    ChkCoro.Caption := 'Marcar como Coro / Refr'#227'o (Amarelo)';
+    ChkCoro.Checked := (SlideObj.Kind = hskCoro);
+    ChkCoro.Enabled := (SlideObj.Kind <> hskCapa);
+
+    BtnCancel := TWebButton.Create(Dlg);
+    BtnCancel.Parent := Dlg;
+    BtnCancel.SetBounds(326, 266, 100, 34);
+    BtnCancel.ButtonStyle := wbsSecondary;
+    BtnCancel.Caption := 'Cancelar';
+    BtnCancel.Cancel := True;
+    BtnCancel.ModalResult := mrCancel;
+
+    BtnOk := TWebButton.Create(Dlg);
+    BtnOk.Parent := Dlg;
+    BtnOk.SetBounds(436, 266, 100, 34);
+    BtnOk.ButtonStyle := wbsPrimary;
+    BtnOk.Caption := 'Aplicar';
+    BtnOk.Default := True;
+    BtnOk.ModalResult := mrOk;
+
+    if Dlg.ShowModal = mrOk then
+    begin
+      SlideObj.Linhas.Assign(Memo.Lines);
+      while (SlideObj.Linhas.Count > 0) and (Trim(SlideObj.Linhas[SlideObj.Linhas.Count - 1]) = '') do
+        SlideObj.Linhas.Delete(SlideObj.Linhas.Count - 1);
+
+      SlideObj.TextoCorrido := Trim(StringReplace(SlideObj.Linhas.Text, #13#10, ' ', [rfReplaceAll]));
+      if SlideObj.Kind = hskCapa then
+      begin
+        if SlideObj.Linhas.Count > 0 then
+        begin
+          SlideObj.TituloCapa := Trim(SlideObj.Linhas[0]);
+          RestoAut := '';
+          for I := 1 to SlideObj.Linhas.Count - 1 do
+          begin
+            if Trim(SlideObj.Linhas[I]) <> '' then
+            begin
+              if RestoAut <> '' then
+                RestoAut := RestoAut + ' ';
+              RestoAut := RestoAut + Trim(SlideObj.Linhas[I]);
+            end;
+          end;
+          SlideObj.AutorCapa := RestoAut;
+        end
+        else
+        begin
+          SlideObj.TituloCapa := '';
+          SlideObj.AutorCapa := '';
+        end;
+      end
+      else if Trim(SlideObj.Linhas.Text) = '' then
+        SlideObj.Kind := hskBlankFinal
+      else if ChkCoro.Checked then
+        SlideObj.Kind := hskCoro
+      else
+        SlideObj.Kind := hskEstrofe;
+
+      if (FThumbBmps <> nil) and (Idx < FThumbBmps.Count) and (TBitmap(FThumbBmps[Idx]) <> nil) then
+        THinoSlideRenderer.RenderizarSlide(FPres, Idx, FEstilo, TBitmap(FThumbBmps[Idx]), 320, 180, False, False);
+
+      FGridCacheValido := False;
+      AtualizarCabecalhoEControles;
+      if pbThumbs <> nil then pbThumbs.Invalidate;
+      if pbLiveHeader <> nil then pbLiveHeader.Invalidate;
+      if pbLiveMonitor <> nil then pbLiveMonitor.Invalidate;
+      if pbNextHeader <> nil then pbNextHeader.Invalidate;
+      if pbNextMonitor <> nil then pbNextMonitor.Invalidate;
+
+      if FEstaNoAr and (G_ActiveHinoPresenter = Self) and (Idx = FLiveSlideIdx) then
+        ProjetarSlideNoTelao(FLiveSlideIdx, False);
+    end;
+  finally
+    Dlg.Free;
+    FocarParaAtalhos;
+  end;
+end;
+
+procedure TFormApresentadorHino.RecarregarApresentacaoPPTX;
+var
+  WasNoAr, OldBlackout, OldFundoLimpo: Boolean;
+  OldSel, OldLive: Integer;
+begin
+  if FPres = nil then Exit;
+
+  WasNoAr := FEstaNoAr and (G_ActiveHinoPresenter = Self);
+  OldBlackout := FBlackout;
+  OldFundoLimpo := FFundoLimpo;
+  OldSel := FSelSlideIdx;
+  OldLive := FLiveSlideIdx;
+
+  CarregarHino(FPres.IdHino, FPres.CaminhoPPTX, FPres.Numero,
+    FPres.Titulo, FPres.Autor, FPres.Hinario, FLetraFallbackSalva);
+
+  if FPres.SlideCount > 0 then
+  begin
+    if OldSel < 0 then OldSel := 0;
+    if OldSel >= FPres.SlideCount then OldSel := FPres.SlideCount - 1;
+    FSelSlideIdx := OldSel;
+
+    if WasNoAr then
+    begin
+      if OldLive < 0 then OldLive := 0;
+      if OldLive >= FPres.SlideCount then OldLive := FPres.SlideCount - 1;
+      FLiveSlideIdx := OldLive;
+      FEstaNoAr := True;
+      FBlackout := OldBlackout;
+      FFundoLimpo := OldFundoLimpo;
+      ProjetarSlideNoTelao(FLiveSlideIdx, False);
+    end;
+  end;
+
+  ScrollParaSlide(FSelSlideIdx);
+  FGridCacheValido := False;
+  AtualizarCabecalhoEControles;
+  if pbThumbs <> nil then pbThumbs.Invalidate;
+  if pbLiveHeader <> nil then pbLiveHeader.Invalidate;
+  if pbLiveMonitor <> nil then pbLiveMonitor.Invalidate;
+  if pbNextHeader <> nil then pbNextHeader.Invalidate;
+  if pbNextMonitor <> nil then pbNextMonitor.Invalidate;
+  FocarParaAtalhos;
+end;
+
 procedure TFormApresentadorHino.btnModoMiniaturaClick(Sender: TObject);
 begin
   FZoomLetra := not FZoomLetra;
@@ -1882,11 +2198,13 @@ procedure TFormApresentadorHino.CMDialogKey(var Msg: TCMDialogKey);
 var
   DummyShift: TShiftState;
 begin
-  if (ActiveControl <> cboMonitores) and (ActiveControl <> cboTransicao) then
+  if not ((ActiveControl is TComboBox) and TComboBox(ActiveControl).DroppedDown) then
   begin
     case Msg.CharCode of
       VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_SPACE, VK_RETURN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END:
         begin
+          if ActiveControl is TComboBox then
+            FocarParaAtalhos;
           DummyShift := KeyDataToShiftState(Msg.KeyData);
           FormKeyDown(Self, Msg.CharCode, DummyShift);
           if Msg.CharCode = 0 then
@@ -1905,10 +2223,18 @@ procedure TFormApresentadorHino.FormKeyDown(Sender: TObject; var Key: Word;
 var
   NumEstrofe, EstIdx: Integer;
 begin
-  if (ActiveControl = cboMonitores) or (ActiveControl = cboTransicao) then
+  if (ActiveControl is TComboBox) and TComboBox(ActiveControl).DroppedDown then
     Exit;
 
   case Key of
+    VK_F2:
+      begin
+        if Shift = [] then
+        begin
+          Key := 0;
+          EditarTextoSlideAtual;
+        end;
+      end;
     VK_F4:
       begin
         if not (ssAlt in Shift) then
@@ -1950,15 +2276,29 @@ begin
           EncerrarProjecaoTelao;
         end;
       end;
+    Ord('R'):
+      begin
+        if ssCtrl in Shift then
+        begin
+          Key := 0;
+          RecarregarApresentacaoPPTX;
+        end;
+      end;
     Ord('B'):
       begin
-        Key := 0;
-        btnBlackoutClick(Self);
+        if Shift = [] then
+        begin
+          Key := 0;
+          btnBlackoutClick(Self);
+        end;
       end;
     Ord('F'):
       begin
-        Key := 0;
-        btnSoFundoClick(Self);
+        if Shift = [] then
+        begin
+          Key := 0;
+          btnSoFundoClick(Self);
+        end;
       end;
     Ord('C'):
       begin
