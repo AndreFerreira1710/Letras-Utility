@@ -119,10 +119,10 @@ object dmDados: TdmDados
       'AUTOR=Autor'
       'PASTA=Hin'#225'rio / Pasta')
     FieldsDisplayWidth.Strings = (
-      'NUMERO=44'
-      'TITULO=201'
-      'AUTOR=130'
-      'PASTA=326')
+      'NUMERO=58'
+      'TITULO=270'
+      'AUTOR=170'
+      'PASTA=290')
     FieldsVisible.Strings = (
       'ID_HINO=FALSE'
       'CAMINHO_ARQUIVO=FALSE'

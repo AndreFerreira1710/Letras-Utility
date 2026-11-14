@@ -2466,9 +2466,9 @@ object FormBibliaMens: TFormBibliaMens
       'NOME=Livro da B'#237'blia'
       'QTD_CAPITULOS=Caps.')
     FieldsDisplayWidth.Strings = (
-      'ABREVIACAO=20'
+      'ABREVIACAO=50'
       'NOME=148'
-      'QTD_CAPITULOS=44')
+      'QTD_CAPITULOS=48')
     FieldsVisible.Strings = (
       'ID_LIVRO=FALSE'
       'TESTAMENTO=FALSE'
@@ -2501,9 +2501,9 @@ object FormBibliaMens: TFormBibliaMens
       'REFERENCIA=Refer'#234'ncia'
       'TEXTO=Texto B'#237'blico (Almeida Revista e Corrigida - ARC)')
     FieldsDisplayWidth.Strings = (
-      'VERSICULO=40'
-      'REFERENCIA=115'
-      'TEXTO=460')
+      'VERSICULO=54'
+      'REFERENCIA=120'
+      'TEXTO=480')
     FieldsVisible.Strings = (
       'ID_VERSICULO=FALSE'
       'ID_LIVRO=FALSE'

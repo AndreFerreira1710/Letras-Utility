@@ -356,7 +356,7 @@ begin
       dmDados.qrHinos.FieldsDisplayLabel.Values['DT_SCORE'] := 'Score';
       dmDados.qrHinos.FieldsDisplayLabel.Values['DT_HITS']  := 'Hits';
       dmDados.qrHinos.FieldsDisplayWidth.Values['DT_SCORE'] := '64';
-      dmDados.qrHinos.FieldsDisplayWidth.Values['DT_HITS']  := '46';
+      dmDados.qrHinos.FieldsDisplayWidth.Values['DT_HITS']  := '52';
       dmDados.qrHinos.FieldsAlignment.Values['DT_SCORE']    := 'CENTER';
       dmDados.qrHinos.FieldsAlignment.Values['DT_HITS']     := 'RIGHT';
       dmDados.qrHinos.FieldsIndex.Text :=

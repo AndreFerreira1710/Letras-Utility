@@ -14,12 +14,15 @@ type
     FEmptyTitle: string;
     FEmptySubtitle: string;
     FEmptyIcon: TWebIconKind;
+    FAjustandoColunas: Boolean;
+    FAtualizandoAtributos: Integer;
     procedure SetHoverRow(Value: Longint);
     procedure SetShowEmptyState(Value: Boolean);
     procedure SetEmptyTitle(const Value: string);
     procedure SetEmptySubtitle(const Value: string);
     procedure SetEmptyIcon(Value: TWebIconKind);
     function HasGridData: Boolean;
+    function ObterLarguraBaseCampo(ACol: TIB_Column; AGridIdx: Integer): Integer;
     procedure AplicarPropriedadesPadrao;
     procedure AjustarAlturasELarguras;
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
@@ -30,6 +33,8 @@ type
     procedure Paint; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure SizeChanged(OldColCount, OldRowCount: Longint); override;
+    procedure ColWidthsChanged; override;
+    procedure UpdateColumnAttributes; override;
     function SelectCell(ACol, ARow: Longint): Boolean; override;
     procedure DrawCell(ACol, ARow: Longint; ARect: TRect; AState: TGridDrawState); override;
   public
@@ -192,50 +197,203 @@ begin
   Message.Result := 1;
 end;
 
+function TWebGrid.ObterLarguraBaseCampo(ACol: TIB_Column; AGridIdx: Integer): Integer;
+var
+  S: string;
+begin
+  Result := 0;
+  if Assigned(ACol) and (GridLinks.Count = 0) and
+     Assigned(DataSource) and Assigned(DataSource.Dataset) then
+  begin
+    S := Trim(DataSource.Dataset.FieldsDisplayWidth.Values[ACol.FieldName]);
+    if S = '' then
+      S := Trim(DataSource.Dataset.FieldsDisplayWidth.Values[ACol.BestFieldName]);
+    Result := StrToIntDef(S, 0);
+  end;
+  if (Result <= 0) and Assigned(ACol) then
+    Result := ACol.DisplayWidth;
+  if (Result <= 0) and Assigned(ACol) then
+    Result := ACol.DefaultWidth;
+  if Result < 36 then
+    Result := 36;
+end;
+
 procedure TWebGrid.AjustarAlturasELarguras;
 var
-  I, TotalW, AvailW, ExtraW, DataColsCount: Integer;
+  I, StartCol, EndCol, LineW, FixedLeftW, AvailDataW: Integer;
+  CompactSum, ElasticBaseSum, ElasticCount, TotalBaseSum: Integer;
+  LastElasticIdx, RemW, UsedW, W, MaxIdx, Deficit: Integer;
+  BaseW, TargetW: array of Integer;
+  IsCompact: array of Boolean;
+  Changed: Boolean;
 begin
   if csLoading in ComponentState then Exit;
+  if FAjustandoColunas then Exit;
+  if not HandleAllocated then Exit;
 
   if RowCount > 0 then
     RowHeights[0] := 38;
 
-  if not HandleAllocated then Exit;
-  if (ColCount <= FixedCols) or (ClientWidth <= 100) then Exit;
+  if (not Assigned(DataSource)) or (not Assigned(DataSource.Dataset)) or
+     (not DataLink.Prepared) or (GridFieldCount <= 0) then
+    Exit;
 
-  TotalW := 0;
-  for I := 0 to ColCount - 1 do
-    Inc(TotalW, ColWidths[I] + GridLineWidth);
+  StartCol := FixedCols - FixedDataCols;
+  EndCol := StartCol + GridFieldCount - 1;
+  if (StartCol < 0) or (EndCol >= ColCount) or (ClientWidth <= 100) then Exit;
 
-  AvailW := ClientWidth - 4;
-  DataColsCount := ColCount - FixedCols;
+  LineW := GridLineWidth;
+  if LineW <= 0 then
+    LineW := 1;
 
-  { Se as colunas ocuparem menos que a largura do Grid, distribui o espaco restante proporcionalmente }
-  if (TotalW < AvailW) and (DataColsCount > 0) then
+  FixedLeftW := 0;
+  for I := 0 to StartCol - 1 do
+    Inc(FixedLeftW, ColWidths[I]);
+
+  AvailDataW := ClientWidth - (ColCount + 1) * LineW - FixedLeftW;
+  if AvailDataW <= GridFieldCount * 28 then
+    AvailDataW := ClientWidth - ColCount * LineW - FixedLeftW;
+  if AvailDataW <= 0 then Exit;
+
+  SetLength(BaseW, GridFieldCount);
+  SetLength(TargetW, GridFieldCount);
+  SetLength(IsCompact, GridFieldCount);
+
+  CompactSum := 0;
+  ElasticBaseSum := 0;
+  ElasticCount := 0;
+  TotalBaseSum := 0;
+  LastElasticIdx := -1;
+
+  for I := 0 to GridFieldCount - 1 do
   begin
-    ExtraW := AvailW - TotalW;
-    if DataColsCount = 1 then
-      ColWidths[FixedCols] := ColWidths[FixedCols] + ExtraW
+    BaseW[I] := ObterLarguraBaseCampo(GridFields[I], I);
+    IsCompact[I] := (BaseW[I] <= 90);
+    Inc(TotalBaseSum, BaseW[I]);
+    if IsCompact[I] then
+      Inc(CompactSum, BaseW[I])
     else
     begin
-      { Expande as colunas de texto principais mantendo a primeira coluna (codigo/ID) compacta }
-      for I := FixedCols + 1 to ColCount - 1 do
-        ColWidths[I] := ColWidths[I] + (ExtraW div (DataColsCount - 1));
+      Inc(ElasticBaseSum, BaseW[I]);
+      Inc(ElasticCount);
+      LastElasticIdx := I;
     end;
   end;
+
+  if TotalBaseSum <= 0 then Exit;
+
+  if (ElasticCount > 0) and (ElasticBaseSum > 0) and
+     ((AvailDataW - CompactSum) >= (ElasticCount * 64)) then
+  begin
+    RemW := AvailDataW - CompactSum;
+    UsedW := 0;
+    for I := 0 to GridFieldCount - 1 do
+    begin
+      if IsCompact[I] then
+        TargetW[I] := BaseW[I]
+      else if I = LastElasticIdx then
+        TargetW[I] := RemW - UsedW
+      else
+      begin
+        W := MulDiv(RemW, BaseW[I], ElasticBaseSum);
+        if W < 48 then
+          W := 48;
+        TargetW[I] := W;
+        Inc(UsedW, W);
+      end;
+    end;
+
+    if (LastElasticIdx >= 0) and (TargetW[LastElasticIdx] < 48) then
+    begin
+      Deficit := 48 - TargetW[LastElasticIdx];
+      MaxIdx := LastElasticIdx;
+      for I := 0 to GridFieldCount - 1 do
+        if (not IsCompact[I]) and (TargetW[I] > TargetW[MaxIdx]) then
+          MaxIdx := I;
+      if (MaxIdx <> LastElasticIdx) and ((TargetW[MaxIdx] - Deficit) >= 48) then
+      begin
+        Dec(TargetW[MaxIdx], Deficit);
+        TargetW[LastElasticIdx] := 48;
+      end;
+    end;
+  end
+  else
+  begin
+    UsedW := 0;
+    for I := 0 to GridFieldCount - 1 do
+    begin
+      if I = GridFieldCount - 1 then
+      begin
+        W := AvailDataW - UsedW;
+        if W < 28 then
+          W := 28;
+        TargetW[I] := W;
+      end
+      else
+      begin
+        W := MulDiv(AvailDataW, BaseW[I], TotalBaseSum);
+        if W < 28 then
+          W := 28;
+        TargetW[I] := W;
+        Inc(UsedW, W);
+      end;
+    end;
+  end;
+
+  Changed := False;
+  for I := 0 to GridFieldCount - 1 do
+    if ColWidths[StartCol + I] <> TargetW[I] then
+    begin
+      Changed := True;
+      Break;
+    end;
+  if not Changed then Exit;
+
+  FAjustandoColunas := True;
+  try
+    for I := 0 to GridFieldCount - 1 do
+      if ColWidths[StartCol + I] <> TargetW[I] then
+        ColWidths[StartCol + I] := TargetW[I];
+  finally
+    FAjustandoColunas := False;
+  end;
+end;
+
+procedure TWebGrid.ColWidthsChanged;
+begin
+  if FAjustandoColunas then
+  begin
+    if not (csDestroying in ComponentState) then
+      Invalidate;
+    Exit;
+  end;
+  inherited ColWidthsChanged;
+end;
+
+procedure TWebGrid.UpdateColumnAttributes;
+begin
+  Inc(FAtualizandoAtributos);
+  try
+    inherited UpdateColumnAttributes;
+  finally
+    Dec(FAtualizandoAtributos);
+  end;
+  if FAtualizandoAtributos = 0 then
+    AjustarAlturasELarguras;
 end;
 
 procedure TWebGrid.SizeChanged(OldColCount, OldRowCount: Longint);
 begin
   inherited SizeChanged(OldColCount, OldRowCount);
-  AjustarAlturasELarguras;
+  if (not FAjustandoColunas) and (FAtualizandoAtributos = 0) then
+    AjustarAlturasELarguras;
 end;
 
 procedure TWebGrid.WMSize(var Message: TWMSize);
 begin
   inherited;
-  AjustarAlturasELarguras;
+  if not FAjustandoColunas then
+    AjustarAlturasELarguras;
   Invalidate;
 end;
 
