@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Manual de Configuração e Uso da Pesquisa IA - Letras Utility</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 16mm 14mm 16mm 14mm;
+    }
+    
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+      color: #1e293b;
+      background-color: #ffffff;
+      line-height: 1.5;
+      font-size: 11pt;
+      margin: 0;
+      padding: 0;
+    }
+
+    .page {
+      page-break-after: always;
+      position: relative;
+      padding-bottom: 20px;
+    }
+    .page:last-child {
+      page-break-after: avoid;
+    }
+
+    /* Header e Footer */
+    .doc-header {
+      border-bottom: 2px solid #2563eb;
+      padding-bottom: 8px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+    }
+    .doc-header .logo-area {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .doc-header .logo-badge {
+      background: #1e3a8a;
+      color: white;
+      font-weight: 800;
+      font-size: 14pt;
+      padding: 4px 10px;
+      border-radius: 6px;
+      letter-spacing: 0.5px;
+    }
+    .doc-header .doc-title {
+      font-size: 12pt;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .doc-header .doc-meta {
+      font-size: 8.5pt;
+      color: #64748b;
+      text-align: right;
+    }
+
+    /* Capa / Banner */
+    .cover-banner {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: white;
+      padding: 24px;
+      border-radius: 12px;
+      margin-bottom: 22px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+    }
+    .cover-badge {
+      display: inline-block;
+      background: #d97706;
+      color: #ffffff;
+      font-size: 8pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      margin-bottom: 10px;
+    }
+    .cover-title {
+      font-size: 20pt;
+      font-weight: 800;
+      margin: 0 0 6px 0;
+      line-height: 1.2;
+    }
+    .cover-subtitle {
+      font-size: 11pt;
+      color: #bfdbfe;
+      margin: 0;
+      font-weight: 400;
+    }
+
+    /* Seções */
+    h2 {
+      font-size: 13pt;
+      color: #0f172a;
+      border-bottom: 1.5px solid #e2e8f0;
+      padding-bottom: 4px;
+      margin-top: 18px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    h2 .num {
+      background: #2563eb;
+      color: white;
+      font-size: 9pt;
+      font-weight: 700;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    h3 {
+      font-size: 11pt;
+      color: #1e3a8a;
+      margin-top: 14px;
+      margin-bottom: 6px;
+    }
+
+    p {
+      margin: 0 0 8px 0;
+      font-size: 9.8pt;
+      text-align: justify;
+    }
+
+    /* Boxes de Destaque */
+    .callout {
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin: 10px 0;
+      font-size: 9.2pt;
+    }
+    .callout-info {
+      background-color: #eff6ff;
+      border-left: 4px solid #3b82f6;
+      color: #1e40af;
+    }
+    .callout-tip {
+      background-color: #f0fdf4;
+      border-left: 4px solid #22c55e;
+      color: #166534;
+    }
+    .callout-warn {
+      background-color: #fffbeb;
+      border-left: 4px solid #f59e0b;
+      color: #92400e;
+    }
+
+    /* Cards e Grades */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin: 10px 0;
+    }
+    .card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .card-title {
+      font-weight: 700;
+      color: #0f172a;
+      font-size: 9.5pt;
+      margin-bottom: 4px;
+    }
+
+    /* Código e Config */
+    pre, code {
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 9pt;
+    }
+    code {
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 2px 5px;
+      border-radius: 4px;
+      border: 1px solid #e2e8f0;
+    }
+    pre {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 12px;
+      border-radius: 8px;
+      overflow-x: auto;
+      margin: 8px 0;
+      line-height: 1.4;
+      font-size: 8.8pt;
+    }
+    pre .comment { color: #64748b; }
+    pre .section { color: #38bdf8; font-weight: bold; }
+    pre .key { color: #f472b6; }
+    pre .value { color: #4ade80; }
+
+    /* Passos Numéricos */
+    .step-list {
+      margin: 8px 0;
+      padding-left: 0;
+      list-style: none;
+    }
+    .step-item {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 8px;
+      font-size: 9.5pt;
+    }
+    .step-badge {
+      background: #e0e7ff;
+      color: #3730a3;
+      font-weight: 700;
+      font-size: 8.5pt;
+      min-width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 2px;
+    }
+
+    /* Tabelas */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0;
+      font-size: 9pt;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 10px;
+      text-align: left;
+    }
+    th {
+      background-color: #f1f5f9;
+      color: #0f172a;
+      font-weight: 700;
+    }
+    tr:nth-child(even) td {
+      background-color: #f8fafc;
+    }
+
+    .badge-amber {
+      background: #d97706;
+      color: white;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 700;
+      font-size: 8pt;
+    }
+    .badge-blue {
+      background: #2563eb;
+      color: white;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 700;
+      font-size: 8pt;
+    }
+    .badge-green {
+      background: #16a34a;
+      color: white;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 700;
+      font-size: 8pt;
+    }
+
+    .footer {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      font-size: 8pt;
+      color: #94a3b8;
+      border-top: 1px solid #e2e8f0;
+      padding-top: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PÁGINA 1: VISÃO GERAL E CONFIGURAÇÃO DA CHAVE -->
+  <div class="page">
+    <div class="doc-header">
+      <div class="logo-area">
+        <div class="logo-badge">SC</div>
+        <div>
+          <div class="doc-title">LETRAS UTILITY • PAINEL DE CONTROLE DE CULTO</div>
+          <div style="font-size: 8.5pt; color: #475569;">Igreja Evangélica Tabernáculo Cristão • Somente Crer</div>
+        </div>
+      </div>
+      <div class="doc-meta">
+        <strong>Manual Técnico Oficial</strong><br>
+        Módulo de Inteligência Artificial WMB • Versão 2.0
+      </div>
+    </div>
+
+    <div class="cover-banner">
+      <div class="cover-badge">Guia de Implantação e Operação</div>
+      <h1 class="cover-title">Pesquisa com Inteligência Artificial nas Mensagens</h1>
+      <p class="cover-subtitle">
+        Manual completo para configuração da chave Google Gemini 3.8 / 2.5 Flash, uso da aba dedicada no Letras Utility, seleção de parágrafos em lote e exportação para Word e impressão.
+      </p>
+    </div>
+
+    <h2><span class="num">1</span> Visão Geral e Arquitetura Híbrida (RAG)</h2>
+    <p>
+      O <strong>Letras Utility</strong> incorpora um mecanismo avançado de <strong>busca semântica por linguagem natural</strong> sobre o acervo completo de sermões do Rev. William Marrion Branham em português (<strong>415 sermões e 91.166 parágrafos cadastrados no banco Firebird <code>LETRAS.FDB</code></strong>).
+    </p>
+    <p>
+      Diferente da busca tradicional que exige digitar palavras exatas, a Pesquisa com IA compreende o <strong>contexto</strong> da pergunta do operador (ex: <em>"Em qual mensagem o irmão Branham fala que pediu a Deus explicações sobre a morte de uma mulher após ele curar ela"</em>).
+    </p>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">🤖 1. Compreensão do Contexto (Gemini AI)</div>
+        <p style="font-size: 8.8pt; color: #475569;">
+          O modelo analisa o significado da história, oração ou doutrina e identifica os títulos prováveis em português, anos aproximados, número do parágrafo provável e termos exatos pronunciados.
+        </p>
+      </div>
+      <div class="card">
+        <div class="card-title">⚡ 2. Rastreio Exato Local (Firebird + JSON)</div>
+        <p style="font-size: 8.8pt; color: #475569;">
+          O motor rastreia instantaneamente o banco de dados local do sistema, localiza o sermão e o parágrafo exato e fornece o texto original da tradução oficial (Tabernáculo da Fé).
+        </p>
+      </div>
+    </div>
+
+    <div class="callout callout-info">
+      <strong>Benefício Prático no Culto:</strong> Não é mais necessário interromper a reunião ou folhear índices impressos. Se o pastor citar um relato biográfico ou acontecimento sem lembrar o nome do sermão, basta descrever o fato na caixa de pesquisa.
+    </div>
+
+    <h2><span class="num">2</span> Como Obter a Chave Gratuita da API (Google AI Studio)</h2>
+    <p>
+      O motor utiliza a API do Google Gemini, que possui uma <strong>camada 100% gratuita</strong> com cota de milhares de requisições por dia, suficiente para anos de uso ministerial sem qualquer custo.
+    </p>
+
+    <div class="step-list">
+      <div class="step-item">
+        <div class="step-badge">1</div>
+        <div>Acesse o site oficial do Google AI Studio pelo navegador: <br><strong><code>https://aistudio.google.com/</code></strong></div>
+      </div>
+      <div class="step-item">
+        <div class="step-badge">2</div>
+        <div>Faça login com qualquer conta Google (Gmail comum ou conta da igreja).</div>
+      </div>
+      <div class="step-item">
+        <div class="step-badge">3</div>
+        <div>No menu superior ou lateral esquerdo, clique no botão azul <strong>"Get API key"</strong> (ou "Obter chave de API").</div>
+      </div>
+      <div class="step-item">
+        <div class="step-badge">4</div>
+        <div>Clique em <strong>"Create API key"</strong> (Criar chave de API) e selecione um projeto (ou crie um novo projeto padrão em 1 clique).</div>
+      </div>
+      <div class="step-item">
+        <div class="step-badge">5</div>
+        <div>Copie a chave gerada (uma sequência alfanumérica que começa com <code>AIzaSy...</code>). <em>Guarde-a com segurança.</em></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Letras Utility • Sistema de Projeção e Pesquisa Bíblia / Mensagens WMB</span>
+      <span>Página 1 de 3</span>
+    </div>
+  </div>
+
+  <!-- PÁGINA 2: CONFIGURAÇÃO NO INI E USO DA ABA -->
+  <div class="page">
+    <div class="doc-header">
+      <div class="logo-area">
+        <div class="logo-badge">SC</div>
+        <div>
+          <div class="doc-title">LETRAS UTILITY • MANUAL DE CONFIGURAÇÃO DE IA</div>
+          <div style="font-size: 8.5pt; color: #475569;">Configuração de Arquivo INI e Navegação na Nova Aba</div>
+        </div>
+      </div>
+      <div class="doc-meta">
+        <strong>Seções 3 e 4</strong>
+      </div>
+    </div>
+
+    <h2><span class="num">3</span> Inserindo a Chave no Letras Utility</h2>
+    <p>
+      A chave de API pode ser configurada de duas maneiras simples. Recomendamos o <strong>Método 1</strong> (arquivo INI na pasta do sistema):
+    </p>
+
+    <h3>Método 1: Arquivo LetrasConfig.ini (Recomendado)</h3>
+    <p>
+      Na pasta raiz do <em>Letras Utility</em> (ex: <code>D:\Projects\Letras Utility\</code> ou <code>C:\LetrasUtility\</code>), abra o arquivo <strong><code>LetrasConfig.ini</code></strong> com o Bloco de Notas e localize a seção <code>[AI]</code>:
+    </p>
+
+    <pre><span class="section">[DATABASE]</span>
+<span class="key">Server</span>=<span class="value">127.0.0.1</span>
+<span class="key">Database</span>=<span class="value">D:\Projects\Letras Utility\DATA\LETRAS.FDB</span>
+
+<span class="comment">; Seção de Inteligência Artificial para as Mensagens</span>
+<span class="section">[AI]</span>
+<span class="key">GeminiApiKey</span>=<span class="value">AIzaSyColoqueSuaChaveAquiSemEspacos</span></pre>
+
+    <p>
+      Cole a sua chave obtida no Google após o sinal de igual (<code>GeminiApiKey=AIzaSy...</code>) e salve o arquivo (Ctrl+S). Não é necessário reiniciar o Windows, apenas abra o Letras Utility.
+    </p>
+
+    <h3>Método 2: Variável de Ambiente do Windows</h3>
+    <p>
+      Se preferir definir a nível de máquina para todos os usuários:
+    </p>
+    <div class="step-list">
+      <div class="step-item">
+        <div class="step-badge">1</div>
+        <div>Pressione <strong>Windows + R</strong>, digite <code>sysdm.cpl</code> e pressione Enter.</div>
+      </div>
+      <div class="step-item">
+        <div class="step-badge">2</div>
+        <div>Acesse a aba <strong>Avançado</strong> e clique em <strong>Variáveis de Ambiente</strong>.</div>
+      </div>
+      <div class="step-item">
+        <div class="step-badge">3</div>
+        <div>Em <em>Variáveis do Sistema</em>, clique em <strong>Novo</strong>. Nome: <code>GEMINI_API_KEY</code> | Valor: cole a sua chave.</div>
+      </div>
+    </div>
+
+    <h2><span class="num">4</span> Utilizando a Nova Aba "Pesquisa IA" no Sistema</h2>
+    <p>
+      No menu superior do Letras Utility, abra a aba <strong>Bíblia_Mensagens</strong>. Na barra de abas secundária, clique na 6ª aba: <span class="badge-blue">• Pesquisa IA</span>.
+    </p>
+
+    <div class="card" style="margin-bottom: 12px;">
+      <div class="card-title">Elementos da Interface da Pesquisa IA:</div>
+      <table style="margin-top: 6px;">
+        <thead>
+          <tr>
+            <th style="width: 25%;">Controle</th>
+            <th style="width: 25%;">Visual</th>
+            <th>Finalidade / Ação</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Campo de Prompt</strong></td>
+            <td><code>edtPromptIA</code></td>
+            <td>Digite sua dúvida ou história em linguagem natural e pressione <strong>Enter</strong>.</td>
+          </tr>
+          <tr>
+            <td><strong>Botão Consultar</strong></td>
+            <td><span class="badge-blue">Consultar IA (Gemini)</span></td>
+            <td>Envia a consulta ao motor semântico e cruza com a base Firebird.</td>
+          </tr>
+          <tr>
+            <td><strong>Card de Síntese</strong></td>
+            <td>Fundo azul claro</td>
+            <td>Apresenta o resumo doutrinário/histórico gerado pela IA explicando a resposta.</td>
+          </tr>
+          <tr>
+            <td><strong>Lista de Resultados</strong></td>
+            <td>Cards com <span class="badge-amber">§ 173 [ALVO IA]</span></td>
+            <td>Exibe cada mensagem encontrada, com data, local e o parágrafo alvo em destaque.</td>
+          </tr>
+          <tr>
+            <td><strong>Abrir Sermão Focado</strong></td>
+            <td><span class="badge-green">Abrir Sermão Focado no §</span></td>
+            <td>Abre a janela de seleção com o sermão inteiro focado no ponto exato.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout callout-tip">
+      <strong>Dica de Produtividade:</strong> No grid de resultados da Pesquisa IA, basta dar um <strong>duplo-clique</strong> sobre o sermão desejado para abrir imediatamente a janela de leitura e seleção de parágrafos.
+    </div>
+
+    <div class="footer">
+      <span>Letras Utility • Sistema de Projeção e Pesquisa Bíblia / Mensagens WMB</span>
+      <span>Página 2 de 3</span>
+    </div>
+  </div>
+
+  <!-- PÁGINA 3: FORMULÁRIO DE SELEÇÃO, WORD E IMPRESSÃO -->
+  <div class="page">
+    <div class="doc-header">
+      <div class="logo-area">
+        <div class="logo-badge">SC</div>
+        <div>
+          <div class="doc-title">LETRAS UTILITY • MANUAL DE OPERAÇÃO DE IA</div>
+          <div style="font-size: 8.5pt; color: #475569;">Seleção em Lote, Exportação Word (.docx/.rtf) e Impressão</div>
+        </div>
+      </div>
+      <div class="doc-meta">
+        <strong>Seções 5, 6 e Suporte</strong>
+      </div>
+    </div>
+
+    <h2><span class="num">5</span> O Formulário de Seleção Focada de Parágrafos</h2>
+    <p>
+      Ao clicar em <strong>"Abrir Sermão Focado no § Alvo"</strong>, o sistema abre uma janela dedicada de leitura contendo <strong>todos os parágrafos do sermão</strong> (sem cortes). O parágrafo identificado pela IA recebe <strong>destaque visual âmbar/dourado</strong> e a lista é rolada automaticamente até ele.
+    </p>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">☑️ Seleção Individual e em Bloco</div>
+        <p style="font-size: 8.8pt; color: #475569;">
+          Marque as caixas de seleção (checkboxes) dos parágrafos que deseja imprimir ou salvar no Word. Use o botão <strong>"Selecionar Bloco"</strong> para selecionar rapidamente do § inicial ao § final (ex: do 170 ao 176).
+        </p>
+      </div>
+      <div class="card">
+        <div class="card-title">🖥️ Projeção Direta no Telão [F5]</div>
+        <p style="font-size: 8.8pt; color: #475569;">
+          Qualquer parágrafo clicado pode ser projetado instantaneamente no monitor de projeção do culto via tecla <strong>F5</strong> ou botão <em>"Projetar Selecionado"</em>.
+        </p>
+      </div>
+    </div>
+
+    <h2><span class="num">6</span> Exportação para Word (.docx / .rtf) e Impressão Direta A4</h2>
+    <p>
+      No rodapé da janela de seleção, você dispõe de quatro saídas imediatas para os parágrafos selecionados:
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Ação</th>
+          <th>Formato Gerado</th>
+          <th>Características do Documento</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Salvar Word (.docx)</strong></td>
+          <td>Microsoft Word OpenXML (.docx)</td>
+          <td>Baseado no modelo oficial do Tabernáculo (<code>Modelo Hinos Impressos.docx</code>), com brasão, cabeçalho da igreja, título, data, local e parágrafos numerados em tipografia padrão.</td>
+        </tr>
+        <tr>
+          <td><strong>Exportar RTF</strong></td>
+          <td>Rich Text Format (.rtf)</td>
+          <td>Compatível com qualquer versão do Word, LibreOffice ou WordPad, com formatação rica preservada.</td>
+        </tr>
+        <tr>
+          <td><strong>Imprimir Folha A4</strong></td>
+          <td>Impressão Direta no Windows</td>
+          <td>Envia direto para a impressora padrão do computador, configurada em A4 com numeração de página e cabeçalho formal.</td>
+        </tr>
+        <tr>
+          <td><strong>Copiar Texto</strong></td>
+          <td>Área de Transferência</td>
+          <td>Copia os parágrafos marcados para colar no WhatsApp, e-mail ou roteiro pastoral.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2><span class="num">7</span> Modo Offline e Solução de Dúvidas Comuns</h2>
+    
+    <div class="card" style="margin-bottom: 8px;">
+      <div class="card-title">🌐 O que ocorre se a igreja estiver sem conexão à Internet?</div>
+      <p style="font-size: 8.8pt; color: #475569;">
+        O Letras Utility possui um <strong>mecanismo de fallback automático</strong>. Se não houver internet ou se a chave de API não estiver configurada, o motor Python assume o modo de <em>Pontuação Semântica Local</em> usando o catálogo de 91.166 parágrafos no disco, cruzando eixos conceituais (ex: oração + cura + morte) para trazer os sermões mais relevantes sem interromper o trabalho.
+      </p>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 35%;">Mensagem de Aviso</th>
+          <th>Causa Provável e Solução Rápida</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><em>"Não foi possível executar o motor Python"</em></td>
+          <td>O Python não está instalado ou não foi adicionado ao PATH do Windows. Certifique-se de que <code>python.exe</code> pode ser executado pelo prompt de comando.</td>
+        </tr>
+        <tr>
+          <td><em>"Nenhum resultado retornado"</em></td>
+          <td>A consulta digitada foi muito curta ou genérica (ex: apenas "amor"). Adicione mais contexto da história ou personagem (ex: "história do esquilo que foi criado pela palavra").</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="footer">
+      <span>Letras Utility • Sistema de Projeção e Pesquisa Bíblia / Mensagens WMB</span>
+      <span>Página 3 de 3 • Documento Gerado para Implantação</span>
+    </div>
+  </div>
+
+</body>
+</html>

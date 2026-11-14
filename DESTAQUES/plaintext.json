@@ -1,0 +1,230 @@
+{
+	"Apresentação de criança": {
+		"prefix": "apresentacao",
+		"body": [
+			"Dedicação de criança:",
+			"> Filho dos irmãos (Pai e mãe)",
+			"> Pr. Isaias faz a dedicação da criança: NOME DA CRIANÇA",
+			"> Pr. Isaias faz uma oração pela família da criança.",
+			"> Pr. Isaias faz uma oração dedicando a criança ao Senhor.",
+			"> Pr. Isaias canta com a igreja \"Vinde Meninos\"."
+		],
+		"description": ""
+	},
+
+	"Entrevista": {
+		"prefix": "entrevista",
+		"body": [
+			"- Pr. Isaias chama a família do irmão Francisco e irmã Vanderli (filhos e netos).",
+			"- Pr. Isaias pede ao irmão Francisco e a irmã Vanderli para comentarem um pouco sobre como se conheceram e como conheceram a Mensagem.",
+			"- Irmã Flávia (de Uberaba) traz seu testemunho, quando teve que decidir entre seguir o caminho da Mensagem e desviar-se.",
+			"- Ir. Tércio (de Uberaba) conta como foi conhecer sua esposa, irmã Flávia.",
+			"- Pr. Isaias comenta: \"Deus tenha misericórdia de nós para que a fartura não nos estrague\".",
+			"- Ir. Francisco traz um conselho para os jovens.",
+			"- Irmã Vanderli traz um conselho para os jovens.",
+			""
+		],
+  	"description": ""
+	},
+
+	"Fitas": {
+		"prefix": "fita",
+		"body": [
+			"É RODADO - BATISMO DA TERRA COM FOGO - A PARTIR DE: 00:00,  ATÉ: 00:21:34. PONTO DE CONTINUAÇÃO SUGERIDO: 00:21:05."
+		],
+		"description": ""
+	},
+
+	"Segunda": {
+		"prefix": "seg",
+		"body": [
+			"- Ir. ... inicia a reunião fazendo a leitura bíblica de Aos Hebreus 04:14 e I Timóteo 02:08.",
+      "- Ir. ... lidera o período de louvor.",
+      " -- ...",
+      "- Oferta.",
+      " -- ...",
+      "- Ir. ... dá sequência na leitura de Salmos ...",
+      "- Ir. ... lê os pedidos e comunicados.",
+      "- Ir. ... inicia o período de oração.",
+      "- Ir. ... encerra o período de oração.",
+      "- Ir. ... traz as notas finais e lê as conexões pela internet.",
+      "- Ir. ... encerra a reunião.",
+		],
+		"description": ""
+	},
+
+	"Sexta": {
+		"prefix": "sex",
+		"body": [
+			" INTERVALO:",
+			" Clipe do Profeta ... (Meio de Semana)",
+			" Voz do Profeta - MEU NOVO MINISTÉRIO - ...",
+      "",
+			"- Ir. ... inicia a reunião liderando o período de louvor.",
+      " -- ...",
+      "- Oferta.",
+      " -- ...",
+			"- Ir. ... faz a leitura bíblica de Aos Hebreus 04:14 e I Timóteo 02:08.",
+      "- Ir. ... lê os pedidos e comunicados.",
+      "- Ir. ... inicia o período de oração.",
+      "- Ir. ... encerra o período de oração.",
+      "- Ir. ... traz as notas finais e lê as conexões pela internet.",
+      "- Ir. ... encerra a reunião.",
+		],
+		"description": ""
+	},
+
+	"Escola das Crianças": {
+		"prefix": "crianças",
+		"body": [
+			"- Ir. ... inicia a escolinha cantando ... com as crianças.",
+      "- Irmãos ..., e irmãs ... fazem a oração.",
+      "- Irmãos ... cantam alguns corinhos com as crianças.",
+      " -- ...",
+      "- Ir. ... faz o solo com a oferta, no ... (...)",
+      "- Fila com versículos.",
+      "- Ir. ... dá inicio o estudo ...",
+			"- Ir. ... encerra a escolinha.",
+			"- Ir. ... faz a oração final.",
+		],
+		"description": ""
+	},
+
+	"Escola Dominical": {
+		"prefix": "dom",
+		"body": [
+		 " INTERVALO:",
+		 " > Hino ...",
+		 " > Clipe do Profeta ... (Domingo)",
+		 " > Voz do Profeta - NOMES BLASFEMOS - ...",
+		 "",
+		 "- Ir. ... inicia a reunião.",
+		 "- Ir. ... lidera o período de louvor.",
+		 " -- ...",
+		 "- Ir. ... faz a leitura do Salmo ... com a igreja.",
+		 "- Ir. ... faz a leitura dos pedidos de oração.",
+		 "- Ir. ... (Araguari) faz uma oração.",
+		 "- Oferta.",
+		 " -- ...",
+		 "- Pr. Isaias toma plataforma.",
+		 "- Pr. Isaias comenta",
+		 "     ---- DESTAQUES ----",
+		 "- Pr. Isaias faz a leitura bíblica de ...",
+		 "- Pr. Isaias faz uma oração.",
+		 "- Pr. Isaias apresenta os visitantes.",
+		 "- Pr. Isaias dá sequência na leitura da mensagem ... - a partir da página ..., parágrafos ...",
+     "      ---- DESTAQUES ----",
+		 "- Pr. Isaias faz uma oração.",
+		 "- Pr. Isaias traz as notas finais e lê as conexões pela internet.",
+		 "- Pr. Isaias encerra a reunião.",
+		],
+		"description": ""
+	},
+
+	"Domingo Noite": {
+		"prefix": "noite",
+		"body": [
+     "INTERVALO:",
+     "> Hino ...",
+     "> Clipe do Profeta ... (Domingo)",
+		 "> Voz do Profeta - NOMES BLASFEMOS - ...",
+    "",
+     "- Ir. ... inicia a reunião liderando o período de louvor.",
+     " -- ...",
+     "- Ir. ... lê os pedidos e comunicados.",
+     "- Ir. ... faz uma oração.",
+     "- Oferta.",
+     " -- ...",
+     "- Pr. Isaias comenta",
+		 "  ---- DESTAQUES ----",
+     "- Pr. Isaias apresenta os visitantes.",
+     "- Pr. Isaias faz a leitura bíblica de ...",
+     "- Pr. Isaias dá sequência na leitura da mensagem ... - a partir da página ... - Parágrafos ...",
+     "  ---- DESTAQUES ----",
+     "- Pr. Isaias encerra a pregação.",
+     "- Pr. Isaias faz a oração final.",
+     "- Pr. Isaias traz as notas finais e lê as conexões pela internet.",
+     "- Pr. Isaias encerra a reunião.",
+		],
+		"description": ""
+	},
+
+	"Culto dos Jovens": {
+		"prefix": "jovens",
+		"body": [
+			"- Ir. ... inicia a reunião fazendo uma oração.",
+			"- Irmãos ... cantam alguns hinos com os jovens.",
+			" -- ...",
+			"- Ir. ... inicia o período de oração.",
+			"- Irmãos ... fazem a oração.",
+			"- Ir. ... encerra o período de oração.",
+			"- Ir. ... dá sequência no estudo de ...",
+			"- Irmã ... a faz a leitura bíblica de ...",
+			"- Ir. ... faz a leitura bíblica de ... e faz uma oração.",
+			"- Ir. ... pede para os jovens trazerem destaques.",
+		  "  ---- PARTICIPAÇÕES DOS JOVENS ----",
+		  "- Pr. Isaias comenta",
+			"- Ir. ... encerra a reunião.",
+			"- Ir. ... faz a oração final.",
+		],
+		"description": ""
+	},
+
+	"Santa Ceia": {
+		"prefix": "ceia",
+		"body": [
+			"FOI RODADO A ...",
+    "",
+     "INTERVALO:",
+      "> Clipe do Profeta 13 (Oficial de Santa Ceia)",
+      "> Voz do Profeta - COMUNHÃO 12/12/1965 - ...",
+    "",
+    "- Ir. ... inicia a reunião cantando ...",
+    "- Ir. ... inicia o período de oração.",
+    "- Ir. ... encerra o período de oração.",
+    "- Ir. ... lidera o período de louvor.",
+    " -- ...",
+    "- Ir. ... lê os pedidos e comunicados.",
+    "- Ir. ... faz uma oração.",
+    "- Oferta.",
+    " -- ...",
+    "- Pr. Isaias toma plataforma.",
+    "- Pr. Isaias apresenta alguns irmãos que conseguiram vir para tomar a ceia.",
+    "- Pr. Isaias apresenta os visitantes.",
+    " > Rodado o trecho oficial - ... Opção.",
+    "- Pr. Isaias pede a irmã solar um hino, e cada um examinar sua vida.",
+    "- Pr. Isaias dá a oportunidade para irmãos que estão fora da Comunhão, voltarem.",
+    "- Pr. Isaias faz a leitura de I Aos Coríntios 11:23-34.",
+    "- Pr. Isaias faz uma oração pelo pão e pelo vinho.",
+    "- Pr. Isaias parte o pão enquanto a igreja permanece em oração.",
+    "- Pr. Isaias faz a leitura de São João 13:12-17.",
+    "- Inicio da fila da Santa Ceia.",
+    "- Pr. Isaias faz uma oração.",
+    "- Ir. ... canta alguns hinos com a igreja.",
+    " -- ...",
+    "- Pr. Isaias faz uma oração.",
+    "- Pr. Isaias traz as notas finais e lê as conexões pela internet.",
+    "- Pr. Isaias encerra a reunião.",
+		],
+		"description": ""
+	},
+
+	"Batismo": {
+  "prefix": "batismo",
+  "body": [
+    "- Pr. Isaias começa a reunião cantando o hino \"Nome Precioso\".",
+    "- Pr. Isaias faz a leitura bíblica de Atos 02:37.",
+    "",
+    "-- NOME DOS BATIZADOS --",
+    " - ",
+    "",
+    "> Ordem dos batismos.",
+    " - ",
+    "",
+    "- Pr. Isaias faz a oração final e encerra a reunião.",
+    ""
+  ],
+  "description": ""
+}
+
+}

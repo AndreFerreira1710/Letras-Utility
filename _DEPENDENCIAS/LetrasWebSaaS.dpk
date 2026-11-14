@@ -1,0 +1,53 @@
+package LetrasWebSaaS;
+
+{$R *.res}
+{$R 'LetrasWebSaaS.dcr'}
+{$ALIGN 8}
+{$ASSERTIONS ON}
+{$BOOLEVAL OFF}
+{$DEBUGINFO ON}
+{$EXTENDEDSYNTAX ON}
+{$IMPORTEDDATA ON}
+{$IOCHECKS ON}
+{$LOCALSYMBOLS ON}
+{$LONGSTRINGS ON}
+{$OPENSTRINGS ON}
+{$OPTIMIZATION ON}
+{$OVERFLOWCHECKS OFF}
+{$RANGECHECKS OFF}
+{$REFERENCEINFO ON}
+{$SAFEDIVIDE OFF}
+{$STACKFRAMES OFF}
+{$TYPEDADDRESS OFF}
+{$VARSTRINGCHECKS ON}
+{$WRITEABLECONST OFF}
+{$MINENUMSIZE 1}
+{$IMAGEBASE $400000}
+{$DESCRIPTION 'Letras Utility - Componentes Visuais Modern SaaS Clean'}
+{$IMPLICITBUILD OFF}
+
+requires
+  rtl,
+  vcl,
+  dbrtl,
+  vcldb,
+  ibo5crt_d7,
+  ibo5art_d7,
+  ibo5vrt_d7;
+
+contains
+  uWebIcons in 'WebButton\uWebIcons.pas',
+  uWebButton in 'WebButton\uWebButton.pas',
+  uWebLabel in 'WebLabel\uWebLabel.pas',
+  uWebPanel in 'WebPanel\uWebPanel.pas',
+  uWebInput in 'WebInput\uWebInput.pas',
+  uWebIBDate in 'WebInput\uWebIBDate.pas',
+  uWebToggle in 'WebInput\uWebToggle.pas',
+  uWebTrackBar in 'WebInput\uWebTrackBar.pas',
+  uWebRadioGroup in 'WebInput\uWebRadioGroup.pas',
+  uWebGrid in 'WebGrid\uWebGrid.pas',
+  uWebListBox in 'WebGrid\uWebListBox.pas',
+  uWebCheckListBox in 'WebGrid\uWebCheckListBox.pas',
+  uWebTabBar in 'WebTabBar\uWebTabBar.pas';
+
+end.

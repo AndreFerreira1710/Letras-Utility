@@ -1,0 +1,1631 @@
+unit udmDados;
+
+interface
+
+uses
+  SysUtils, Classes, Windows, ShellAPI, IniFiles,
+  IB_Components, IB_Access, IB_Session, uCriptografia, uVMixContracts;
+
+type
+  TdmDados = class(TDataModule)
+    cnMestre: TIB_Connection;
+    IB_Transaction1: TIB_Transaction;
+    qrOperadores: TIB_Query;
+    dsOperadores: TIB_DataSource;
+    qrConfig: TIB_Query;
+    dsConfig: TIB_DataSource;
+    qrHinos: TIB_Query;
+    dsHinos: TIB_DataSource;
+    qrMaterias: TIB_Query;
+    dsMaterias: TIB_DataSource;
+    qrDestaques: TIB_Query;
+    dsDestaques: TIB_DataSource;
+    qrDedicatorias: TIB_Query;
+    procedure DataModuleCreate(Sender: TObject);
+    procedure DataModuleDestroy(Sender: TObject);
+  private
+    FIniFileName: string;
+    procedure InicializarConfigPadrao;
+  public
+    function ConectarBanco: Boolean;
+    procedure DesconectarBanco;
+    procedure CarregarConfiguracoes;
+    procedure SalvarConfiguracoes;
+    function ObterHinariosSelecionados: string;
+    procedure SalvarHinariosSelecionados(const AHinariosPipe: string);
+    function AutenticarOperador(const AUsuario, ASenha: string): Boolean;
+    function ExportarDestaqueTXT(const ATitulo, APregador, ADescricao: string; var ANomeArquivo: string): Boolean;
+    function ImportarDestaquesTXT(out AQtdImportados, AQtdAtualizados: Integer; out AErro: string): Boolean;
+    function AbrirArquivoPowerPoint(const ACaminho: string): Boolean;
+    function ReindexarHinos(out AQtd: Integer; out AErro: string): Boolean;
+    procedure ExtrairDadosNomeHino(const ANomeHino: string; out ANumero, ATituloLimpo, ANomeArquivoPPTX: string);
+    function GerarPowerPointHino(const ANomeHino, AAutor, ALetra, APastaDestino: string; out ACaminhoGerado: string; out AErro: string): Boolean;
+    function RegistrarHinoNoBanco(const ANomeHino, AAutor, ALetra, ACaminhoArquivo: string; out AErro: string): Boolean;
+    function ObterMensagemInspiradora(out ATipo, ATitulo, ARef, ATexto: string): Boolean;
+    function ObterProximoID(const AGerador: string): Integer;
+    procedure ExecutarComandoSQL(const ASQL: string);
+    procedure GravarLogSistema(const AModulo, AAcao, ADetalhes: string);
+    procedure AtualizarUltimoAcessoOperador(const AIDOperador: Integer);
+    procedure ExecutarAtualizacaoSenhaOperador(const AIDOperador: Integer; const ANovoHash: string);
+    procedure CarregarConfigVMixIni;
+    procedure SalvarConfigVMixIni;
+    function ResolverCaminhoFFmpeg: string;
+    function ResolverCaminhoFFprobe: string;
+    function VerificarPinWebController(const APinInformado: string): Boolean;
+    procedure DefinirPinWebController(const ANovoPin: string);
+    function IniFileName: string;
+  end;
+
+var
+  dmDados: TdmDados;
+  G_VMixCfg: TVMixRuntimeConfig;
+  // Variveis Globais da Sesso do Operador
+  G_UsuarioLogado: string;
+  G_NomeOperador: string;
+  G_Permissao: string;
+  G_CaminhoHinos: string;
+  G_CaminhoDestaques: string;
+  G_MonitorPadrao: Integer;
+  G_ServidorFB: string;
+  G_BancoFB: string;
+  G_UsuarioFB: string;
+  G_SenhaFB: string;
+  G_TamFontDestaques : string;
+
+implementation
+
+uses Forms, uFormAguarde, uAtualizaRelease;
+
+{$R *.dfm}
+
+const
+  FR_PRIVATE = $10;
+
+function AddFontResourceExA(name: PAnsiChar; fl: DWORD; res: Pointer): Integer; stdcall; external 'gdi32.dll';
+function RemoveFontResourceExA(name: PAnsiChar; fl: DWORD; res: Pointer): BOOL; stdcall; external 'gdi32.dll';
+
+procedure TdmDados.DataModuleCreate(Sender: TObject);
+var
+  FontPath: string;
+begin
+  // Carrega a fonte Inter dinamicamente para toda a aplicao sem necessidade de instalao no Windows
+  FontPath := ExtractFilePath(ParamStr(0)) + 'FONTS\Inter-Variable.ttf';
+  if FileExists(FontPath) then
+    AddFontResourceExA(PAnsiChar(FontPath), FR_PRIVATE, nil);
+
+  FIniFileName := ExtractFilePath(ParamStr(0)) + 'LetrasConfig.ini';
+  InicializarConfigPadrao;
+  ConectarBanco;
+end;
+
+procedure TdmDados.DataModuleDestroy(Sender: TObject);
+var
+  FontPath: string;
+begin
+  DesconectarBanco;
+
+  FontPath := ExtractFilePath(ParamStr(0)) + 'FONTS\Inter-Variable.ttf';
+  if FileExists(FontPath) then
+    RemoveFontResourceExA(PAnsiChar(FontPath), FR_PRIVATE, nil);
+end;
+
+procedure TdmDados.InicializarConfigPadrao;
+var
+  Ini: TIniFile;
+  AppDir, RawPass: string;
+begin
+  AppDir := ExtractFilePath(ParamStr(0));
+  Ini := TIniFile.Create(FIniFileName);
+  try
+    G_ServidorFB       := Ini.ReadString('DATABASE', 'Server', '127.0.0.1');
+    G_BancoFB          := Ini.ReadString('DATABASE', 'Database', AppDir + 'DATA\LETRAS.FDB');
+    G_UsuarioFB        := Ini.ReadString('DATABASE', 'User', 'SYSDBA');
+    RawPass            := Ini.ReadString('DATABASE', 'Password', 'masterkey');
+
+    // Descriptografa ou auto-criptografa a credencial no arquivo INI
+    if Copy(RawPass, 1, 4) = 'ENC:' then
+      G_SenhaFB := DescriptografarTexto(Copy(RawPass, 5, MaxInt), 'LETRAS_DB_SEC_KEY_2026')
+    else
+    begin
+      G_SenhaFB := RawPass;
+      try
+        Ini.WriteString('DATABASE', 'Password', 'ENC:' + CriptografarTexto(RawPass, 'LETRAS_DB_SEC_KEY_2026'));
+      except
+      end;
+    end;
+
+    G_CaminhoHinos     := Ini.ReadString('PATHS', 'Hinos', AppDir + 'HINOS');
+    G_CaminhoDestaques := Ini.ReadString('PATHS', 'Destaques', AppDir + 'DESTAQUES');
+    G_MonitorPadrao    := Ini.ReadInteger('PROJECTION', 'DefaultMonitor', 0);
+    G_TamFontDestaques := Ini.ReadString('FONT', 'Tamanho Fonte Destaques', '0');
+  finally
+    Ini.Free;
+  end;
+
+  // Garante que caminhos relativos do Firebird sejam expandidos com o caminho completo local
+  if not ((Length(G_BancoFB) >= 2) and (G_BancoFB[2] = ':')) then
+    G_BancoFB := ExpandFileName(AppDir + G_BancoFB);
+
+  if not ((Length(G_CaminhoHinos) >= 2) and (G_CaminhoHinos[2] = ':')) then
+    G_CaminhoHinos := ExpandFileName(AppDir + G_CaminhoHinos);
+
+  if not ((Length(G_CaminhoDestaques) >= 2) and (G_CaminhoDestaques[2] = ':')) then
+    G_CaminhoDestaques := ExpandFileName(AppDir + G_CaminhoDestaques);
+
+  CarregarConfigVMixIni;
+end;
+
+function TdmDados.ConectarBanco: Boolean;
+begin
+  Result := False;
+  try
+    if cnMestre.Connected then
+      cnMestre.Disconnect;
+
+    cnMestre.Protocol := cpTCP_IP;
+    cnMestre.Server   := G_ServidorFB;
+    cnMestre.Path     := G_BancoFB;
+    cnMestre.Username := G_UsuarioFB;
+    cnMestre.Password := G_SenhaFB;
+    // Delphi 7 trabalha com strings ANSI (Windows-1252); o Firebird converte para o charset das colunas
+    cnMestre.CharSet  := 'WIN1252';
+
+    cnMestre.Connect;
+    Result := cnMestre.Connected;
+
+    if Result then
+    begin
+      // Executa a verificacao e atualizacao automatica sequencial das releases no banco
+      // ANTES de abrir qualquer tabela/dataset ou tentar ler configuracoes/operadores
+      ExecutarAtualizacaoReleases;
+
+      // Vincula os generators aos datasets
+      if qrMaterias.GeneratorLinks.Count = 0 then
+        qrMaterias.GeneratorLinks.Add('MATERIAS.ID_MATERIA=GEN_MATERIAS_ID');
+      if qrDestaques.GeneratorLinks.Count = 0 then
+        qrDestaques.GeneratorLinks.Add('DESTAQUES.ID_DESTAQUE=GEN_DESTAQUES_ID');
+      if qrOperadores.GeneratorLinks.Count = 0 then
+        qrOperadores.GeneratorLinks.Add('OPERADORES.ID_OPERADOR=GEN_OPERADORES_ID');
+      if qrHinos.GeneratorLinks.Count = 0 then
+        qrHinos.GeneratorLinks.Add('HINOS.ID_HINO=GEN_HINOS_ID');
+      if qrDedicatorias.GeneratorLinks.Count = 0 then
+        qrDedicatorias.GeneratorLinks.Add('DEDICATORIAS.ID_DEDICATORIA=GEN_DEDICATORIAS_ID');
+
+      CarregarConfiguracoes;
+      qrDedicatorias.Open;
+      qrHinos.Open;
+      qrMaterias.Open;
+      qrDestaques.Open;
+      qrOperadores.Open;
+      if qrOperadores.FindField('SENHA') <> nil then
+        qrOperadores.FieldByName('SENHA').Visible := False;
+    end;
+  except
+    on E: Exception do
+    begin
+      Result := False;
+    end;
+  end;
+end;
+
+procedure TdmDados.DesconectarBanco;
+begin
+  try
+    if qrConfig.Active then qrConfig.Close;
+    if qrOperadores.Active then qrOperadores.Close;
+    if qrHinos.Active then qrHinos.Close;
+    if qrMaterias.Active then qrMaterias.Close;
+    if qrDestaques.Active then qrDestaques.Close;
+    if qrDedicatorias.Active then qrDedicatorias.Close;
+
+    if IB_Transaction1.InTransaction then
+      IB_Transaction1.Commit;
+
+    if cnMestre.Connected then
+      cnMestre.Disconnect;
+  except
+  end;
+end;
+
+procedure TdmDados.CarregarConfiguracoes;
+begin
+  try
+    if not cnMestre.Connected then Exit;
+
+    qrConfig.Close;
+    qrConfig.Open;
+    if not qrConfig.IsEmpty then
+    begin
+      if Trim(qrConfig.FieldByName('CAMINHO_HINOS').AsString) <> '' then
+        G_CaminhoHinos := qrConfig.FieldByName('CAMINHO_HINOS').AsString;
+      if Trim(qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString) <> '' then
+        G_CaminhoDestaques := qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString;
+      // Caminhos relativos sao resolvidos a partir da pasta do executavel
+      if not ((Length(G_CaminhoHinos) >= 2) and ((G_CaminhoHinos[2] = ':') or (G_CaminhoHinos[1] = '\\'))) then
+        G_CaminhoHinos := ExpandFileName(ExtractFilePath(ParamStr(0)) + G_CaminhoHinos);
+      if not ((Length(G_CaminhoDestaques) >= 2) and ((G_CaminhoDestaques[2] = ':') or (G_CaminhoDestaques[1] = '\\'))) then
+        G_CaminhoDestaques := ExpandFileName(ExtractFilePath(ParamStr(0)) + G_CaminhoDestaques);
+      G_MonitorPadrao := qrConfig.FieldByName('MONITOR_PADRAO').AsInteger;
+    end;
+  except
+  end;
+end;
+
+procedure TdmDados.SalvarConfiguracoes;
+var
+  Ini: TIniFile;
+begin
+  try
+    Ini := TIniFile.Create(FIniFileName);
+    try
+      Ini.WriteString('DATABASE', 'Server', G_ServidorFB);
+      Ini.WriteString('DATABASE', 'Database', G_BancoFB);
+      Ini.WriteString('PATHS', 'Hinos', G_CaminhoHinos);
+      Ini.WriteString('PATHS', 'Destaques', G_CaminhoDestaques);
+      Ini.WriteInteger('PROJECTION', 'DefaultMonitor', G_MonitorPadrao);
+      Ini.WriteString('FONT', 'Tamanho Fonte Destaques', G_TamFontDestaques);
+    finally
+      Ini.Free;
+    end;
+
+    if cnMestre.Connected then
+    begin
+      qrConfig.Close;
+      qrConfig.Open;
+      if qrConfig.IsEmpty then
+      begin
+        qrConfig.Insert;
+        qrConfig.FieldByName('ID_CONFIG').AsInteger := 1;
+      end
+      else
+        qrConfig.Edit;
+
+      qrConfig.FieldByName('CAMINHO_HINOS').AsString := G_CaminhoHinos;
+      qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString := G_CaminhoDestaques;
+      qrConfig.FieldByName('MONITOR_PADRAO').AsInteger := G_MonitorPadrao;
+      qrConfig.FieldByName('TAM_FONT_DESTAQUES').AsString := G_TamFontDestaques;
+      qrConfig.Post;
+      IB_Transaction1.CommitRetaining;
+    end;
+    SalvarConfigVMixIni;
+  except
+  end;
+end;
+
+function TdmDados.ObterHinariosSelecionados: string;
+var
+  qr: TIB_Query;
+  Ini: TIniFile;
+begin
+  Result := '';
+  try
+    if cnMestre.Connected then
+    begin
+      qr := TIB_Query.Create(nil);
+      try
+        qr.IB_Connection := cnMestre;
+        qr.IB_Transaction := IB_Transaction1;
+        qr.SQL.Text := 'SELECT HINARIOS_SELECIONADOS FROM CONFIGURACOES WHERE ID_CONFIG = 1';
+        try
+          qr.Open;
+          if not qr.IsEmpty then
+            Result := Trim(qr.FieldByName('HINARIOS_SELECIONADOS').AsString);
+          qr.Close;
+        except
+        end;
+      finally
+        qr.Free;
+      end;
+    end;
+  except
+  end;
+
+  if Result = '' then
+  begin
+    try
+      Ini := TIniFile.Create(FIniFileName);
+      try
+        Result := Trim(Ini.ReadString('FILTROS_HINOS', 'HinariosSelecionados', ''));
+      finally
+        Ini.Free;
+      end;
+    except
+    end;
+  end;
+end;
+
+procedure TdmDados.SalvarHinariosSelecionados(const AHinariosPipe: string);
+var
+  qr: TIB_Query;
+  Ini: TIniFile;
+begin
+  try
+    Ini := TIniFile.Create(FIniFileName);
+    try
+      Ini.WriteString('FILTROS_HINOS', 'HinariosSelecionados', AHinariosPipe);
+    finally
+      Ini.Free;
+    end;
+  except
+  end;
+
+  try
+    if cnMestre.Connected then
+    begin
+      qr := TIB_Query.Create(nil);
+      try
+        qr.IB_Connection := cnMestre;
+        qr.IB_Transaction := IB_Transaction1;
+        qr.SQL.Text := 'UPDATE CONFIGURACOES SET HINARIOS_SELECIONADOS = :H WHERE ID_CONFIG = 1';
+        qr.ParamByName('H').AsString := AHinariosPipe;
+        qr.ExecSQL;
+        if IB_Transaction1.InTransaction then
+          IB_Transaction1.CommitRetaining;
+      finally
+        qr.Free;
+      end;
+    end;
+  except
+  end;
+end;
+
+function TdmDados.AutenticarOperador(const AUsuario, ASenha: string): Boolean;
+var
+  qrAuth: TIB_Query;
+  SenhaArmazenada, NovoHash: string;
+  IDOp: Integer;
+begin
+  Result := False;
+  if not cnMestre.Connected then
+  begin
+    if not ConectarBanco then Exit;
+  end;
+
+  qrAuth := TIB_Query.Create(nil);
+  try
+    qrAuth.IB_Connection := cnMestre;
+    qrAuth.IB_Transaction := IB_Transaction1;
+    qrAuth.SQL.Text := 'SELECT ID_OPERADOR, NOME, USUARIO, SENHA, PERMISSAO, ATIVO ' +
+                       'FROM OPERADORES ' +
+                       'WHERE UPPER(USUARIO) = :P_USER AND ATIVO = ''S''';
+    qrAuth.ParamByName('P_USER').AsString := UpperCase(Trim(AUsuario));
+    qrAuth.Open;
+
+    if not qrAuth.IsEmpty then
+    begin
+      IDOp := qrAuth.FieldByName('ID_OPERADOR').AsInteger;
+      SenhaArmazenada := qrAuth.FieldByName('SENHA').AsString;
+
+      if VerificarSenha(ASenha, SenhaArmazenada) then
+      begin
+        G_UsuarioLogado := qrAuth.FieldByName('USUARIO').AsString;
+        G_NomeOperador  := qrAuth.FieldByName('NOME').AsString;
+        G_Permissao     := qrAuth.FieldByName('PERMISSAO').AsString;
+        Result := True;
+
+        // Migracao transparente: se for senha em texto claro legado, calcula o hash com salt individual e persiste
+        if not EhHashSenhaValido(SenhaArmazenada) then
+        begin
+          NovoHash := GerarHashSenha(Trim(ASenha));
+          ExecutarAtualizacaoSenhaOperador(IDOp, NovoHash);
+          GravarLogSistema('SEGURANCA', 'UPGRADE_HASH_SENHA',
+            'Senha legada do operador ' + G_UsuarioLogado + ' migrada para SHA-256 com Salt individual.');
+        end;
+
+        AtualizarUltimoAcessoOperador(IDOp);
+        GravarLogSistema('AUTENTICACAO', 'LOGIN_SUCESSO',
+          'Operador autenticado com sucesso: ' + G_UsuarioLogado + ' (Perfil: ' + G_Permissao + ')');
+      end
+      else
+      begin
+        GravarLogSistema('AUTENTICACAO', 'LOGIN_FALHA',
+          'Senha incorreta para operador: ' + UpperCase(Trim(AUsuario)));
+      end;
+    end
+    else
+    begin
+      GravarLogSistema('AUTENTICACAO', 'LOGIN_FALHA',
+        'Tentativa de login para usuario inexistente ou inativo: ' + UpperCase(Trim(AUsuario)));
+    end;
+    qrAuth.Close;
+  finally
+    qrAuth.Free;
+  end;
+end;
+
+procedure TdmDados.GravarLogSistema(const AModulo, AAcao, ADetalhes: string);
+var
+  qrLog: TIB_DSQL;
+  TransLog: TIB_Transaction;
+  Usuario: string;
+begin
+  if not cnMestre.Connected then Exit;
+
+  Usuario := Trim(G_UsuarioLogado);
+  if Usuario = '' then
+    Usuario := 'SISTEMA';
+
+  TransLog := TIB_Transaction.Create(nil);
+  try
+    TransLog.IB_Connection := cnMestre;
+    TransLog.Isolation := tiCommitted;
+
+    qrLog := TIB_DSQL.Create(nil);
+    try
+      qrLog.IB_Connection := cnMestre;
+      qrLog.IB_Transaction := TransLog;
+      qrLog.SQL.Text :=
+        'INSERT INTO LOG_SISTEMA (DATA_HORA, USUARIO, MODULO, ACAO, DETALHES) ' +
+        'VALUES (CURRENT_TIMESTAMP, :P_USER, :P_MODULO, :P_ACAO, :P_DETALHES)';
+      qrLog.ParamByName('P_USER').AsString := Copy(Usuario, 1, 50);
+      qrLog.ParamByName('P_MODULO').AsString := Copy(AModulo, 1, 50);
+      qrLog.ParamByName('P_ACAO').AsString := Copy(AAcao, 1, 100);
+      qrLog.ParamByName('P_DETALHES').AsString := ADetalhes;
+
+      try
+        qrLog.Execute;
+        TransLog.Commit;
+      except
+        if TransLog.InTransaction then
+          TransLog.Rollback;
+      end;
+    finally
+      qrLog.Free;
+    end;
+  finally
+    TransLog.Free;
+  end;
+end;
+
+procedure TdmDados.AtualizarUltimoAcessoOperador(const AIDOperador: Integer);
+var
+  dsql: TIB_DSQL;
+  Trans: TIB_Transaction;
+begin
+  if (not cnMestre.Connected) or (AIDOperador <= 0) then Exit;
+  Trans := TIB_Transaction.Create(nil);
+  try
+    Trans.IB_Connection := cnMestre;
+    Trans.Isolation := tiCommitted;
+    dsql := TIB_DSQL.Create(nil);
+    try
+      dsql.IB_Connection := cnMestre;
+      dsql.IB_Transaction := Trans;
+      dsql.SQL.Text := 'UPDATE OPERADORES SET ULTIMO_ACESSO = CURRENT_TIMESTAMP WHERE ID_OPERADOR = :P_ID';
+      dsql.ParamByName('P_ID').AsInteger := AIDOperador;
+      try
+        dsql.Execute;
+        Trans.Commit;
+      except
+        if Trans.InTransaction then Trans.Rollback;
+      end;
+    finally
+      dsql.Free;
+    end;
+  finally
+    Trans.Free;
+  end;
+end;
+
+procedure TdmDados.ExecutarAtualizacaoSenhaOperador(const AIDOperador: Integer; const ANovoHash: string);
+var
+  dsql: TIB_DSQL;
+  Trans: TIB_Transaction;
+begin
+  if (not cnMestre.Connected) or (AIDOperador <= 0) then Exit;
+  Trans := TIB_Transaction.Create(nil);
+  try
+    Trans.IB_Connection := cnMestre;
+    Trans.Isolation := tiCommitted;
+    dsql := TIB_DSQL.Create(nil);
+    try
+      dsql.IB_Connection := cnMestre;
+      dsql.IB_Transaction := Trans;
+      dsql.SQL.Text := 'UPDATE OPERADORES SET SENHA = :P_SENHA WHERE ID_OPERADOR = :P_ID';
+      dsql.ParamByName('P_SENHA').AsString := ANovoHash;
+      dsql.ParamByName('P_ID').AsInteger := AIDOperador;
+      try
+        dsql.Execute;
+        Trans.Commit;
+      except
+        if Trans.InTransaction then Trans.Rollback;
+      end;
+    finally
+      dsql.Free;
+    end;
+  finally
+    Trans.Free;
+  end;
+end;
+
+function TdmDados.ExportarDestaqueTXT(const ATitulo, APregador, ADescricao: string; var ANomeArquivo: string): Boolean;
+var
+  Texto: TStringList;
+  CaminhoPasta, NomeArquivoLimpo, CaminhoCompleto: string;
+  I: Integer;
+begin
+  Result := False;
+  CaminhoPasta := G_CaminhoDestaques;
+  if Trim(CaminhoPasta) = '' then
+    CaminhoPasta := ExtractFilePath(ParamStr(0)) + 'DESTAQUES';
+
+  if not DirectoryExists(CaminhoPasta) then
+    ForceDirectories(CaminhoPasta);
+
+  // Se ja possui um arquivo TXT vinculado, reutiliza o mesmo arquivo e apenas grava as alteracoes
+  if Trim(ANomeArquivo) <> '' then
+  begin
+    ANomeArquivo := ExtractFileName(Trim(ANomeArquivo));
+    if ExtractFileExt(ANomeArquivo) = '' then
+      ANomeArquivo := ANomeArquivo + '.txt';
+  end
+  else
+  begin
+    // Primeiro salvamento: gera o nome inicial unico baseado no timestamp e titulo
+    NomeArquivoLimpo := FormatDateTime('yyyy-mm-dd_hhnn', Now) + ' - ' + ATitulo;
+    // Substitui caracteres invalidos para nome de arquivo
+    for I := 1 to Length(NomeArquivoLimpo) do
+    begin
+      if NomeArquivoLimpo[I] in ['\', '/', ':', '*', '?', '"', '<', '>', '|'] then
+        NomeArquivoLimpo[I] := '_';
+    end;
+    ANomeArquivo := NomeArquivoLimpo + '.txt';
+  end;
+
+  CaminhoCompleto := IncludeTrailingPathDelimiter(CaminhoPasta) + ANomeArquivo;
+
+  Texto := TStringList.Create;
+  try
+    Texto.Add('================================================================================');
+    Texto.Add('  IGREJA EVANG'#201'LICA TABERN'#193'CULO CRISTO - UBERL'#194'NDIA/MG');
+    Texto.Add('  LETRAS UTILITY - DESTAQUES DO CULTO');
+    Texto.Add('================================================================================');
+    Texto.Add('T'#237'tulo: ' + ATitulo);
+    Texto.Add('Data de Registro: ' + FormatDateTime('dd/mm/yyyy hh:nn:ss', Now));
+    Texto.Add('Pregador / Obreiro: ' + APregador);
+    Texto.Add('Operador de Letras: ' + G_NomeOperador + ' (' + G_UsuarioLogado + ')');
+    Texto.Add('--------------------------------------------------------------------------------');
+    Texto.Add('DESTAQUES E RESUMO DO CULTO:');
+    Texto.Add('--------------------------------------------------------------------------------');
+    Texto.Add(ADescricao);
+    Texto.Add('');
+    Texto.Add('================================================================================');
+    Texto.SaveToFile(CaminhoCompleto);
+    Result := FileExists(CaminhoCompleto);
+  finally
+    Texto.Free;
+  end;
+end;
+
+function NormalizarTextoUTF8OuAnsi(const S: string): string;
+var
+  W: WideString;
+  TemUTF8, InvalidoUTF8: Boolean;
+  I, Len, Extra: Integer;
+  B: Byte;
+begin
+  Result := S;
+  if Result = '' then Exit;
+
+  // Remove BOM UTF-8 se presente
+  if (Length(Result) >= 3) and (Result[1] = #$EF) and (Result[2] = #$BB) and (Result[3] = #$BF) then
+    Delete(Result, 1, 3);
+
+  TemUTF8 := False;
+  InvalidoUTF8 := False;
+  Extra := 0;
+  I := 1;
+  Len := Length(Result);
+  while I <= Len do
+  begin
+    B := Byte(Result[I]);
+    if B >= $80 then
+    begin
+      if (B and $E0) = $C0 then
+        Extra := 1
+      else if (B and $F0) = $E0 then
+        Extra := 2
+      else if (B and $F8) = $F0 then
+        Extra := 3
+      else
+      begin
+        InvalidoUTF8 := True;
+        Break;
+      end;
+
+      if I + Extra > Len then
+      begin
+        InvalidoUTF8 := True;
+        Break;
+      end;
+
+      while Extra > 0 do
+      begin
+        Inc(I);
+        if (Byte(Result[I]) and $C0) <> $80 then
+        begin
+          InvalidoUTF8 := True;
+          Break;
+        end;
+        Dec(Extra);
+      end;
+      if InvalidoUTF8 then Break;
+      TemUTF8 := True;
+    end;
+    Inc(I);
+  end;
+
+  if TemUTF8 and (not InvalidoUTF8) then
+  begin
+    W := UTF8Decode(Result);
+    if W <> '' then
+      Result := AnsiString(W);
+  end;
+end;
+
+function ExtrairDataDoArquivoOuTexto(const ADataTexto, ANomeArquivo: string; AFallbackDate: TDateTime): TDateTime;
+var
+  Ano, Mes, Dia: Word;
+  S: string;
+begin
+  Result := Trunc(AFallbackDate);
+  S := Trim(ADataTexto);
+  // Tenta formato dd/mm/yyyy
+  if (Length(S) >= 10) and (S[3] in ['/', '.', '-']) and (S[6] in ['/', '.', '-']) then
+  begin
+    Dia := StrToIntDef(Copy(S, 1, 2), 0);
+    Mes := StrToIntDef(Copy(S, 4, 2), 0);
+    Ano := StrToIntDef(Copy(S, 7, 4), 0);
+    if (Ano >= 1990) and (Mes in [1..12]) and (Dia in [1..31]) then
+    begin
+      try
+        Result := EncodeDate(Ano, Mes, Dia);
+        Exit;
+      except
+      end;
+    end;
+  end;
+
+  // Tenta formato yyyy-mm-dd no inicio do nome do arquivo (Ex: 2026-11-04_1957 - ...)
+  S := Trim(ANomeArquivo);
+  if (Length(S) >= 10) and (S[5] in ['-', '.', '_']) and (S[8] in ['-', '.', '_']) then
+  begin
+    Ano := StrToIntDef(Copy(S, 1, 4), 0);
+    Mes := StrToIntDef(Copy(S, 6, 2), 0);
+    Dia := StrToIntDef(Copy(S, 9, 2), 0);
+    if (Ano >= 1990) and (Mes in [1..12]) and (Dia in [1..31]) then
+    begin
+      try
+        Result := EncodeDate(Ano, Mes, Dia);
+        Exit;
+      except
+      end;
+    end;
+  end;
+end;
+
+function TdmDados.ImportarDestaquesTXT(out AQtdImportados, AQtdAtualizados: Integer; out AErro: string): Boolean;
+var
+  Pasta, NomeArq, CaminhoArq, Linha, LinhaTrim: string;
+  TitExtraido, PregExtraido, DataTxtExtraida, CorpoExtraido: string;
+  DataCulto: TDateTime;
+  SR: TSearchRec;
+  Linhas, CorpoLinhas: TStringList;
+  I, IdxInicioCorpo, IdxFimCorpo, IdExistente, NovoId: Integer;
+  TemCabecalhoSistema: Boolean;
+  qrBusca, qrWrite: TIB_Query;
+begin
+  Result := False;
+  AQtdImportados := 0;
+  AQtdAtualizados := 0;
+  AErro := '';
+
+  Pasta := ExcludeTrailingPathDelimiter(Trim(G_CaminhoDestaques));
+  if Pasta = '' then
+    Pasta := ExtractFilePath(ParamStr(0)) + 'DESTAQUES';
+
+  if not DirectoryExists(Pasta) then
+  begin
+    AErro := 'A pasta configurada para os Destaques n'#227'o existe:' + #13#10 + Pasta;
+    Exit;
+  end;
+
+  if not cnMestre.Connected then
+  begin
+    AErro := 'Sem conex'#227'o com o banco de dados Firebird.';
+    Exit;
+  end;
+
+  ExibirAguarde(True, 'Importando Destaques em TXT...',
+    'Lendo arquivos de anota'#231#245'es da pasta "' + Pasta + '"...');
+  Linhas := TStringList.Create;
+  CorpoLinhas := TStringList.Create;
+  qrBusca := TIB_Query.Create(nil);
+  qrWrite := TIB_Query.Create(nil);
+  try
+    qrBusca.IB_Connection := cnMestre;
+    qrBusca.IB_Transaction := IB_Transaction1;
+    qrWrite.IB_Connection := cnMestre;
+    qrWrite.IB_Transaction := IB_Transaction1;
+
+    if FindFirst(IncludeTrailingPathDelimiter(Pasta) + '*.txt', faAnyFile, SR) = 0 then
+    begin
+      try
+        repeat
+          if (SR.Attr and faDirectory) <> 0 then
+            Continue;
+
+          NomeArq := SR.Name;
+          CaminhoArq := IncludeTrailingPathDelimiter(Pasta) + NomeArq;
+          AtualizarAguarde('Importando Destaques em TXT...', 'Processando arquivo: ' + NomeArq);
+
+          Linhas.Clear;
+          CorpoLinhas.Clear;
+          Linhas.LoadFromFile(CaminhoArq);
+          Linhas.Text := NormalizarTextoUTF8OuAnsi(Linhas.Text);
+
+          TitExtraido := '';
+          PregExtraido := '';
+          DataTxtExtraida := '';
+          TemCabecalhoSistema := False;
+          IdxInicioCorpo := 0;
+
+          for I := 0 to Linhas.Count - 1 do
+          begin
+            Linha := Linhas[I];
+            LinhaTrim := Trim(Linha);
+
+            if (Pos('Título:', LinhaTrim) = 1) or (Pos('Titulo:', LinhaTrim) = 1) or (Pos('Ttulo:', LinhaTrim) = 1) then
+              TitExtraido := Trim(Copy(LinhaTrim, Pos(':', LinhaTrim) + 1, MaxInt))
+            else if Pos('Data de Registro:', LinhaTrim) = 1 then
+              DataTxtExtraida := Trim(Copy(LinhaTrim, Pos(':', LinhaTrim) + 1, MaxInt))
+            else if Pos('Pregador / Obreiro:', LinhaTrim) = 1 then
+              PregExtraido := Trim(Copy(LinhaTrim, Pos(':', LinhaTrim) + 1, MaxInt))
+            else if Pos('DESTAQUES E RESUMO DO CULTO:', UpperCase(LinhaTrim)) > 0 then
+            begin
+              TemCabecalhoSistema := True;
+              IdxInicioCorpo := I + 1;
+              if (IdxInicioCorpo < Linhas.Count) and (Pos('---', Trim(Linhas[IdxInicioCorpo])) = 1) then
+                Inc(IdxInicioCorpo);
+              Break;
+            end;
+          end;
+
+          if TemCabecalhoSistema then
+          begin
+            IdxFimCorpo := Linhas.Count - 1;
+            while (IdxFimCorpo >= IdxInicioCorpo) and
+                  ((Trim(Linhas[IdxFimCorpo]) = '') or (Pos('========', Trim(Linhas[IdxFimCorpo])) = 1)) do
+              Dec(IdxFimCorpo);
+
+            for I := IdxInicioCorpo to IdxFimCorpo do
+              CorpoLinhas.Add(Linhas[I]);
+            CorpoExtraido := CorpoLinhas.Text;
+          end
+          else
+          begin
+            CorpoExtraido := Linhas.Text;
+          end;
+
+          // Se nao tinha titulo no cabecalho, extrai do nome do arquivo
+          if Trim(TitExtraido) = '' then
+          begin
+            TitExtraido := ChangeFileExt(NomeArq, '');
+            // Remove prefixo yyyy-mm-dd_hhnn - se existir
+            if (Length(TitExtraido) > 18) and (TitExtraido[5] = '-') and (TitExtraido[8] = '-') and
+               (Pos(' - ', TitExtraido) in [14..20]) then
+              TitExtraido := Trim(Copy(TitExtraido, Pos(' - ', TitExtraido) + 3, MaxInt));
+          end;
+
+          if Trim(TitExtraido) = '' then
+            TitExtraido := ChangeFileExt(NomeArq, '');
+
+          DataCulto := ExtrairDataDoArquivoOuTexto(DataTxtExtraida, NomeArq, FileDateToDateTime(SR.Time));
+
+          // Verifica se ja existe pelo nome do arquivo TXT ou pelo mesmo Titulo
+          IdExistente := 0;
+          qrBusca.Close;
+          qrBusca.SQL.Text := 'SELECT FIRST 1 ID_DESTAQUE FROM DESTAQUES WHERE UPPER(ARQUIVO_TXT) = :P_ARQ OR UPPER(TITULO) = :P_TIT';
+          qrBusca.ParamByName('P_ARQ').AsString := UpperCase(Copy(NomeArq, 1, 255));
+          qrBusca.ParamByName('P_TIT').AsString := UpperCase(Copy(TitExtraido, 1, 150));
+          qrBusca.Open;
+          if not qrBusca.IsEmpty then
+            IdExistente := qrBusca.FieldByName('ID_DESTAQUE').AsInteger;
+          qrBusca.Close;
+
+          if IdExistente > 0 then
+          begin
+            qrWrite.SQL.Text :=
+              'UPDATE DESTAQUES SET TITULO = :P_TIT, PREGADOR = :P_PREG, DESCRICAO = :P_DESC, ' +
+              'DATA_CULTO = :P_DATA, ARQUIVO_TXT = :P_ARQ WHERE ID_DESTAQUE = :P_ID';
+            qrWrite.ParamByName('P_ID').AsInteger := IdExistente;
+            qrWrite.ParamByName('P_TIT').AsString := Copy(TitExtraido, 1, 150);
+            qrWrite.ParamByName('P_PREG').AsString := Copy(PregExtraido, 1, 150);
+            qrWrite.ParamByName('P_DESC').AsString := TrimRight(CorpoExtraido);
+            qrWrite.ParamByName('P_DATA').AsDateTime := DataCulto;
+            qrWrite.ParamByName('P_ARQ').AsString := Copy(NomeArq, 1, 255);
+            qrWrite.ExecSQL;
+            Inc(AQtdAtualizados);
+          end
+          else
+          begin
+            NovoId := ObterProximoID('GEN_DESTAQUES_ID');
+            qrWrite.SQL.Text :=
+              'INSERT INTO DESTAQUES (ID_DESTAQUE, TITULO, PREGADOR, DESCRICAO, DATA_CULTO, DATA_CADASTRO, ARQUIVO_TXT) ' +
+              'VALUES (:P_ID, :P_TIT, :P_PREG, :P_DESC, :P_DATA, CURRENT_TIMESTAMP, :P_ARQ)';
+            qrWrite.ParamByName('P_ID').AsInteger := NovoId;
+            qrWrite.ParamByName('P_TIT').AsString := Copy(TitExtraido, 1, 150);
+            qrWrite.ParamByName('P_PREG').AsString := Copy(PregExtraido, 1, 150);
+            qrWrite.ParamByName('P_DESC').AsString := TrimRight(CorpoExtraido);
+            qrWrite.ParamByName('P_DATA').AsDateTime := DataCulto;
+            qrWrite.ParamByName('P_ARQ').AsString := Copy(NomeArq, 1, 255);
+            qrWrite.ExecSQL;
+            Inc(AQtdImportados);
+          end;
+        until FindNext(SR) <> 0;
+      finally
+        SysUtils.FindClose(SR);
+      end;
+    end;
+
+    IB_Transaction1.CommitRetaining;
+    if qrDestaques.Active then
+    begin
+      qrDestaques.Close;
+      qrDestaques.Open;
+    end
+    else
+      qrDestaques.Open;
+
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      AErro := E.Message;
+      Result := False;
+    end;
+  end;
+
+  qrWrite.Free;
+  qrBusca.Free;
+  CorpoLinhas.Free;
+  Linhas.Free;
+  ExibirAguarde(False);
+end;
+
+function TdmDados.AbrirArquivoPowerPoint(const ACaminho: string): Boolean;
+var
+  CaminhoFinal: string;
+  Res: Cardinal;
+begin
+  Result := False;
+  if FileExists(ACaminho) then
+    CaminhoFinal := ACaminho
+  else if FileExists(IncludeTrailingPathDelimiter(G_CaminhoHinos) + ACaminho) then
+    CaminhoFinal := IncludeTrailingPathDelimiter(G_CaminhoHinos) + ACaminho
+  else
+  begin
+    // Tenta caminho relativo com base no diretorio da aplicacao
+    CaminhoFinal := ExtractFilePath(ParamStr(0)) + ACaminho;
+    if not FileExists(CaminhoFinal) then
+    begin
+      // Tenta com base na pasta configurada de Hinos
+      CaminhoFinal := IncludeTrailingPathDelimiter(G_CaminhoHinos) + ExtractFileName(ACaminho);
+    end;
+  end;
+
+  if FileExists(CaminhoFinal) then
+  begin
+    Res := ShellExecute(0, 'open', PChar(CaminhoFinal), nil, nil, SW_SHOWNORMAL);
+    Result := (Res > 32);
+  end;
+end;
+
+function TdmDados.ReindexarHinos(out AQtd: Integer; out AErro: string): Boolean;
+var
+  Script, Tmp, Pasta, Cmd: string;
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  Cod: Cardinal;
+  Linhas: TStringList;
+  Campos: array[0..5] of string;
+  I, J, K, N: Integer;
+  Linha: string;
+  qr: TIB_Query;
+begin
+  Result := False;
+  AQtd := 0;
+  AErro := '';
+
+  Script := ExtractFilePath(ParamStr(0)) + 'index_hinos.ps1';
+  Pasta := ExcludeTrailingPathDelimiter(Trim(G_CaminhoHinos));
+  if not FileExists(Script) then
+  begin
+    AErro := 'Arquivo index_hinos.ps1 nao encontrado na pasta do sistema.';
+    Exit;
+  end;
+  if (Pasta = '') or not DirectoryExists(Pasta) then
+  begin
+    AErro := 'A pasta dos hinos nao existe: ' + Pasta;
+    Exit;
+  end;
+  if not cnMestre.Connected then
+  begin
+    AErro := 'Sem conexao com o banco de dados.';
+    Exit;
+  end;
+
+  SetLength(Tmp, MAX_PATH + 1);
+  SetLength(Tmp, GetTempPath(MAX_PATH, PChar(Tmp)));
+  Tmp := IncludeTrailingPathDelimiter(Tmp) + 'letras_hinos.tsv';
+  if FileExists(Tmp) then
+    SysUtils.DeleteFile(Tmp);
+
+  Cmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + Script +
+         '" -Pasta "' + Pasta + '" -Saida "' + Tmp + '"';
+  FillChar(SI, SizeOf(SI), 0);
+  SI.cb := SizeOf(SI);
+  SI.dwFlags := STARTF_USESHOWWINDOW;
+  SI.wShowWindow := SW_HIDE;
+  if not CreateProcess(nil, PChar(Cmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, SI, PI) then
+  begin
+    AErro := 'Nao foi possivel executar o PowerShell.';
+    Exit;
+  end;
+  ExibirAguarde(True, 'Sincronizando e Indexando Hinos...',
+    'Lendo apresenta'#231#245'es PowerPoint (.pptx) da pasta configurada...');
+  try
+    try
+      while WaitForSingleObject(PI.hProcess, 35) = WAIT_TIMEOUT do
+      begin
+        if FormAguarde <> nil then
+          FormAguarde.AvancarAnimacao
+        else
+          Application.ProcessMessages;
+      end;
+      GetExitCodeProcess(PI.hProcess, Cod);
+    finally
+      CloseHandle(PI.hProcess);
+      CloseHandle(PI.hThread);
+    end;
+
+    if not FileExists(Tmp) then
+    begin
+      AErro := 'A leitura dos arquivos PowerPoint falhou.';
+      Exit;
+    end;
+
+    AtualizarAguarde('Gravando Hinos no Banco de Dados...',
+      'Atualizando '#237'ndice de busca r'#225'pida no Firebird...');
+
+    Linhas := TStringList.Create;
+    qr := TIB_Query.Create(nil);
+    try
+      Linhas.LoadFromFile(Tmp);
+
+      if qrHinos.Active then
+        qrHinos.Close;
+      if IB_Transaction1.InTransaction then
+        IB_Transaction1.Commit;
+
+      qr.IB_Connection := cnMestre;
+      qr.IB_Transaction := IB_Transaction1;
+      try
+        qr.SQL.Text := 'DELETE FROM HINOS';
+        qr.ExecSQL;
+        qr.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) ' +
+                       'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA)';
+        for I := 0 to Linhas.Count - 1 do
+        begin
+          if (I mod 25 = 0) and (FormAguarde <> nil) then
+          begin
+            AtualizarAguarde('Gravando Hinos no Banco de Dados...',
+              Format('Indexando hino %d de %d...', [I + 1, Linhas.Count]));
+          end;
+
+          Linha := Linhas[I];
+          if Trim(Linha) = '' then
+            Continue;
+          // separa os 6 campos delimitados por TAB
+          for J := 0 to 5 do
+            Campos[J] := '';
+          N := 0;
+          K := 1;
+          for J := 1 to Length(Linha) do
+            if Linha[J] = #9 then
+            begin
+              if N < 5 then
+                Campos[N] := Copy(Linha, K, J - K);
+              Inc(N);
+              K := J + 1;
+            end;
+          if N <> 5 then
+            Continue;
+          Campos[5] := Copy(Linha, K, MaxInt);
+
+          qr.ParamByName('P_NUM').AsString := Campos[0];
+          qr.ParamByName('P_TIT').AsString := Campos[1];
+          qr.ParamByName('P_AUT').AsString := Campos[2];
+          qr.ParamByName('P_PASTA').AsString := Campos[3];
+          qr.ParamByName('P_CAM').AsString := Campos[4];
+          qr.ParamByName('P_LETRA').AsString := StringReplace(Campos[5], #1, #13#10, [rfReplaceAll]);
+          qr.ExecSQL;
+          Inc(AQtd);
+        end;
+        IB_Transaction1.Commit;
+        Result := True;
+      except
+        on E: Exception do
+        begin
+          AErro := E.Message;
+          if IB_Transaction1.InTransaction then
+            IB_Transaction1.Rollback;
+        end;
+      end;
+    finally
+      qr.Free;
+      Linhas.Free;
+      SysUtils.DeleteFile(Tmp);
+    end;
+
+    qrHinos.Open;
+  finally
+    ExibirAguarde(False);
+  end;
+end;
+
+procedure TdmDados.ExtrairDadosNomeHino(const ANomeHino: string; out ANumero, ATituloLimpo, ANomeArquivoPPTX: string);
+var
+  S, Digitos: string;
+  I: Integer;
+begin
+  S := Trim(ANomeHino);
+  Digitos := '';
+  I := 1;
+  while (I <= Length(S)) and (S[I] in ['0'..'9']) do
+  begin
+    Digitos := Digitos + S[I];
+    Inc(I);
+  end;
+
+  if Digitos <> '' then
+  begin
+    while Length(Digitos) < 3 do
+      Digitos := '0' + Digitos;
+    ANumero := Copy(Digitos, 1, 10);
+    ATituloLimpo := Trim(Copy(S, I, MaxInt));
+    if (ATituloLimpo <> '') and (ATituloLimpo[1] = '-') then
+      ATituloLimpo := Trim(Copy(ATituloLimpo, 2, MaxInt));
+    if SameText(Copy(ATituloLimpo, 1, 6), 'Hino -') then
+      ATituloLimpo := Trim(Copy(ATituloLimpo, 7, MaxInt));
+    if ATituloLimpo = '' then
+      ATituloLimpo := S;
+    ANomeArquivoPPTX := ANumero + ' - Hino - ' + ATituloLimpo;
+  end
+  else
+  begin
+    ANumero := '000';
+    ATituloLimpo := S;
+    if SameText(Copy(ATituloLimpo, 1, 6), 'Hino -') then
+      ATituloLimpo := Trim(Copy(ATituloLimpo, 7, MaxInt));
+    if ATituloLimpo = '' then
+      ATituloLimpo := 'NOMEAR';
+    ANomeArquivoPPTX := 'Hino - ' + ATituloLimpo;
+  end;
+
+  for I := 1 to Length(ANomeArquivoPPTX) do
+  begin
+    if ANomeArquivoPPTX[I] in ['\', '/', ':', '*', '?', '"', '<', '>', '|'] then
+      ANomeArquivoPPTX[I] := '_';
+  end;
+
+  ANomeArquivoPPTX := ANomeArquivoPPTX + '.pptx';
+end;
+
+function TdmDados.GerarPowerPointHino(const ANomeHino, AAutor, ALetra, APastaDestino: string;
+  out ACaminhoGerado: string; out AErro: string): Boolean;
+var
+  Script, Template, TmpIn, PastaFinal, Num, TitLimpo, NomeArq, Cmd, AutorFinal: string;
+  Linhas: TStringList;
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  Cod: Cardinal;
+begin
+  Result := False;
+  ACaminhoGerado := '';
+  AErro := '';
+
+  Script := ExtractFilePath(ParamStr(0)) + 'gerar_hino.ps1';
+  Template := ExtractFilePath(ParamStr(0)) + 'template_hino.pptx';
+
+  if not FileExists(Script) then
+  begin
+    AErro := 'Arquivo gerar_hino.ps1 n'#227'o encontrado na pasta do sistema.';
+    Exit;
+  end;
+
+  if not FileExists(Template) then
+  begin
+    AErro := 'Arquivo template_hino.pptx n'#227'o encontrado na pasta do sistema.';
+    Exit;
+  end;
+
+  PastaFinal := ExcludeTrailingPathDelimiter(Trim(APastaDestino));
+  if PastaFinal = '' then
+    PastaFinal := ExcludeTrailingPathDelimiter(Trim(G_CaminhoHinos));
+  if PastaFinal = '' then
+    PastaFinal := ExtractFilePath(ParamStr(0)) + 'HINOS';
+
+  if not DirectoryExists(PastaFinal) then
+  begin
+    if not ForceDirectories(PastaFinal) then
+    begin
+      AErro := 'N'#227'o foi poss'#237'vel criar a pasta de destino: ' + PastaFinal;
+      Exit;
+    end;
+  end;
+
+  ExtrairDadosNomeHino(ANomeHino, Num, TitLimpo, NomeArq);
+  ACaminhoGerado := IncludeTrailingPathDelimiter(PastaFinal) + NomeArq;
+
+  AutorFinal := Trim(AAutor);
+  if AutorFinal = '' then
+    AutorFinal := 'Desconhecido';
+
+  SetLength(TmpIn, MAX_PATH + 1);
+  SetLength(TmpIn, GetTempPath(MAX_PATH, PChar(TmpIn)));
+  TmpIn := IncludeTrailingPathDelimiter(TmpIn) + 'letras_gerar_hino.txt';
+  if FileExists(TmpIn) then
+    SysUtils.DeleteFile(TmpIn);
+
+  Linhas := TStringList.Create;
+  try
+    Linhas.Add(Trim(ANomeHino));
+    Linhas.Add(AutorFinal);
+    Linhas.Add(ACaminhoGerado);
+    Linhas.Add(ALetra);
+    Linhas.SaveToFile(TmpIn);
+  finally
+    Linhas.Free;
+  end;
+
+  if FileExists(ACaminhoGerado) then
+    SysUtils.DeleteFile(ACaminhoGerado);
+
+  Cmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + Script +
+         '" -Entrada "' + TmpIn + '"';
+
+  FillChar(SI, SizeOf(SI), 0);
+  SI.cb := SizeOf(SI);
+  SI.dwFlags := STARTF_USESHOWWINDOW;
+  SI.wShowWindow := SW_HIDE;
+
+  if not CreateProcess(nil, PChar(Cmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, SI, PI) then
+  begin
+    SysUtils.DeleteFile(TmpIn);
+    AErro := 'N'#227'o foi poss'#237'vel executar o PowerShell para gerar o arquivo .pptx.';
+    Exit;
+  end;
+
+  ExibirAguarde(True, 'Gerando Apresenta'#231#227'o PowerPoint...',
+    'Montando slides e aplicando formata'#231#227'o do hino "' + Trim(ANomeHino) + '"...');
+  try
+    try
+      while WaitForSingleObject(PI.hProcess, 35) = WAIT_TIMEOUT do
+      begin
+        if FormAguarde <> nil then
+          FormAguarde.AvancarAnimacao
+        else
+          Application.ProcessMessages;
+      end;
+      GetExitCodeProcess(PI.hProcess, Cod);
+    finally
+      CloseHandle(PI.hProcess);
+      CloseHandle(PI.hThread);
+      SysUtils.DeleteFile(TmpIn);
+    end;
+  finally
+    ExibirAguarde(False);
+  end;
+
+  if (Cod = 0) and FileExists(ACaminhoGerado) then
+    Result := True
+  else
+    AErro := 'Falha ao gerar o arquivo PowerPoint (.pptx). Verifique se o arquivo n'#227'o est'#225' aberto no PowerPoint.';
+end;
+
+function TdmDados.RegistrarHinoNoBanco(const ANomeHino, AAutor, ALetra, ACaminhoArquivo: string;
+  out AErro: string): Boolean;
+var
+  Num, TitLimpo, NomeArq, AutorFinal, PastaNome, CaminhoRel, RaizHinos, LetraLimpa: string;
+  qr: TIB_Query;
+begin
+  Result := False;
+  AErro := '';
+  if not cnMestre.Connected then
+  begin
+    AErro := 'Sem conex'#227'o com o banco de dados Firebird.';
+    Exit;
+  end;
+
+  ExtrairDadosNomeHino(ANomeHino, Num, TitLimpo, NomeArq);
+  AutorFinal := Trim(AAutor);
+  if AutorFinal = '' then
+    AutorFinal := 'Desconhecido';
+
+  RaizHinos := ExcludeTrailingPathDelimiter(Trim(G_CaminhoHinos));
+  if (RaizHinos <> '') and SameText(Copy(ACaminhoArquivo, 1, Length(RaizHinos)), RaizHinos) and
+     (Length(ACaminhoArquivo) > Length(RaizHinos) + 1) then
+  begin
+    CaminhoRel := Copy(ACaminhoArquivo, Length(RaizHinos) + 2, MaxInt);
+    PastaNome := ExtractFileDir(CaminhoRel);
+    if PastaNome = '' then
+      PastaNome := 'Geral';
+  end
+  else
+  begin
+    CaminhoRel := ACaminhoArquivo;
+    PastaNome := ExtractFileName(ExcludeTrailingPathDelimiter(ExtractFileDir(ACaminhoArquivo)));
+    if PastaNome = '' then
+      PastaNome := 'Geral';
+  end;
+
+  LetraLimpa := Trim(ALetra);
+  if Length(LetraLimpa) > 8000 then
+    LetraLimpa := Copy(LetraLimpa, 1, 8000);
+
+  qr := TIB_Query.Create(nil);
+  try
+    qr.IB_Connection := cnMestre;
+    qr.IB_Transaction := IB_Transaction1;
+    try
+      qr.SQL.Text := 'DELETE FROM HINOS WHERE UPPER(CAMINHO_ARQUIVO) = :P_CAM';
+      qr.ParamByName('P_CAM').AsString := UpperCase(Copy(CaminhoRel, 1, 300));
+      qr.ExecSQL;
+
+      qr.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) ' +
+                     'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA)';
+      qr.ParamByName('P_NUM').AsString := Copy(Num, 1, 10);
+      qr.ParamByName('P_TIT').AsString := Copy(TitLimpo, 1, 150);
+      qr.ParamByName('P_AUT').AsString := Copy(AutorFinal, 1, 150);
+      qr.ParamByName('P_PASTA').AsString := Copy(PastaNome, 1, 150);
+      qr.ParamByName('P_CAM').AsString := Copy(CaminhoRel, 1, 300);
+      qr.ParamByName('P_LETRA').AsString := LetraLimpa;
+      qr.ExecSQL;
+
+      IB_Transaction1.CommitRetaining;
+      Result := True;
+    except
+      on E: Exception do
+      begin
+        AErro := E.Message;
+      end;
+    end;
+  finally
+    qr.Free;
+  end;
+end;
+
+function TdmDados.ObterMensagemInspiradora(out ATipo, ATitulo, ARef, ATexto: string): Boolean;
+var
+  Qtd: Integer;
+  IndiceAleatorio: Integer;
+begin
+  Result := False;
+  ATipo := 'VERSICULO';
+  ATitulo := 'Versiculo do Dia';
+  ARef := 'Salmos 23:1 (ARC)';
+  ATexto := 'O SENHOR e o meu pastor; nada me faltara.';
+
+  if not qrDedicatorias.Active then
+    qrDedicatorias.Open;
+
+  if not qrDedicatorias.IsEmpty then
+  begin
+    Qtd := qrDedicatorias.RecordCount;
+    if Qtd > 0 then
+    begin
+      Randomize;
+      IndiceAleatorio := Random(Qtd);
+      qrDedicatorias.First;
+      qrDedicatorias.MoveBy(IndiceAleatorio);
+
+      ATipo   := qrDedicatorias.FieldByName('TIPO').AsString;
+      ATitulo := qrDedicatorias.FieldByName('TITULO').AsString;
+      ARef    := qrDedicatorias.FieldByName('REFERENCIA').AsString;
+      ATexto  := qrDedicatorias.FieldByName('TEXTO').AsString;
+      Result  := True;
+    end;
+  end;
+end;
+
+function TdmDados.ObterProximoID(const AGerador: string): Integer;
+var
+  qrAux: TIB_Query;
+begin
+  Result := 1;
+  qrAux := TIB_Query.Create(Self);
+  try
+    qrAux.IB_Connection := cnMestre;
+    qrAux.IB_Transaction := IB_Transaction1;
+    qrAux.SQL.Text := 'SELECT GEN_ID(' + AGerador + ', 1) AS NOVO_ID FROM RDB$DATABASE';
+    qrAux.Open;
+    if not qrAux.IsEmpty then
+      Result := qrAux.FieldByName('NOVO_ID').AsInteger;
+    qrAux.Close;
+  finally
+    qrAux.Free;
+  end;
+end;
+
+procedure TdmDados.ExecutarComandoSQL(const ASQL: string);
+var
+  qrAux: TIB_Query;
+begin
+  qrAux := TIB_Query.Create(Self);
+  try
+    qrAux.IB_Connection := cnMestre;
+    qrAux.IB_Transaction := IB_Transaction1;
+    qrAux.SQL.Text := ASQL;
+    qrAux.ExecSQL;
+  finally
+    qrAux.Free;
+  end;
+end;
+
+function IniFloatRead(Ini: TIniFile; const Sec, Key: string; const Def: Double): Double;
+var
+  S: string;
+begin
+  S := Trim(Ini.ReadString(Sec, Key, ''));
+  if S = '' then
+  begin
+    Result := Def;
+    Exit;
+  end;
+  S := StringReplace(S, '.', DecimalSeparator, [rfReplaceAll]);
+  S := StringReplace(S, ',', DecimalSeparator, [rfReplaceAll]);
+  Result := StrToFloatDef(S, Def);
+end;
+
+procedure IniFloatWrite(Ini: TIniFile; const Sec, Key: string; const Val: Double);
+var
+  S: string;
+begin
+  S := FormatFloat('0.00', Val);
+  S := StringReplace(S, ',', '.', [rfReplaceAll]);
+  Ini.WriteString(Sec, Key, S);
+end;
+
+function TdmDados.IniFileName: string;
+begin
+  Result := FIniFileName;
+end;
+
+procedure TdmDados.CarregarConfigVMixIni;
+const
+  SEC_KEY_VMIX = 'LETRAS_VMIX_SEC_KEY_2026';
+var
+  Ini: TIniFile;
+  AppDir, RawStr: string;
+begin
+  AppDir := ExtractFilePath(ParamStr(0));
+  FillChar(G_VMixCfg, SizeOf(G_VMixCfg), 0);
+
+  Ini := TIniFile.Create(FIniFileName);
+  try
+    // [MEDIA_ENGINE]
+    G_VMixCfg.FFmpegPath        := Ini.ReadString('MEDIA_ENGINE', 'FFmpegPath', '');
+    G_VMixCfg.FFprobePath       := Ini.ReadString('MEDIA_ENGINE', 'FFprobePath', '');
+    G_VMixCfg.HwDecodePreferred := Ini.ReadInteger('MEDIA_ENGINE', 'HwDecode', 1) <> 0;
+    G_VMixCfg.GpuMode           := Ini.ReadString('MEDIA_ENGINE', 'GpuMode', 'D3D9_EVR');
+    G_VMixCfg.StingerPath       := Ini.ReadString('MEDIA_ENGINE', 'StingerPath', '');
+    G_VMixCfg.StingerCutMs      := Ini.ReadInteger('MEDIA_ENGINE', 'StingerCutMs', 280);
+
+    // [AUDIO_MIXER]
+    G_VMixCfg.DuckingEnabled     := Ini.ReadInteger('AUDIO_MIXER', 'DuckingEnabled', 0) <> 0;
+    G_VMixCfg.DuckingThresholdDb := IniFloatRead(Ini, 'AUDIO_MIXER', 'DuckingThresholdDb', -28.0);
+    G_VMixCfg.DuckingReductionDb := IniFloatRead(Ini, 'AUDIO_MIXER', 'DuckingReductionDb', -10.0);
+    G_VMixCfg.VuDecayFactor      := IniFloatRead(Ini, 'AUDIO_MIXER', 'VuDecayFactor', 0.82);
+    G_VMixCfg.CaptureDeviceId    := Ini.ReadString('AUDIO_MIXER', 'CaptureDeviceId', '');
+
+    // [CAPTURE]
+    G_VMixCfg.DefaultCameraId    := Ini.ReadString('CAPTURE', 'DefaultCameraId', '');
+    G_VMixCfg.CaptureFps         := Ini.ReadInteger('CAPTURE', 'CaptureFps', 30);
+    G_VMixCfg.WindowCaptureMode  := Ini.ReadString('CAPTURE', 'WindowCaptureMode', 'PRINTWINDOW');
+
+    // [NDI_OMT]
+    G_VMixCfg.NdiOmtEnabled         := Ini.ReadInteger('NDI_OMT', 'Enabled', 0) <> 0;
+    G_VMixCfg.NdiBridgeExePath      := Ini.ReadString('NDI_OMT', 'BridgeExePath', AppDir + 'bin\LetrasNdiBridge.exe');
+    G_VMixCfg.NdiPublishName        := Ini.ReadString('NDI_OMT', 'PublishName', 'LetrasUtility-PGM');
+    G_VMixCfg.NdiPipeName           := Ini.ReadString('NDI_OMT', 'PipeName', '\\.\pipe\LetrasUtilityNDI');
+    G_VMixCfg.NdiSharedMemName      := Ini.ReadString('NDI_OMT', 'SharedMemName', 'Local\LetrasUtilityFramePGM');
+    G_VMixCfg.OmtPort               := Ini.ReadInteger('NDI_OMT', 'OmtPort', 6400);
+    G_VMixCfg.NdiDiscoveryTimeoutMs := Ini.ReadInteger('NDI_OMT', 'DiscoveryTimeoutMs', 1200);
+
+    // [STREAMING]
+    G_VMixCfg.StreamProfileName   := Ini.ReadString('STREAMING', 'ActiveProfileName', 'Gravacao Local HD (MP4)');
+    G_VMixCfg.StreamProtocol      := Ini.ReadString('STREAMING', 'Protocol', 'FILE');
+    G_VMixCfg.StreamServerUrl     := Ini.ReadString('STREAMING', 'RtmpUrl', '');
+    RawStr                        := Ini.ReadString('STREAMING', 'StreamKey', '');
+    if Copy(RawStr, 1, 4) = 'ENC:' then
+      G_VMixCfg.StreamKey := DescriptografarTexto(Copy(RawStr, 5, MaxInt), SEC_KEY_VMIX)
+    else
+      G_VMixCfg.StreamKey := RawStr;
+
+    G_VMixCfg.StreamVideoKbps    := Ini.ReadInteger('STREAMING', 'VideoBitrateKbps', 4500);
+    G_VMixCfg.StreamAudioKbps    := Ini.ReadInteger('STREAMING', 'AudioBitrateKbps', 160);
+    G_VMixCfg.StreamFps          := Ini.ReadInteger('STREAMING', 'Fps', 30);
+    G_VMixCfg.StreamWidth        := Ini.ReadInteger('STREAMING', 'Width', 1920);
+    G_VMixCfg.StreamHeight       := Ini.ReadInteger('STREAMING', 'Height', 1080);
+    G_VMixCfg.StreamPresetEncoder:= Ini.ReadString('STREAMING', 'EncoderPreset', 'veryfast');
+    G_VMixCfg.StreamHwEncoder    := Ini.ReadString('STREAMING', 'HwEncoder', 'auto');
+    G_VMixCfg.RecordFolder       := Ini.ReadString('STREAMING', 'RecordFolder', AppDir + 'RECORDINGS');
+    G_VMixCfg.RecordFormat       := Ini.ReadString('STREAMING', 'RecordFormat', 'mp4');
+
+    // [WEB_CONTROLLER]
+    G_VMixCfg.WebCtrlEnabled     := Ini.ReadInteger('WEB_CONTROLLER', 'Enabled', 0) <> 0;
+    G_VMixCfg.WebCtrlPort        := Ini.ReadInteger('WEB_CONTROLLER', 'Port', 8088);
+    G_VMixCfg.WebCtrlPinHash     := Ini.ReadString('WEB_CONTROLLER', 'PinHash', '');
+    G_VMixCfg.WebCtrlBindHost    := Ini.ReadString('WEB_CONTROLLER', 'BindHost', '0.0.0.0');
+    G_VMixCfg.WebCtrlTallyEnabled:= Ini.ReadInteger('WEB_CONTROLLER', 'TallyEnabled', 1) <> 0;
+
+    // [PTZ]
+    G_VMixCfg.PtzActiveCameraId  := Ini.ReadInteger('PTZ', 'ActiveCameraId', 1);
+    G_VMixCfg.PtzProtocol        := Ini.ReadString('PTZ', 'Protocol', 'VISCA_UDP');
+    G_VMixCfg.PtzHost            := Ini.ReadString('PTZ', 'Host', '');
+    G_VMixCfg.PtzPort            := Ini.ReadInteger('PTZ', 'Port', 52381);
+    G_VMixCfg.PtzUsername        := Ini.ReadString('PTZ', 'Username', '');
+    RawStr                       := Ini.ReadString('PTZ', 'Password', '');
+    if Copy(RawStr, 1, 4) = 'ENC:' then
+      G_VMixCfg.PtzPassword := DescriptografarTexto(Copy(RawStr, 5, MaxInt), SEC_KEY_VMIX)
+    else
+      G_VMixCfg.PtzPassword := RawStr;
+  finally
+    Ini.Free;
+  end;
+end;
+
+procedure TdmDados.SalvarConfigVMixIni;
+const
+  SEC_KEY_VMIX = 'LETRAS_VMIX_SEC_KEY_2026';
+var
+  Ini: TIniFile;
+begin
+  try
+    Ini := TIniFile.Create(FIniFileName);
+    try
+      // [MEDIA_ENGINE]
+      Ini.WriteString('MEDIA_ENGINE', 'FFmpegPath', G_VMixCfg.FFmpegPath);
+      Ini.WriteString('MEDIA_ENGINE', 'FFprobePath', G_VMixCfg.FFprobePath);
+      Ini.WriteInteger('MEDIA_ENGINE', 'HwDecode', Ord(G_VMixCfg.HwDecodePreferred));
+      Ini.WriteString('MEDIA_ENGINE', 'GpuMode', G_VMixCfg.GpuMode);
+      Ini.WriteString('MEDIA_ENGINE', 'StingerPath', G_VMixCfg.StingerPath);
+      Ini.WriteInteger('MEDIA_ENGINE', 'StingerCutMs', G_VMixCfg.StingerCutMs);
+
+      // [AUDIO_MIXER]
+      Ini.WriteInteger('AUDIO_MIXER', 'DuckingEnabled', Ord(G_VMixCfg.DuckingEnabled));
+      IniFloatWrite(Ini, 'AUDIO_MIXER', 'DuckingThresholdDb', G_VMixCfg.DuckingThresholdDb);
+      IniFloatWrite(Ini, 'AUDIO_MIXER', 'DuckingReductionDb', G_VMixCfg.DuckingReductionDb);
+      IniFloatWrite(Ini, 'AUDIO_MIXER', 'VuDecayFactor', G_VMixCfg.VuDecayFactor);
+      Ini.WriteString('AUDIO_MIXER', 'CaptureDeviceId', G_VMixCfg.CaptureDeviceId);
+
+      // [CAPTURE]
+      Ini.WriteString('CAPTURE', 'DefaultCameraId', G_VMixCfg.DefaultCameraId);
+      Ini.WriteInteger('CAPTURE', 'CaptureFps', G_VMixCfg.CaptureFps);
+      Ini.WriteString('CAPTURE', 'WindowCaptureMode', G_VMixCfg.WindowCaptureMode);
+
+      // [NDI_OMT]
+      Ini.WriteInteger('NDI_OMT', 'Enabled', Ord(G_VMixCfg.NdiOmtEnabled));
+      Ini.WriteString('NDI_OMT', 'BridgeExePath', G_VMixCfg.NdiBridgeExePath);
+      Ini.WriteString('NDI_OMT', 'PublishName', G_VMixCfg.NdiPublishName);
+      Ini.WriteString('NDI_OMT', 'PipeName', G_VMixCfg.NdiPipeName);
+      Ini.WriteString('NDI_OMT', 'SharedMemName', G_VMixCfg.NdiSharedMemName);
+      Ini.WriteInteger('NDI_OMT', 'OmtPort', G_VMixCfg.OmtPort);
+      Ini.WriteInteger('NDI_OMT', 'DiscoveryTimeoutMs', G_VMixCfg.NdiDiscoveryTimeoutMs);
+
+      // [STREAMING]
+      Ini.WriteString('STREAMING', 'ActiveProfileName', G_VMixCfg.StreamProfileName);
+      Ini.WriteString('STREAMING', 'Protocol', G_VMixCfg.StreamProtocol);
+      Ini.WriteString('STREAMING', 'RtmpUrl', G_VMixCfg.StreamServerUrl);
+      if Trim(G_VMixCfg.StreamKey) <> '' then
+        Ini.WriteString('STREAMING', 'StreamKey', 'ENC:' + CriptografarTexto(G_VMixCfg.StreamKey, SEC_KEY_VMIX))
+      else
+        Ini.WriteString('STREAMING', 'StreamKey', '');
+      Ini.WriteInteger('STREAMING', 'VideoBitrateKbps', G_VMixCfg.StreamVideoKbps);
+      Ini.WriteInteger('STREAMING', 'AudioBitrateKbps', G_VMixCfg.StreamAudioKbps);
+      Ini.WriteInteger('STREAMING', 'Fps', G_VMixCfg.StreamFps);
+      Ini.WriteInteger('STREAMING', 'Width', G_VMixCfg.StreamWidth);
+      Ini.WriteInteger('STREAMING', 'Height', G_VMixCfg.StreamHeight);
+      Ini.WriteString('STREAMING', 'EncoderPreset', G_VMixCfg.StreamPresetEncoder);
+      Ini.WriteString('STREAMING', 'HwEncoder', G_VMixCfg.StreamHwEncoder);
+      Ini.WriteString('STREAMING', 'RecordFolder', G_VMixCfg.RecordFolder);
+      Ini.WriteString('STREAMING', 'RecordFormat', G_VMixCfg.RecordFormat);
+
+      // [WEB_CONTROLLER]
+      Ini.WriteInteger('WEB_CONTROLLER', 'Enabled', Ord(G_VMixCfg.WebCtrlEnabled));
+      Ini.WriteInteger('WEB_CONTROLLER', 'Port', G_VMixCfg.WebCtrlPort);
+      Ini.WriteString('WEB_CONTROLLER', 'PinHash', G_VMixCfg.WebCtrlPinHash);
+      Ini.WriteString('WEB_CONTROLLER', 'BindHost', G_VMixCfg.WebCtrlBindHost);
+      Ini.WriteInteger('WEB_CONTROLLER', 'TallyEnabled', Ord(G_VMixCfg.WebCtrlTallyEnabled));
+
+      // [PTZ]
+      Ini.WriteInteger('PTZ', 'ActiveCameraId', G_VMixCfg.PtzActiveCameraId);
+      Ini.WriteString('PTZ', 'Protocol', G_VMixCfg.PtzProtocol);
+      Ini.WriteString('PTZ', 'Host', G_VMixCfg.PtzHost);
+      Ini.WriteInteger('PTZ', 'Port', G_VMixCfg.PtzPort);
+      Ini.WriteString('PTZ', 'Username', G_VMixCfg.PtzUsername);
+      if Trim(G_VMixCfg.PtzPassword) <> '' then
+        Ini.WriteString('PTZ', 'Password', 'ENC:' + CriptografarTexto(G_VMixCfg.PtzPassword, SEC_KEY_VMIX))
+      else
+        Ini.WriteString('PTZ', 'Password', '');
+    finally
+      Ini.Free;
+    end;
+  except
+  end;
+end;
+
+function TdmDados.ResolverCaminhoFFmpeg: string;
+var
+  AppDir: string;
+begin
+  Result := Trim(G_VMixCfg.FFmpegPath);
+  if (Result <> '') and FileExists(Result) then Exit;
+
+  AppDir := ExtractFilePath(ParamStr(0));
+  if FileExists(AppDir + 'bin\ffmpeg.exe') then
+    Result := AppDir + 'bin\ffmpeg.exe'
+  else if FileExists(AppDir + 'ffmpeg.exe') then
+    Result := AppDir + 'ffmpeg.exe'
+  else if FileExists('C:\ffmpeg\bin\ffmpeg.exe') then
+    Result := 'C:\ffmpeg\bin\ffmpeg.exe'
+  else
+    Result := 'ffmpeg.exe';
+end;
+
+function TdmDados.ResolverCaminhoFFprobe: string;
+var
+  AppDir, FFDir: string;
+begin
+  Result := Trim(G_VMixCfg.FFprobePath);
+  if (Result <> '') and FileExists(Result) then Exit;
+
+  FFDir := ExtractFilePath(ResolverCaminhoFFmpeg);
+  if (FFDir <> '') and FileExists(FFDir + 'ffprobe.exe') then
+  begin
+    Result := FFDir + 'ffprobe.exe';
+    Exit;
+  end;
+
+  AppDir := ExtractFilePath(ParamStr(0));
+  if FileExists(AppDir + 'bin\ffprobe.exe') then
+    Result := AppDir + 'bin\ffprobe.exe'
+  else if FileExists(AppDir + 'ffprobe.exe') then
+    Result := AppDir + 'ffprobe.exe'
+  else if FileExists('C:\ffmpeg\bin\ffprobe.exe') then
+    Result := 'C:\ffmpeg\bin\ffprobe.exe'
+  else
+    Result := 'ffprobe.exe';
+end;
+
+function TdmDados.VerificarPinWebController(const APinInformado: string): Boolean;
+begin
+  if Trim(G_VMixCfg.WebCtrlPinHash) = '' then
+  begin
+    // Se nenhum PIN foi definido pelo operador, exige configuracao ou PIN vazio nao autentica remotos
+    Result := False;
+    Exit;
+  end;
+  Result := VerificarSenha(Trim(APinInformado), G_VMixCfg.WebCtrlPinHash);
+end;
+
+procedure TdmDados.DefinirPinWebController(const ANovoPin: string);
+begin
+  if Trim(ANovoPin) = '' then
+    G_VMixCfg.WebCtrlPinHash := ''
+  else
+    G_VMixCfg.WebCtrlPinHash := GerarHashSenha(Trim(ANovoPin));
+end;
+
+end.

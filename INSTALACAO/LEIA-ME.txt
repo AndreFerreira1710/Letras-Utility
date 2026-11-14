@@ -1,0 +1,48 @@
+INSTALACAO - LETRAS UTILITY
+===========================
+
+CONTEUDO
+  INSTALAR.bat    -> Instala tudo automaticamente (execute como Administrador)
+  Firebird\       -> Firebird 2.5 (servidor de banco de dados, 64 bits)
+  LetrasUtility\  -> O sistema com todos os recursos modernos:
+                     - LetrasUtility.exe (novo executavel compilado com UI moderna)
+                     - DATA\LETRAS.FDB (banco limpo, com Bíblia ARC completa,
+                       snippets de cultos, sermões e operadores padrão)
+                     - index_hinos.ps1 (indexador de hinos via PowerShell)
+                     - gerar_hino.ps1 e template_hino.pptx (novo gerador de slides)
+                     - FONTS, logos, INIs e pastas HINOS e DESTAQUES (vazias)
+
+RECURSOS INCLUIDOS NO BANCO DE DADOS LIMPO (Versao 1.0.5 - Release 006)
+  - Bíblia Sagrada ARC: 66 livros e 31.106 versículos (Antigo e Novo Testamento)
+  - Acervo Completo William M. Branham: 415 mensagens e 91.165 parágrafos traduzidos
+  - Novo Módulo Bíblia & Mensagens: 5 abas integradas (Bíblia, Busca na Bíblia, Mensagens, Busca nas Mensagens e Estudos)
+  - Pesquisador de Letras na Internet: busca instantânea no letras.mus.br [F3] integrado ao Gerador de Slides (.pptx)
+  - Snippets de Cultos: modelos estruturados para dinamizar os cultos
+  - Operadores Padrão: 'estudio' e 'admin'
+  - Configurações portáteis prontas para o novo computador
+
+COMO INSTALAR NO OUTRO COMPUTADOR
+  1. Copie esta pasta INSTALACAO inteira para o outro computador (pen drive ou rede).
+  2. Clique com o botão direito em INSTALAR.bat > Executar como administrador.
+  3. Abra o atalho "Letras Utility" criado na Área de Trabalho.
+  4. Copie os hinos (.pptx) para o PC. Em Configurações > Caminhos, informe a
+     pasta dos hinos e clique em Salvar (aceite "indexar agora") ou use o botão
+     de sincronizar hinos. A indexação leva cerca de 1 minuto.
+  Login padrão: estudio / somentecrer2010   (ou admin / admin)
+
+INSTALACAO MANUAL (alternativa)
+  - Copie Firebird\Firebird_2_5 para C:\Firebird, rode bin\instsvc.exe install -auto
+    e inicie o serviço.
+  - Copie LetrasUtility\ para qualquer pasta e abra o exe. O banco é localizado
+    automaticamente em DATA\LETRAS.FDB na pasta do exe.
+
+REQUISITOS NO OUTRO PC (nao inclusos)
+  - Windows 64 bits com PowerShell (já vem no Windows)
+  - Microsoft PowerPoint (para abrir e gerar os hinos)
+  - VLC em C:\Program Files\VideoLAN\VLC (para vídeos/áudios)
+
+NOTAS
+  - Os hinos (.pptx) e o índice deles NÃO acompanham a instalação: cada PC
+    define a sua pasta de hinos.
+  - Se o Firebird já estiver instalado no outro PC, pule a etapa dele.
+  - O exe é 32 bits; fbclient.dll/gds32.dll (32 bits) já estão na pasta do sistema.

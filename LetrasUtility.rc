@@ -1,0 +1,30 @@
+MAINICON ICON "_DEPENDENCIAS\Icone\AppIconExe.ico"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEFLAGSMASK 0x3F
+FILEFLAGS 0
+FILEOS 0x4
+FILETYPE 0x1
+{
+ BLOCK "StringFileInfo"
+ {
+  BLOCK "041604E4"
+  {
+   VALUE "CompanyName", "Igreja Evangelica Tabernaculo Cristao - Somente Crer\000"
+   VALUE "FileDescription", "Letras Utility\000"
+   VALUE "FileVersion", "1.0.0.0\000"
+   VALUE "InternalName", "LetrasUtility\000"
+   VALUE "LegalCopyright", "Somente Crer Uberlandia\000"
+   VALUE "OriginalFilename", "LetrasUtility.exe\000"
+   VALUE "ProductName", "Letras Utility\000"
+   VALUE "ProductVersion", "1.0.0.0\000"
+  }
+ }
+ BLOCK "VarFileInfo"
+ {
+  VALUE "Translation", 0x0416, 0x04E4
+ }
+}
+

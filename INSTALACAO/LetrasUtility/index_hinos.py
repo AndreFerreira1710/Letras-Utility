@@ -1,0 +1,154 @@
+import os
+import re
+import zipfile
+import subprocess
+import xml.etree.ElementTree as ET
+
+ROOT_DIR = r"d:\Projects\Letras Utility"
+HYMNS_DIR = os.path.join(ROOT_DIR, "02 - Hinos Luma Uberlândia")
+DB_PATH = r"127.0.0.1:d:\Projects\Letras Utility\DATA\LETRAS.FDB"
+ISQL_EXE = r"C:\Firebird\Firebird_2_5\bin\isql.exe"
+
+def clean_sql(text):
+    if not text:
+        return ""
+    # Remove null bytes and sanitize for single quotes
+    text = text.replace("\x00", "").replace("'", "''")
+    # Truncate if too huge to avoid buffer overrun in single insert
+    if len(text) > 8000:
+        text = text[:8000]
+    return text
+
+def parse_pptx(file_path):
+    creator = ""
+    lyrics_parts = []
+    try:
+        with zipfile.ZipFile(file_path, 'r') as z:
+            # Try to read docProps/core.xml
+            try:
+                core_xml = z.read("docProps/core.xml").decode("utf-8", errors="ignore")
+                m = re.search(r"<dc:creator>([^<]+)</dc:creator>", core_xml)
+                if m:
+                    creator = m.group(1).strip()
+            except Exception:
+                pass
+
+            # Read all slide XMLs
+            slide_names = [n for n in z.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml")]
+            # Sort numerically
+            def slide_num(name):
+                m = re.search(r"slide(\d+)\.xml", name)
+                return int(m.group(1)) if m else 9999
+            slide_names.sort(key=slide_num)
+
+            for idx_s, sname in enumerate(slide_names):
+                if idx_s == 0 and len(slide_names) > 1:
+                    continue
+                try:
+                    sxml = z.read(sname).decode("utf-8", errors="ignore")
+                    paras = re.findall(r"<a:p>.*?</a:p>", sxml, flags=re.DOTALL)
+                    slide_lines = []
+                    slide_is_coro = False
+                    for pxml in paras:
+                        ts = "".join(re.findall(r"<a:t>([^<]+)</a:t>", pxml)).strip()
+                        if ts:
+                            if re.search(r'(?i)val="(FFFF00|FEE12B|FFE500|FFD700|FFC000|FFCC00)"', pxml):
+                                slide_is_coro = True
+                            slide_lines.append(ts)
+                    if slide_lines:
+                        slide_text = " ".join(slide_lines).strip("*").strip()
+                        if slide_text:
+                            if slide_is_coro:
+                                slide_text = f"*{slide_text}*"
+                            lyrics_parts.append(slide_text)
+                except Exception:
+                    continue
+    except Exception as e:
+        pass
+    
+    return creator, "\r\n".join(lyrics_parts)
+
+def main():
+    print("Iniciando indexação dos hinos...")
+    all_files = []
+    for root, dirs, files in os.walk(HYMNS_DIR):
+        for f in files:
+            if f.lower().endswith(".pptx") and not f.startswith("~$"):
+                all_files.append(os.path.join(root, f))
+    
+    print(f"Total de arquivos encontrados: {len(all_files)}")
+    
+    sql_lines = [
+        f"CONNECT '{DB_PATH}' USER 'SYSDBA' PASSWORD 'masterkey';",
+        "DELETE FROM HINOS;",
+        "COMMIT;"
+    ]
+    
+    count = 0
+    batch_num = 1
+    
+    for full_path in all_files:
+        rel_path = os.path.relpath(full_path, ROOT_DIR)
+        rel_folder = os.path.relpath(os.path.dirname(full_path), HYMNS_DIR)
+        if rel_folder == ".":
+            rel_folder = "Geral"
+        
+        fname = os.path.basename(full_path)
+        name_no_ext = os.path.splitext(fname)[0]
+        
+        # Parse number (first 3 digits)
+        num_match = re.match(r"^(\d{1,4})", name_no_ext)
+        if num_match:
+            numero = num_match.group(1).zfill(3)
+        else:
+            numero = "000"
+            
+        # Parse title
+        titulo = name_no_ext
+        if len(titulo) >= 3 and titulo[:3].isdigit():
+            titulo = titulo[3:].strip()
+            if titulo.startswith("-"):
+                titulo = titulo[1:].strip()
+        if titulo.lower().startswith("hino -"):
+            titulo = titulo[6:].strip()
+        if titulo.lower().startswith("hino"):
+            titulo = titulo[4:].strip()
+        if titulo.startswith("-"):
+            titulo = titulo[1:].strip()
+        titulo = titulo.strip()
+        if not titulo:
+            titulo = name_no_ext
+            
+        creator, lyrics = parse_pptx(full_path)
+        if not creator:
+            creator = "Desconhecido"
+            
+        sql_lines.append(
+            f"INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) "
+            f"VALUES ('{clean_sql(numero[:10])}', '{clean_sql(titulo[:150])}', '{clean_sql(creator[:150])}', "
+            f"'{clean_sql(rel_folder[:150])}', '{clean_sql(rel_path[:300])}', '{clean_sql(lyrics)}');"
+        )
+        count += 1
+        
+        if count % 200 == 0:
+            sql_lines.append("COMMIT;")
+            
+    sql_lines.append("COMMIT;")
+    sql_lines.append("EXIT;")
+    
+    script_path = os.path.join(ROOT_DIR, "DATA", "load_hinos.sql")
+    with open(script_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(sql_lines))
+        
+    print(f"Executando carga de {count} hinos no Firebird...")
+    res = subprocess.run([ISQL_EXE, "-i", script_path], capture_output=True, text=True)
+    if res.returncode == 0:
+        print(f"Sucesso! {count} hinos importados para o banco de dados!")
+    else:
+        print(f"Avisos/Erros no ISQL:\n{res.stderr}\n{res.stdout[:500]}")
+        
+    if os.path.exists(script_path):
+        os.remove(script_path)
+
+if __name__ == "__main__":
+    main()

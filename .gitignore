@@ -1,0 +1,46 @@
+# Delphi 7 build artifacts & editor backups
+*.dcu
+*.~*
+*.ddp
+*.exe
+*.map
+*.tds
+*.dsm
+*.rsm
+dcu/
+build/
+__history/
+__recovery/
+
+# Office temp lock files
+~$*
+
+# Secrets, runtime INI state, logs & databases
+LetrasConfig.ini
+INSTALACAO/LetrasUtility/LetrasConfig.ini
+_COPIA_SISTEMA_ORIGINAL/
+*.fdb
+*.FDB
+*.db
+*.sqlite
+*.log
+cookie.txt
+cookies.txt
+RECORDINGS/
+DATA/temp_*
+DATA/test_import.sql
+
+# Compiled packages / archives / Python cache
+__pycache__/
+*.pyc
+*.rar
+*.zip
+*.bpl
+*.dcp
+
+# Scratch debug images / outputs
+crop_*.png
+scratch_*
+verify_*.png
+main_dart.txt
+vlc-help.txt
