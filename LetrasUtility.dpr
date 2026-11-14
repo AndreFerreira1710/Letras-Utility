@@ -65,7 +65,6 @@ uses
 var
   LoginOk: Boolean;
 begin
-  FreeConsole;
   Application.Initialize;
   Application.Title := 'Letras Utility - Somente Crer';
   Application.CreateForm(TdmDados, dmDados);
@@ -78,8 +77,9 @@ begin
 
   if LoginOk then
   begin
-    // Atualizacao automatica das releases do banco de dados executada logo apos o primeiro login com sucesso
-    ExecutarAtualizacaoReleases;
+    // Releases ja foram verificadas em ConectarBanco antes do login; garante datasets operacionais abertos
+    if (dmDados <> nil) and dmDados.cnMestre.Connected then
+      dmDados.AbrirDatasetsOperacionais;
 
     Application.CreateForm(TFormPrincipal, FormPrincipal);
     Application.Run;

@@ -9,7 +9,7 @@ const
   // Versao atual do sistema / executavel
   VERSAO_SISTEMA_ATUAL = '1.1.2';
   // Codigo numerico sequencial da ultima release implementada no codigo-fonte
-  ULTIMA_RELEASE_CODIGO = 13;
+  ULTIMA_RELEASE_CODIGO = 14;
 
 { Execucao de comandos SQL no banco de dados }
 function ExecutarComandoSQL(const ASQL: string; out AErro: string): Boolean; overload;
@@ -55,14 +55,23 @@ function RegistrarRelease(const AIDRelease: Integer; const AVersao, ADescricao, 
 procedure GravarLogRelease(const AMensagem: string);
 function ObterVersaoExecutavel: string;
 
-{ Rotina principal de atualizacao executada logo apos o login }
+{ Rotina principal de atualizacao executada na conexao }
 function ProcessarAtualizacaoReleases(out ATotalAplicadas: Integer; out AMensagens: string): Boolean;
 procedure ExecutarAtualizacaoReleases;
+procedure ResetarCacheReleases;
 
 implementation
 
 uses
   udmDados, IB_Components, IB_Access;
+
+var
+  G_UltimaBancoVerificado: string = '';
+
+procedure ResetarCacheReleases;
+begin
+  G_UltimaBancoVerificado := '';
+end;
 
 { ----------------------------------------------------------------------------
   Grava registros de log em arquivo texto para auditoria silenciosa
@@ -1416,6 +1425,20 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 013 concluida com sucesso.'#13#10;
 end;
 
+{ Release 14: Bloqueio persistente de tentativas de login em OPERADORES }
+function AplicarRelease_014(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 014: Bloqueio persistente de login em OPERADORES.'#13#10;
+
+  if not AdicionarCampoSeNaoExistir('OPERADORES', 'TENTATIVAS_FALHAS', 'INTEGER DEFAULT 0', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('OPERADORES', 'BLOQUEADO_ATE', 'TIMESTAMP', AErro) then begin Result := False; Exit; end;
+  ExecutarComandoSQL('UPDATE OPERADORES SET TENTATIVAS_FALHAS = 0 WHERE TENTATIVAS_FALHAS IS NULL', AErro);
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 014 concluida com sucesso.'#13#10;
+end;
+
 
 { ----------------------------------------------------------------------------
   Rotina orquestradora: executa todas as releases pendentes em sequencia
@@ -1427,6 +1450,7 @@ var
   Erro: string;
   SucessoRelease: Boolean;
   DatasetsAbertos: Boolean;
+  ChaveBanco: string;
 begin
   Result := True;
   ATotalAplicadas := 0;
@@ -1439,7 +1463,22 @@ begin
     Exit;
   end;
 
-  // 1. Fecha temporariamente datasets para liberar locks de metadados no Firebird (se estiverem abertos)
+  ChaveBanco := UpperCase(Trim(dmDados.cnMestre.Server) + '|' + Trim(dmDados.cnMestre.Path));
+  if (ChaveBanco <> '') and (G_UltimaBancoVerificado = ChaveBanco) then
+    Exit;
+
+  // 1. Caminho rapido: se CONTROLE_VERSAO ja existe e esta na ultima release, nao fecha datasets nem escreve log repetido
+  if TabelaExiste('CONTROLE_VERSAO') then
+  begin
+    iReleaseBanco := ObterUltimaReleaseBanco;
+    if iReleaseBanco >= ULTIMA_RELEASE_CODIGO then
+    begin
+      G_UltimaBancoVerificado := ChaveBanco;
+      Exit;
+    end;
+  end;
+
+  // 2. Fecha temporariamente datasets para liberar locks de metadados no Firebird (somente quando ha release pendente)
   DatasetsAbertos := False;
   try
     if dmDados.qrDedicatorias.Active then begin dmDados.qrDedicatorias.Close; DatasetsAbertos := True; end;
@@ -1457,7 +1496,7 @@ begin
   end;
 
   try
-    // 2. Garante as tabelas de controle de versoes e releases no banco
+    // 3. Garante as tabelas de controle de versoes e releases no banco
     if not GarantirTabelaControleReleases(Erro) then
     begin
       AMensagens := 'Falha ao preparar tabelas de controle de releases: ' + Erro;
@@ -1465,14 +1504,17 @@ begin
       Exit;
     end;
 
-    // 3. Busca no banco a ultima release gravada
+    // 4. Busca no banco a ultima release gravada
     iReleaseBanco := ObterUltimaReleaseBanco;
     GravarLogRelease(Format('Verificacao de releases: Ultima gravada no banco = %d | Ultima do executavel = %d',
       [iReleaseBanco, ULTIMA_RELEASE_CODIGO]));
 
     // Se o banco ja esta na ultima release (ou superior), nada a fazer
     if iReleaseBanco >= ULTIMA_RELEASE_CODIGO then
+    begin
+      G_UltimaBancoVerificado := ChaveBanco;
       Exit;
+    end;
 
     // 4. Vai passando por cada funcao para atualizar cada release sequencialmente ate a ultima do momento
 
@@ -1749,11 +1791,33 @@ begin
       end;
     end;
 
+    // --- RELEASE 14 ---
+    if (iReleaseBanco < 14) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_014(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(14, '1.1.2', 'Bloqueio persistente de tentativas de login em OPERADORES', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(14, '1.1.2', 'Seguranca de login persistente');
+        iReleaseBanco := 14;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(14, '1.1.2', 'Bloqueio persistente de tentativas de login em OPERADORES', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 014: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
     // --- RELEASES FUTURAS: Adicionar aqui no mesmo padrao ---
-    // if (iReleaseBanco < 14) then begin ... end;
+    // if (iReleaseBanco < 15) then begin ... end;
 
     // 5. No fim de tudo, grava a ultima release atualizada com sucesso no banco
     GravarUltimaReleaseBanco(iReleaseBanco, VERSAO_SISTEMA_ATUAL, 'Processo de atualizacao concluido');
+    G_UltimaBancoVerificado := ChaveBanco;
 
   finally
     // 6. Restaura e reabre os datasets e configuracoes necessarias (se ja estavam abertos)

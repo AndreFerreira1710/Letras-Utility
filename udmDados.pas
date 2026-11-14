@@ -7,6 +7,8 @@ uses
   IB_Components, IB_Access, IB_Session, uCriptografia, uVMixContracts;
 
 type
+  TAuthStatus = (asSucesso, asCredenciaisInvalidas, asContaBloqueada, asErroConexao);
+
   TdmDados = class(TDataModule)
     cnMestre: TIB_Connection;
     IB_Transaction1: TIB_Transaction;
@@ -26,13 +28,17 @@ type
   private
     FIniFileName: string;
     procedure InicializarConfigPadrao;
+    procedure AtualizarEstadoBloqueioOperador(const AIDOperador, ATentativas: Integer; const ABloqueadoAte: TDateTime);
   public
     function ConectarBanco: Boolean;
     procedure DesconectarBanco;
+    procedure AbrirDatasetsOperacionais;
     procedure CarregarConfiguracoes;
     procedure SalvarConfiguracoes;
     function ObterHinariosSelecionados: string;
     procedure SalvarHinariosSelecionados(const AHinariosPipe: string);
+    function AutenticarOperadorDetalhado(const AUsuario, ASenha: string;
+      out AStatus: TAuthStatus; out AMensagem: string): Boolean;
     function AutenticarOperador(const AUsuario, ASenha: string): Boolean;
     function ExportarDestaqueTXT(const ATitulo, APregador, ADescricao: string; var ANomeArquivo: string): Boolean;
     function ImportarDestaquesTXT(out AQtdImportados, AQtdAtualizados: Integer; out AErro: string): Boolean;
@@ -71,6 +77,9 @@ var
   G_UsuarioFB: string;
   G_SenhaFB: string;
   G_TamFontDestaques : string;
+  G_UltimoErroConexao: string;
+  G_SegundosBloqueioLogin: Integer;
+  G_TentativasRestantesLogin: Integer;
 
 implementation
 
@@ -137,7 +146,9 @@ begin
     G_CaminhoHinos     := Ini.ReadString('PATHS', 'Hinos', AppDir + 'HINOS');
     G_CaminhoDestaques := Ini.ReadString('PATHS', 'Destaques', AppDir + 'DESTAQUES');
     G_MonitorPadrao    := Ini.ReadInteger('PROJECTION', 'DefaultMonitor', 0);
-    G_TamFontDestaques := Ini.ReadString('FONT', 'Tamanho Fonte Destaques', '0');
+    G_TamFontDestaques := Trim(Ini.ReadString('FONT', 'Tamanho Fonte Destaques', '11'));
+    if (G_TamFontDestaques = '') or (StrToIntDef(G_TamFontDestaques, 0) <= 0) then
+      G_TamFontDestaques := '11';
   finally
     Ini.Free;
   end;
@@ -158,6 +169,8 @@ end;
 function TdmDados.ConectarBanco: Boolean;
 begin
   Result := False;
+  G_UltimoErroConexao := '';
+  ResetarCacheReleases;
   try
     if cnMestre.Connected then
       cnMestre.Disconnect;
@@ -179,7 +192,7 @@ begin
       // ANTES de abrir qualquer tabela/dataset ou tentar ler configuracoes/operadores
       ExecutarAtualizacaoReleases;
 
-      // Vincula os generators aos datasets
+      // Vincula os generators aos datasets (sem abrir tabelas pesadas antes do login)
       if qrMaterias.GeneratorLinks.Count = 0 then
         qrMaterias.GeneratorLinks.Add('MATERIAS.ID_MATERIA=GEN_MATERIAS_ID');
       if qrDestaques.GeneratorLinks.Count = 0 then
@@ -192,20 +205,26 @@ begin
         qrDedicatorias.GeneratorLinks.Add('DEDICATORIAS.ID_DEDICATORIA=GEN_DEDICATORIAS_ID');
 
       CarregarConfiguracoes;
-      qrDedicatorias.Open;
-      qrHinos.Open;
-      qrMaterias.Open;
-      qrDestaques.Open;
-      qrOperadores.Open;
-      if qrOperadores.FindField('SENHA') <> nil then
-        qrOperadores.FieldByName('SENHA').Visible := False;
     end;
   except
     on E: Exception do
     begin
+      G_UltimoErroConexao := E.Message;
       Result := False;
     end;
   end;
+end;
+
+procedure TdmDados.AbrirDatasetsOperacionais;
+begin
+  if not cnMestre.Connected then Exit;
+  if not qrDedicatorias.Active then qrDedicatorias.Open;
+  if not qrHinos.Active then qrHinos.Open;
+  if not qrMaterias.Active then qrMaterias.Open;
+  if not qrDestaques.Active then qrDestaques.Open;
+  if not qrOperadores.Active then qrOperadores.Open;
+  if qrOperadores.FindField('SENHA') <> nil then
+    qrOperadores.FieldByName('SENHA').Visible := False;
 end;
 
 procedure TdmDados.DesconectarBanco;
@@ -224,10 +243,14 @@ begin
     if cnMestre.Connected then
       cnMestre.Disconnect;
   except
+    on E: Exception do
+      G_UltimoErroConexao := E.Message;
   end;
 end;
 
 procedure TdmDados.CarregarConfiguracoes;
+var
+  TamFontStr: string;
 begin
   try
     if not cnMestre.Connected then Exit;
@@ -241,13 +264,24 @@ begin
       if Trim(qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString) <> '' then
         G_CaminhoDestaques := qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString;
       // Caminhos relativos sao resolvidos a partir da pasta do executavel
-      if not ((Length(G_CaminhoHinos) >= 2) and ((G_CaminhoHinos[2] = ':') or (G_CaminhoHinos[1] = '\\'))) then
+      if not ((Length(G_CaminhoHinos) >= 2) and ((G_CaminhoHinos[2] = ':') or (G_CaminhoHinos[1] = '\'))) then
         G_CaminhoHinos := ExpandFileName(ExtractFilePath(ParamStr(0)) + G_CaminhoHinos);
-      if not ((Length(G_CaminhoDestaques) >= 2) and ((G_CaminhoDestaques[2] = ':') or (G_CaminhoDestaques[1] = '\\'))) then
+      if not ((Length(G_CaminhoDestaques) >= 2) and ((G_CaminhoDestaques[2] = ':') or (G_CaminhoDestaques[1] = '\'))) then
         G_CaminhoDestaques := ExpandFileName(ExtractFilePath(ParamStr(0)) + G_CaminhoDestaques);
       G_MonitorPadrao := qrConfig.FieldByName('MONITOR_PADRAO').AsInteger;
+
+      if qrConfig.FindField('TAM_FONT_DESTAQUES') <> nil then
+      begin
+        TamFontStr := Trim(qrConfig.FieldByName('TAM_FONT_DESTAQUES').AsString);
+        if (TamFontStr <> '') and (StrToIntDef(TamFontStr, 0) > 0) then
+          G_TamFontDestaques := TamFontStr;
+      end;
+      if (Trim(G_TamFontDestaques) = '') or (StrToIntDef(Trim(G_TamFontDestaques), 0) <= 0) then
+        G_TamFontDestaques := '11';
     end;
   except
+    on E: Exception do
+      GravarLogSistema('CONFIGURACOES', 'ERRO_CARREGAR', E.Message);
   end;
 end;
 
@@ -369,32 +403,133 @@ begin
   end;
 end;
 
-function TdmDados.AutenticarOperador(const AUsuario, ASenha: string): Boolean;
+procedure TdmDados.AtualizarEstadoBloqueioOperador(const AIDOperador, ATentativas: Integer;
+  const ABloqueadoAte: TDateTime);
+var
+  dsql: TIB_DSQL;
+  Trans: TIB_Transaction;
+begin
+  if (not cnMestre.Connected) or (AIDOperador <= 0) then Exit;
+  Trans := TIB_Transaction.Create(nil);
+  try
+    Trans.IB_Connection := cnMestre;
+    Trans.Isolation := tiCommitted;
+    Trans.LockWait := True;
+    dsql := TIB_DSQL.Create(nil);
+    try
+      dsql.IB_Connection := cnMestre;
+      dsql.IB_Transaction := Trans;
+      if ABloqueadoAte > 0 then
+        dsql.SQL.Text :=
+          'UPDATE OPERADORES SET TENTATIVAS_FALHAS = :P_TENT, BLOQUEADO_ATE = :P_BLOQ WHERE ID_OPERADOR = :P_ID'
+      else
+        dsql.SQL.Text :=
+          'UPDATE OPERADORES SET TENTATIVAS_FALHAS = :P_TENT, BLOQUEADO_ATE = NULL WHERE ID_OPERADOR = :P_ID';
+      try
+        dsql.Prepare;
+        dsql.ParamByName('P_TENT').AsInteger := ATentativas;
+        dsql.ParamByName('P_ID').AsInteger := AIDOperador;
+        if ABloqueadoAte > 0 then
+          dsql.ParamByName('P_BLOQ').AsDateTime := ABloqueadoAte;
+        dsql.Execute;
+        Trans.Commit;
+      except
+        on E: Exception do
+        begin
+          if Trans.InTransaction then Trans.Rollback;
+          GravarLogSistema('AUTENTICACAO', 'ERRO_BLOQUEIO', E.Message);
+        end;
+      end;
+    finally
+      dsql.Free;
+    end;
+  finally
+    Trans.Free;
+  end;
+end;
+
+function TdmDados.AutenticarOperadorDetalhado(const AUsuario, ASenha: string;
+  out AStatus: TAuthStatus; out AMensagem: string): Boolean;
 var
   qrAuth: TIB_Query;
+  TransAuth: TIB_Transaction;
   SenhaArmazenada, NovoHash: string;
-  IDOp: Integer;
+  IDOp, Tentativas: Integer;
+  BloqueadoAte: TDateTime;
+  TemColBloqueio: Boolean;
 begin
   Result := False;
+  AStatus := asCredenciaisInvalidas;
+  AMensagem := 'Usu'#225'rio ou senha inv'#225'lidos!';
+  G_SegundosBloqueioLogin := 0;
+  G_TentativasRestantesLogin := 0;
+
   if not cnMestre.Connected then
   begin
-    if not ConectarBanco then Exit;
+    if not ConectarBanco then
+    begin
+      AStatus := asErroConexao;
+      if Trim(G_UltimoErroConexao) <> '' then
+        AMensagem := 'Erro ao conectar ao banco Firebird: ' + G_UltimoErroConexao
+      else
+        AMensagem := 'Banco de dados desconectado. Verifique as configura'#231#245'es do servidor/caminho.';
+      Exit;
+    end;
   end;
 
-  qrAuth := TIB_Query.Create(nil);
+  TransAuth := TIB_Transaction.Create(nil);
   try
-    qrAuth.IB_Connection := cnMestre;
-    qrAuth.IB_Transaction := IB_Transaction1;
-    qrAuth.SQL.Text := 'SELECT ID_OPERADOR, NOME, USUARIO, SENHA, PERMISSAO, ATIVO ' +
-                       'FROM OPERADORES ' +
-                       'WHERE UPPER(USUARIO) = :P_USER AND ATIVO = ''S''';
-    qrAuth.ParamByName('P_USER').AsString := UpperCase(Trim(AUsuario));
-    qrAuth.Open;
+    TransAuth.IB_Connection := cnMestre;
+    TransAuth.Isolation := tiCommitted;
+    qrAuth := TIB_Query.Create(nil);
+    try
+      qrAuth.IB_Connection := cnMestre;
+      qrAuth.IB_Transaction := TransAuth;
+      qrAuth.SQL.Text := 'SELECT * FROM OPERADORES ' +
+                         'WHERE UPPER(USUARIO) = :P_USER AND ATIVO = ''S''';
+      qrAuth.ParamByName('P_USER').AsString := UpperCase(Trim(AUsuario));
+      try
+        qrAuth.Open;
+      except
+        on E: Exception do
+        begin
+          AStatus := asErroConexao;
+          AMensagem := 'Falha ao consultar operador: ' + E.Message;
+          Exit;
+        end;
+      end;
 
     if not qrAuth.IsEmpty then
     begin
       IDOp := qrAuth.FieldByName('ID_OPERADOR').AsInteger;
       SenhaArmazenada := qrAuth.FieldByName('SENHA').AsString;
+      TemColBloqueio := (qrAuth.FindField('TENTATIVAS_FALHAS') <> nil) and
+                        (qrAuth.FindField('BLOQUEADO_ATE') <> nil);
+      Tentativas := 0;
+      BloqueadoAte := 0;
+      if TemColBloqueio then
+      begin
+        Tentativas := qrAuth.FieldByName('TENTATIVAS_FALHAS').AsInteger;
+        if not qrAuth.FieldByName('BLOQUEADO_ATE').IsNull then
+          BloqueadoAte := qrAuth.FieldByName('BLOQUEADO_ATE').AsDateTime;
+      end;
+
+      if (BloqueadoAte > 0) and (Now < BloqueadoAte) then
+      begin
+        G_SegundosBloqueioLogin := Round((BloqueadoAte - Now) * 86400);
+        if G_SegundosBloqueioLogin <= 0 then G_SegundosBloqueioLogin := 1;
+        AStatus := asContaBloqueada;
+        AMensagem := Format('Conta temporariamente bloqueada. Aguarde %d segundo(s).', [G_SegundosBloqueioLogin]);
+        GravarLogSistema('AUTENTICACAO', 'LOGIN_BLOQUEADO',
+          Format('Tentativa durante bloqueio persistente para operador: %s (%ds restantes)',
+            [UpperCase(Trim(AUsuario)), G_SegundosBloqueioLogin]));
+        qrAuth.Close;
+        Exit;
+      end;
+
+      // Bloqueio anterior expirado reseta contador antes da nova checagem
+      if (BloqueadoAte > 0) and (Now >= BloqueadoAte) then
+        Tentativas := 0;
 
       if VerificarSenha(ASenha, SenhaArmazenada) then
       begin
@@ -402,6 +537,8 @@ begin
         G_NomeOperador  := qrAuth.FieldByName('NOME').AsString;
         G_Permissao     := qrAuth.FieldByName('PERMISSAO').AsString;
         Result := True;
+        AStatus := asSucesso;
+        AMensagem := '';
 
         // Migracao transparente: se for senha em texto claro legado, calcula o hash com salt individual e persiste
         if not EhHashSenhaValido(SenhaArmazenada) then
@@ -412,12 +549,34 @@ begin
             'Senha legada do operador ' + G_UsuarioLogado + ' migrada para SHA-256 com Salt individual.');
         end;
 
+        if TemColBloqueio and ((Tentativas > 0) or (BloqueadoAte > 0)) then
+          AtualizarEstadoBloqueioOperador(IDOp, 0, 0);
+
         AtualizarUltimoAcessoOperador(IDOp);
         GravarLogSistema('AUTENTICACAO', 'LOGIN_SUCESSO',
           'Operador autenticado com sucesso: ' + G_UsuarioLogado + ' (Perfil: ' + G_Permissao + ')');
       end
       else
       begin
+        Inc(Tentativas);
+        if TemColBloqueio then
+        begin
+          if Tentativas >= 5 then
+          begin
+            BloqueadoAte := Now + (60.0 / 86400.0);
+            AtualizarEstadoBloqueioOperador(IDOp, 0, BloqueadoAte);
+            G_SegundosBloqueioLogin := 60;
+            AStatus := asContaBloqueada;
+            AMensagem := 'Muitas tentativas falhas. Bloqueado por 60 segundos.';
+          end
+          else
+          begin
+            AtualizarEstadoBloqueioOperador(IDOp, Tentativas, 0);
+            G_TentativasRestantesLogin := 5 - Tentativas;
+            if Tentativas >= 3 then
+              AMensagem := Format('Usu'#225'rio ou senha inv'#225'lidos! (%d/5 tentativas)', [Tentativas]);
+          end;
+        end;
         GravarLogSistema('AUTENTICACAO', 'LOGIN_FALHA',
           'Senha incorreta para operador: ' + UpperCase(Trim(AUsuario)));
       end;
@@ -428,9 +587,22 @@ begin
         'Tentativa de login para usuario inexistente ou inativo: ' + UpperCase(Trim(AUsuario)));
     end;
     qrAuth.Close;
+    if TransAuth.InTransaction then
+      TransAuth.Commit;
   finally
     qrAuth.Free;
   end;
+  finally
+    TransAuth.Free;
+  end;
+end;
+
+function TdmDados.AutenticarOperador(const AUsuario, ASenha: string): Boolean;
+var
+  Status: TAuthStatus;
+  Msg: string;
+begin
+  Result := AutenticarOperadorDetalhado(AUsuario, ASenha, Status, Msg);
 end;
 
 procedure TdmDados.GravarLogSistema(const AModulo, AAcao, ADetalhes: string);
@@ -487,6 +659,7 @@ begin
   try
     Trans.IB_Connection := cnMestre;
     Trans.Isolation := tiCommitted;
+    Trans.LockWait := True;
     dsql := TIB_DSQL.Create(nil);
     try
       dsql.IB_Connection := cnMestre;
@@ -517,6 +690,7 @@ begin
   try
     Trans.IB_Connection := cnMestre;
     Trans.Isolation := tiCommitted;
+    Trans.LockWait := True;
     dsql := TIB_DSQL.Create(nil);
     try
       dsql.IB_Connection := cnMestre;
@@ -1339,19 +1513,40 @@ begin
   end;
 end;
 
+function EhIdentificadorSQLValido(const ANome: string): Boolean;
+var
+  I: Integer;
+  S: string;
+begin
+  S := Trim(ANome);
+  Result := (S <> '') and (S[1] in ['A'..'Z', 'a'..'z', '_']);
+  if not Result then Exit;
+  for I := 2 to Length(S) do
+    if not (S[I] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) then
+    begin
+      Result := False;
+      Exit;
+    end;
+end;
+
 function TdmDados.ObterProximoID(const AGerador: string): Integer;
 var
   qrAux: TIB_Query;
+  GeradorLimpo: string;
 begin
-  Result := 1;
+  GeradorLimpo := UpperCase(Trim(AGerador));
+  if not EhIdentificadorSQLValido(GeradorLimpo) then
+    raise Exception.CreateFmt('Nome de gerador inv'#225'lido: "%s"', [AGerador]);
+
   qrAux := TIB_Query.Create(Self);
   try
     qrAux.IB_Connection := cnMestre;
     qrAux.IB_Transaction := IB_Transaction1;
-    qrAux.SQL.Text := 'SELECT GEN_ID(' + AGerador + ', 1) AS NOVO_ID FROM RDB$DATABASE';
+    qrAux.SQL.Text := 'SELECT GEN_ID(' + GeradorLimpo + ', 1) AS NOVO_ID FROM RDB$DATABASE';
     qrAux.Open;
-    if not qrAux.IsEmpty then
-      Result := qrAux.FieldByName('NOVO_ID').AsInteger;
+    if qrAux.IsEmpty then
+      raise Exception.CreateFmt('Falha ao obter ID do gerador "%s".', [GeradorLimpo]);
+    Result := qrAux.FieldByName('NOVO_ID').AsInteger;
     qrAux.Close;
   finally
     qrAux.Free;
@@ -1361,15 +1556,32 @@ end;
 procedure TdmDados.ExecutarComandoSQL(const ASQL: string);
 var
   qrAux: TIB_Query;
+  TransCmd: TIB_Transaction;
 begin
-  qrAux := TIB_Query.Create(Self);
+  TransCmd := TIB_Transaction.Create(nil);
   try
-    qrAux.IB_Connection := cnMestre;
-    qrAux.IB_Transaction := IB_Transaction1;
-    qrAux.SQL.Text := ASQL;
-    qrAux.ExecSQL;
+    TransCmd.IB_Connection := cnMestre;
+    TransCmd.Isolation := tiCommitted;
+    TransCmd.LockWait := True;
+    qrAux := TIB_Query.Create(nil);
+    try
+      qrAux.IB_Connection := cnMestre;
+      qrAux.IB_Transaction := TransCmd;
+      qrAux.SQL.Text := ASQL;
+      try
+        qrAux.ExecSQL;
+        if TransCmd.InTransaction then
+          TransCmd.Commit;
+      except
+        if TransCmd.InTransaction then
+          TransCmd.Rollback;
+        raise;
+      end;
+    finally
+      qrAux.Free;
+    end;
   finally
-    qrAux.Free;
+    TransCmd.Free;
   end;
 end;
 

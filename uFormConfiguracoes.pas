@@ -60,12 +60,15 @@ type
     procedure btnSincronizarHinosClick(Sender: TObject);
     procedure btnAtualizarMensagensClick(Sender: TObject);
     procedure btnConfigVMixStudioClick(Sender: TObject);
+    procedure FormDestroy(Sender: TObject);
   private
     FCarregando: Boolean;
+    FJaInicializado: Boolean;
     FBtnConfigVMixStudio: TWebButton;
     procedure CarregarMonitores;
     procedure SincronizarCamposOperador;
     procedure DataSetAfterScroll(IB_Dataset: TIB_Dataset);
+    function ContarOutrosAdminsAtivos(const AIgnorarID: Integer): Integer;
   public
     { Public declarations }
   end;
@@ -79,61 +82,154 @@ uses udmDados, uWebDialog, uFormAguarde, uCriptografia, uVMixDialogs;
 
 {$R *.dfm}
 
-procedure TFormConfiguracoes.FormShow(Sender: TObject);
+type
+  TPythonWorkerThread = class(TThread)
+  private
+    FCmdLine: string;
+    FWorkDir: string;
+  public
+    ExitCode: Cardinal;
+    LaunchOK: Boolean;
+    ErrorMsg: string;
+    constructor Create(const ACmdLine, AWorkDir: string);
+  protected
+    procedure Execute; override;
+  end;
+
+constructor TPythonWorkerThread.Create(const ACmdLine, AWorkDir: string);
 begin
+  inherited Create(True);
+  FreeOnTerminate := False;
+  FCmdLine := ACmdLine;
+  FWorkDir := AWorkDir;
+  ExitCode := Cardinal(-1);
+  LaunchOK := False;
+  ErrorMsg := '';
+  Resume;
+end;
+
+procedure TPythonWorkerThread.Execute;
+var
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  Cmd: AnsiString;
+begin
+  ZeroMemory(@SI, SizeOf(SI));
+  SI.cb := SizeOf(SI);
+  SI.dwFlags := STARTF_USESHOWWINDOW;
+  SI.wShowWindow := SW_HIDE;
+  ZeroMemory(@PI, SizeOf(PI));
+
+  Cmd := AnsiString(FCmdLine);
+  UniqueString(Cmd);
+  if CreateProcessA(nil, PAnsiChar(Cmd), nil, nil, False, CREATE_NO_WINDOW,
+    nil, PAnsiChar(AnsiString(FWorkDir)), SI, PI) then
+  begin
+    LaunchOK := True;
+    WaitForSingleObject(PI.hProcess, INFINITE);
+    if not GetExitCodeProcess(PI.hProcess, ExitCode) then
+      ExitCode := Cardinal(-1);
+    CloseHandle(PI.hProcess);
+    CloseHandle(PI.hThread);
+  end
+  else
+    ErrorMsg := SysErrorMessage(GetLastError);
+end;
+
+procedure TFormConfiguracoes.FormShow(Sender: TObject);
+var
+  EhAdmin: Boolean;
+begin
+  OnDestroy := FormDestroy;
   FCarregando := True;
   try
-    // Controle de Acesso Baseado em Papel (RBAC)
-    if UpperCase(Trim(udmDados.G_Permissao)) <> 'ADMIN' then
-    begin
-      tsOperadores.TabVisible := False;
-      pgcConfig.ActivePage := tsCaminhos;
-      edtBancoDados.ReadOnly := True;
-    end
-    else
-    begin
-      tsOperadores.TabVisible := True;
+    EhAdmin := (UpperCase(Trim(udmDados.G_Permissao)) = 'ADMIN');
+
+    // Controle de Acesso Baseado em Papel (RBAC) com ocultacao real no TWebTabBar
+    tsOperadores.TabVisible := EhAdmin;
+    tabBarConfig.SetTabHidden(tsOperadores, not EhAdmin);
+    btnNovoOp.Enabled := EhAdmin;
+    btnSalvarOp.Enabled := EhAdmin;
+    btnCancelarOp.Enabled := EhAdmin;
+    btnExcluirOp.Enabled := EhAdmin;
+    edtBancoDados.ReadOnly := not EhAdmin;
+
+    if not EhAdmin then
+      pgcConfig.ActivePage := tsCaminhos
+    else if not FJaInicializado then
       pgcConfig.ActivePage := tsOperadores;
-      edtBancoDados.ReadOnly := False;
-    end;
+    tabBarConfig.SyncTabs;
 
-    grdOperadores.DataSource := dmDados.dsOperadores;
-
-    IB_EditNome.DataSource := dmDados.dsOperadores;
-    IB_EditNome.DataField := 'NOME';
-
-    IB_EditUsuario.DataSource := dmDados.dsOperadores;
-    IB_EditUsuario.DataField := 'USUARIO';
-
-    // Senha desvinculada de binding direto para prevencao de vazamento e mascarada
-    IB_EditSenha.DataSource := nil;
-    IB_EditSenha.DataField := '';
-    IB_EditSenha.PasswordChar := '*';
-    IB_EditSenha.Text := '';
-
-    dmDados.qrOperadores.AfterScroll := DataSetAfterScroll;
-
-    edtCaminhoHinos.Text     := udmDados.G_CaminhoHinos;
-    edtCaminhoDestaques.Text := udmDados.G_CaminhoDestaques;
-    edtBancoDados.Text       := udmDados.G_BancoFB;
-    edtTamFontePadrao.Text   := udmDados.G_TamFontDestaques;
-
-    CarregarMonitores;
-    SincronizarCamposOperador;
-    if (FBtnConfigVMixStudio = nil) and (tsCaminhos <> nil) then
+    if not FJaInicializado then
     begin
-      FBtnConfigVMixStudio := TWebButton.Create(Self);
-      FBtnConfigVMixStudio.Parent := tsCaminhos;
-      FBtnConfigVMixStudio.Left := 32;
-      FBtnConfigVMixStudio.Top := 374;
-      FBtnConfigVMixStudio.Width := 340;
-      FBtnConfigVMixStudio.Height := 42;
-      FBtnConfigVMixStudio.ButtonStyle := wbsDarkSlate;
-      FBtnConfigVMixStudio.Caption := 'Config Studio vMix Pro (FFmpeg / Stream / Web PIN)';
-      FBtnConfigVMixStudio.OnClick := btnConfigVMixStudioClick;
+      grdOperadores.DataSource := dmDados.dsOperadores;
+
+      IB_EditNome.DataSource := dmDados.dsOperadores;
+      IB_EditNome.DataField := 'NOME';
+
+      IB_EditUsuario.DataSource := dmDados.dsOperadores;
+      IB_EditUsuario.DataField := 'USUARIO';
+
+      // Senha desvinculada de binding direto para prevencao de vazamento e mascarada
+      IB_EditSenha.DataSource := nil;
+      IB_EditSenha.DataField := '';
+      IB_EditSenha.PasswordChar := '*';
+      IB_EditSenha.Text := '';
+
+      dmDados.qrOperadores.AfterScroll := DataSetAfterScroll;
+
+      edtCaminhoHinos.Text     := udmDados.G_CaminhoHinos;
+      edtCaminhoDestaques.Text := udmDados.G_CaminhoDestaques;
+      edtBancoDados.Text       := udmDados.G_BancoFB;
+      edtTamFontePadrao.Text   := udmDados.G_TamFontDestaques;
+
+      CarregarMonitores;
+      SincronizarCamposOperador;
+      if (FBtnConfigVMixStudio = nil) and (pnlCaminhos <> nil) then
+      begin
+        FBtnConfigVMixStudio := TWebButton.Create(Self);
+        FBtnConfigVMixStudio.Parent := pnlCaminhos;
+        FBtnConfigVMixStudio.Left := 32;
+        FBtnConfigVMixStudio.Top := 378;
+        FBtnConfigVMixStudio.Width := 340;
+        FBtnConfigVMixStudio.Height := 42;
+        FBtnConfigVMixStudio.ButtonStyle := wbsDarkSlate;
+        FBtnConfigVMixStudio.Caption := 'Config Studio vMix Pro (FFmpeg / Stream / Web PIN)';
+        FBtnConfigVMixStudio.OnClick := btnConfigVMixStudioClick;
+      end;
+      FJaInicializado := True;
     end;
   finally
     FCarregando := False;
+  end;
+end;
+
+procedure TFormConfiguracoes.FormDestroy(Sender: TObject);
+begin
+  if (dmDados <> nil) and (dmDados.qrOperadores <> nil) then
+    dmDados.qrOperadores.AfterScroll := nil;
+end;
+
+function TFormConfiguracoes.ContarOutrosAdminsAtivos(const AIgnorarID: Integer): Integer;
+var
+  qrCnt: TIB_Query;
+begin
+  Result := 0;
+  if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+  qrCnt := TIB_Query.Create(nil);
+  try
+    qrCnt.IB_Connection := dmDados.cnMestre;
+    qrCnt.IB_Transaction := dmDados.IB_Transaction1;
+    qrCnt.SQL.Text :=
+      'SELECT COUNT(*) AS QTD FROM OPERADORES ' +
+      'WHERE UPPER(PERMISSAO) = ''ADMIN'' AND ATIVO = ''S'' AND ID_OPERADOR <> :P_ID';
+    qrCnt.ParamByName('P_ID').AsInteger := AIgnorarID;
+    qrCnt.Open;
+    if not qrCnt.IsEmpty then
+      Result := qrCnt.FieldByName('QTD').AsInteger;
+    qrCnt.Close;
+  finally
+    qrCnt.Free;
   end;
 end;
 
@@ -198,7 +294,15 @@ end;
 procedure TFormConfiguracoes.btnSalvarOpClick(Sender: TObject);
 var
   NovaSenha, SalvarHash: string;
+  IDAtual: Integer;
+  SeraAdminAtivo: Boolean;
 begin
+  if UpperCase(Trim(udmDados.G_Permissao)) <> 'ADMIN' then
+  begin
+    WebAlerta('Apenas administradores podem gerenciar operadores.', 'Acesso Negado');
+    Exit;
+  end;
+
   if Trim(IB_EditNome.Text) = '' then
   begin
     WebAlerta('Por favor, informe o nome do operador.', 'Campo Obrigat'#243'rio');
@@ -214,6 +318,8 @@ begin
   end;
 
   NovaSenha := Trim(IB_EditSenha.Text);
+  if not (dmDados.qrOperadores.State in [dssInsert, dssEdit]) then
+    dmDados.qrOperadores.Edit;
 
   // Insercao de novo operador: senha e obrigatoria e com comprimento minimo
   if dmDados.qrOperadores.State = dssInsert then
@@ -247,12 +353,18 @@ begin
         Exit;
       end;
 
-      if dmDados.qrOperadores.State <> dssEdit then
-        dmDados.qrOperadores.Edit;
-
       SalvarHash := GerarHashSenha(NovaSenha);
       dmDados.qrOperadores.FieldByName('SENHA').AsString := SalvarHash;
     end;
+  end;
+
+  IDAtual := dmDados.qrOperadores.FieldByName('ID_OPERADOR').AsInteger;
+  SeraAdminAtivo := (UpperCase(Trim(cboPermissao.Text)) = 'ADMIN') and chkAtivo.Checked;
+  if (dmDados.qrOperadores.State = dssEdit) and (not SeraAdminAtivo) and (ContarOutrosAdminsAtivos(IDAtual) = 0) then
+  begin
+    WebAlerta('N'#227'o '#233' poss'#237'vel rebaixar ou desativar o '#250'nico administrador ativo do sistema.',
+      'A'#231#227'o N'#227'o Permitida');
+    Exit;
   end;
 
   dmDados.qrOperadores.FieldByName('PERMISSAO').AsString := cboPermissao.Text;
@@ -284,15 +396,40 @@ end;
 
 procedure TFormConfiguracoes.btnExcluirOpClick(Sender: TObject);
 var
-  NomeOp: string;
+  NomeOp, UserOp: string;
+  IDAtual: Integer;
 begin
+  if UpperCase(Trim(udmDados.G_Permissao)) <> 'ADMIN' then
+  begin
+    WebAlerta('Apenas administradores podem excluir operadores.', 'Acesso Negado');
+    Exit;
+  end;
+
   if not dmDados.qrOperadores.Active or dmDados.qrOperadores.IsEmpty then
     Exit;
 
+  IDAtual := dmDados.qrOperadores.FieldByName('ID_OPERADOR').AsInteger;
   NomeOp := dmDados.qrOperadores.FieldByName('NOME').AsString;
+  UserOp := dmDados.qrOperadores.FieldByName('USUARIO').AsString;
+
+  if SameText(Trim(UserOp), Trim(udmDados.G_UsuarioLogado)) then
+  begin
+    WebAlerta('N'#227'o '#233' poss'#237'vel excluir o pr'#243'prio operador conectado na sess'#227'o atual.',
+      'A'#231#227'o N'#227'o Permitida');
+    Exit;
+  end;
+
   if dmDados.qrOperadores.RecordCount <= 1 then
   begin
     WebAlerta('N'#227'o '#233' poss'#237'vel excluir o '#250'nico operador cadastrado no sistema.',
+      'A'#231#227'o N'#227'o Permitida');
+    Exit;
+  end;
+
+  if (UpperCase(Trim(dmDados.qrOperadores.FieldByName('PERMISSAO').AsString)) = 'ADMIN') and
+     (ContarOutrosAdminsAtivos(IDAtual) = 0) then
+  begin
+    WebAlerta('N'#227'o '#233' poss'#237'vel excluir o '#250'nico administrador ativo do sistema.',
       'A'#231#227'o N'#227'o Permitida');
     Exit;
   end;
@@ -336,9 +473,10 @@ end;
 
 procedure TFormConfiguracoes.btnSalvarConfigClick(Sender: TObject);
 var
-  PastaHinosAlterada, PastaDestaquesAlterada: Boolean;
-  QtdImp, QtdAtu: Integer;
-  Erro: string;
+  PastaHinosAlterada, PastaDestaquesAlterada, BancoAlterado: Boolean;
+  QtdImp, QtdAtu, TamFonte: Integer;
+  Erro, NovoBanco, BancoAnterior: string;
+  EhServidorLocal: Boolean;
 begin
   if Trim(edtCaminhoHinos.Text) = '' then
   begin
@@ -354,17 +492,65 @@ begin
     Exit;
   end;
 
+  if Trim(edtTamFontePadrao.Text) <> '' then
+  begin
+    TamFonte := StrToIntDef(Trim(edtTamFontePadrao.Text), -1);
+    if (TamFonte < 6) or (TamFonte > 72) then
+    begin
+      WebAlerta('Informe um tamanho de fonte v'#225'lido entre 6 e 72 para os Destaques.',
+        'Valor Inv'#225'lido');
+      edtTamFontePadrao.SetFocus;
+      Exit;
+    end;
+    udmDados.G_TamFontDestaques := IntToStr(TamFonte);
+  end;
+
   PastaHinosAlterada := not SameText(Trim(edtCaminhoHinos.Text), Trim(udmDados.G_CaminhoHinos));
   PastaDestaquesAlterada := not SameText(Trim(edtCaminhoDestaques.Text), Trim(udmDados.G_CaminhoDestaques));
+  NovoBanco := Trim(edtBancoDados.Text);
+  BancoAlterado := (UpperCase(Trim(udmDados.G_Permissao)) = 'ADMIN') and
+                   (NovoBanco <> '') and
+                   (not SameText(NovoBanco, Trim(udmDados.G_BancoFB)));
+
+  if BancoAlterado then
+  begin
+    EhServidorLocal := SameText(Trim(udmDados.G_ServidorFB), '127.0.0.1') or
+                       SameText(Trim(udmDados.G_ServidorFB), 'localhost') or
+                       (Trim(udmDados.G_ServidorFB) = '');
+    if EhServidorLocal and (not FileExists(NovoBanco)) then
+    begin
+      WebErro('O arquivo de banco Firebird informado n'#227'o foi encontrado localmente:' + #13#10 + NovoBanco,
+        'Banco N'#227'o Encontrado');
+      edtBancoDados.SetFocus;
+      Exit;
+    end;
+
+    if not WebConfirmar('Alterar Banco de Dados?',
+         'O sistema tentar'#225' reconectar imediatamente ao novo caminho de banco informado:' + #13#10 +
+         NovoBanco + #13#10#13#10 + 'Deseja continuar?',
+         'Sim, Reconectar', 'Cancelar') then
+      Exit;
+
+    BancoAnterior := udmDados.G_BancoFB;
+    udmDados.G_BancoFB := NovoBanco;
+    if not dmDados.ConectarBanco then
+    begin
+      Erro := udmDados.G_UltimoErroConexao;
+      udmDados.G_BancoFB := BancoAnterior;
+      dmDados.ConectarBanco;
+      dmDados.AbrirDatasetsOperacionais;
+      edtBancoDados.Text := BancoAnterior;
+      WebErro('Falha ao conectar no novo banco informado. A conex'#227'o anterior foi restaurada.' + #13#10#13#10 +
+        Erro, 'Erro de Conex'#227'o Firebird');
+      Exit;
+    end;
+    dmDados.AbrirDatasetsOperacionais;
+  end;
 
   udmDados.G_CaminhoHinos     := Trim(edtCaminhoHinos.Text);
   udmDados.G_CaminhoDestaques := Trim(edtCaminhoDestaques.Text);
-  udmDados.G_BancoFB          := edtBancoDados.Text;
   if cboMonitorPadrao.ItemIndex >= 0 then
     udmDados.G_MonitorPadrao  := cboMonitorPadrao.ItemIndex;
-
-  if Trim(edtTamFontePadrao.Text) <> '' then
-    udmDados.G_TamFontDestaques := Trim(edtTamFontePadrao.Text);
 
   dmDados.SalvarConfiguracoes;
   WebSucesso('Configura'#231#245'es do sistema salvas com sucesso!', 'Configura'#231#245'es Salvas');
@@ -412,40 +598,86 @@ end;
 
 procedure TFormConfiguracoes.btnAtualizarMensagensClick(Sender: TObject);
 var
-  AppDir, ScriptTabernaculo: string;
-  Res: Integer;
-  I: Integer;
+  AppDir, ScriptTabernaculo, Cmd: string;
+  Worker: TPythonWorkerThread;
+  ExitCod: Cardinal;
+  LaunchOk: Boolean;
+  ErrMsg: string;
 begin
   AppDir := ExtractFilePath(ParamStr(0));
   ScriptTabernaculo := AppDir + 'import_mensagens_tabernaculo.py';
 
+  if not FileExists(ScriptTabernaculo) then
+  begin
+    WebErro('Script de importa'#231#227'o n'#227'o encontrado:' + #13#10 + ScriptTabernaculo,
+      'Script N'#227'o Encontrado');
+    Exit;
+  end;
+
+  btnAtualizarMensagens.Enabled := False;
   ExibirAguarde(True, 'Atualizando Mensagens e Cita'#231#245'es...',
     'Consultando base oficial do Tabern'#225'culo da F'#233' e gravando no banco...');
   try
-    if FileExists(ScriptTabernaculo) then
-    begin
-      Res := WinExec(PChar('py "' + ScriptTabernaculo + '"'), SW_HIDE);
-      if Res > 31 then
+    Cmd := 'py "' + ScriptTabernaculo + '"';
+    Worker := TPythonWorkerThread.Create(Cmd, AppDir);
+    try
+      while not Worker.Terminated do
       begin
-        for I := 1 to 70 do
+        if WaitForSingleObject(Worker.Handle, 40) = WAIT_OBJECT_0 then
+          Break;
+        if FormAguarde <> nil then
+          FormAguarde.AvancarAnimacao;
+        Application.ProcessMessages;
+      end;
+      LaunchOk := Worker.LaunchOK;
+      ExitCod := Worker.ExitCode;
+      ErrMsg := Worker.ErrorMsg;
+    finally
+      Worker.Free;
+    end;
+
+    if not LaunchOk then
+    begin
+      Cmd := 'python "' + ScriptTabernaculo + '"';
+      Worker := TPythonWorkerThread.Create(Cmd, AppDir);
+      try
+        while not Worker.Terminated do
         begin
-          Sleep(50);
+          if WaitForSingleObject(Worker.Handle, 40) = WAIT_OBJECT_0 then
+            Break;
           if FormAguarde <> nil then
             FormAguarde.AvancarAnimacao;
+          Application.ProcessMessages;
         end;
+        LaunchOk := Worker.LaunchOK;
+        ExitCod := Worker.ExitCode;
+        ErrMsg := Worker.ErrorMsg;
+      finally
+        Worker.Free;
       end;
     end;
 
-    dmDados.qrDedicatorias.Close;
-    dmDados.qrDedicatorias.Open;
+    if dmDados.cnMestre.Connected then
+    begin
+      dmDados.qrDedicatorias.Close;
+      dmDados.qrDedicatorias.Open;
+    end;
   finally
     ExibirAguarde(False);
+    btnAtualizarMensagens.Enabled := True;
   end;
 
-  WebSucesso('Mensagens de William M. Branham atualizadas com sucesso a partir de:' + #13#10 +
-             'https://busca.tabernaculodafe.org.br' + #13#10#13#10 +
-             Format('Total de mensagens e vers'#237'culos dispon'#237'veis: %d', [dmDados.qrDedicatorias.RecordCount]),
-             'Mensagens Atualizadas');
+  if not LaunchOk then
+    WebErro('N'#227'o foi poss'#237'vel iniciar o interpretador Python (py/python).' + #13#10 + ErrMsg,
+      'Erro ao Executar Importa'#231#227'o')
+  else if ExitCod <> 0 then
+    WebErro(Format('O script de atualiza'#231#227'o encerrou com c'#243'digo de erro %d.', [ExitCod]),
+      'Falha na Importa'#231#227'o')
+  else
+    WebSucesso('Mensagens de William M. Branham atualizadas com sucesso a partir de:' + #13#10 +
+               'https://busca.tabernaculodafe.org.br' + #13#10#13#10 +
+               Format('Total de mensagens e vers'#237'culos dispon'#237'veis: %d', [dmDados.qrDedicatorias.RecordCount]),
+               'Mensagens Atualizadas');
 end;
 
 procedure TFormConfiguracoes.btnConfigVMixStudioClick(Sender: TObject);

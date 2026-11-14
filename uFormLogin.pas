@@ -29,6 +29,7 @@ type
   private
     FTentativasFalhas: Integer;
     FBloqueadoAte: TDateTime;
+    FCooldownAte: TDateTime;
   public
     { Public declarations }
   end;
@@ -48,8 +49,12 @@ var
 begin
   FTentativasFalhas := 0;
   FBloqueadoAte := 0;
+  FCooldownAte := 0;
   edtSenha.PasswordChar := '*';
-  lblAviso.Caption := '';
+  if (dmDados <> nil) and (not dmDados.cnMestre.Connected) and (Trim(G_UltimoErroConexao) <> '') then
+    lblAviso.Caption := 'Sem conex'#227'o com o banco: ' + G_UltimoErroConexao
+  else
+    lblAviso.Caption := '';
   LogoPath := ExtractFilePath(ParamStr(0)) + 'logo.bmp';
   if (not FileExists(LogoPath)) and FileExists('logo.bmp') then
     LogoPath := 'logo.bmp';
@@ -71,6 +76,8 @@ end;
 procedure TFormLogin.btnEntrarClick(Sender: TObject);
 var
   SegundosRestantes: Integer;
+  AuthStatus: TAuthStatus;
+  AuthMsg: string;
 begin
   lblAviso.Caption := '';
 
@@ -79,6 +86,12 @@ begin
     SegundosRestantes := Round((FBloqueadoAte - Now) * 86400);
     if SegundosRestantes <= 0 then SegundosRestantes := 1;
     lblAviso.Caption := Format('Excesso de tentativas. Aguarde %d segundo(s).', [SegundosRestantes]);
+    Exit;
+  end;
+
+  if (FCooldownAte > 0) and (Now < FCooldownAte) then
+  begin
+    lblAviso.Caption := 'Aguarde um instante antes de tentar novamente.';
     Exit;
   end;
 
@@ -96,34 +109,52 @@ begin
     Exit;
   end;
 
-  if dmDados.AutenticarOperador(edtUsuario.Text, edtSenha.Text) then
+  if dmDados.AutenticarOperadorDetalhado(edtUsuario.Text, edtSenha.Text, AuthStatus, AuthMsg) then
   begin
     FTentativasFalhas := 0;
+    FBloqueadoAte := 0;
+    FCooldownAte := 0;
     ModalResult := mrOk;
-  end
-  else
-  begin
-    Inc(FTentativasFalhas);
-    if FTentativasFalhas >= 5 then
-    begin
-      // Bloqueio temporario de 60 segundos por seguranca
-      FBloqueadoAte := Now + (60.0 / 86400.0);
-      lblAviso.Caption := 'Muitas tentativas falhas. Bloqueado por 60 segundos.';
-    end
-    else if FTentativasFalhas >= 3 then
-    begin
-      // Delay progressivo de 1.5s contra varredura automatizada
-      Sleep(1500);
-      lblAviso.Caption := Format('Usu'#225'rio ou senha inv'#225'lidos! (%d/5 tentativas)', [FTentativasFalhas]);
-    end
-    else
-    begin
-      lblAviso.Caption := 'Usu'#225'rio ou senha inv'#225'lidos!';
-    end;
-
-    edtSenha.SelectAll;
-    edtSenha.SetFocus;
+    Exit;
   end;
+
+  case AuthStatus of
+    asErroConexao:
+      begin
+        lblAviso.Caption := AuthMsg;
+      end;
+    asContaBloqueada:
+      begin
+        if G_SegundosBloqueioLogin > 0 then
+          FBloqueadoAte := Now + (G_SegundosBloqueioLogin / 86400.0)
+        else
+          FBloqueadoAte := Now + (60.0 / 86400.0);
+        lblAviso.Caption := AuthMsg;
+      end;
+  else
+    begin
+      Inc(FTentativasFalhas);
+      if FTentativasFalhas >= 5 then
+      begin
+        // Bloqueio temporario de 60 segundos por seguranca (sem congelar a UI)
+        FBloqueadoAte := Now + (60.0 / 86400.0);
+        lblAviso.Caption := 'Muitas tentativas falhas. Bloqueado por 60 segundos.';
+      end
+      else if FTentativasFalhas >= 3 then
+      begin
+        // Cooldown nao bloqueante de 1.5s para preservar responsividade da interface
+        FCooldownAte := Now + (1.5 / 86400.0);
+        lblAviso.Caption := Format('Usu'#225'rio ou senha inv'#225'lidos! (%d/5 tentativas)', [FTentativasFalhas]);
+      end
+      else
+      begin
+        lblAviso.Caption := AuthMsg;
+      end;
+    end;
+  end;
+
+  edtSenha.SelectAll;
+  edtSenha.SetFocus;
 end;
 
 procedure TFormLogin.btnSairClick(Sender: TObject);

@@ -60,11 +60,26 @@ implementation
 
 uses Math, uFormAguarde;
 
-procedure PausarAguardeSeAtivo(out EstavaAtivo: Boolean);
+procedure PausarAguardeSeAtivo(out EstavaAtivo: Boolean; out ATitulo, ASubtitulo: string);
 begin
   EstavaAtivo := (FormAguarde <> nil) and FormAguarde.Visible;
   if EstavaAtivo then
+  begin
+    ATitulo := FormAguarde.Titulo;
+    ASubtitulo := FormAguarde.Subtitulo;
     ExibirAguarde(False);
+  end
+  else
+  begin
+    ATitulo := '';
+    ASubtitulo := '';
+  end;
+end;
+
+procedure RestaurarAguardeSePausado(EstavaAtivo: Boolean; const ATitulo, ASubtitulo: string);
+begin
+  if EstavaAtivo then
+    ExibirAguarde(True, ATitulo, ASubtitulo);
 end;
 
 function WebConfirmar(const ATitulo, AMensagem, ATextoSim, ATextoNao: string;
@@ -72,14 +87,19 @@ function WebConfirmar(const ATitulo, AMensagem, ATextoSim, ATextoNao: string;
 var
   Dlg: TFormWebDialog;
   AguardeAtivo: Boolean;
+  TitAnt, SubAnt: string;
 begin
-  PausarAguardeSeAtivo(AguardeAtivo);
-  Dlg := TFormWebDialog.CreateNew(Application);
+  PausarAguardeSeAtivo(AguardeAtivo, TitAnt, SubAnt);
   try
-    Dlg.MontarLayout(ATipo, ATitulo, AMensagem, ATextoSim, '', ATextoNao, 2);
-    Result := (Dlg.ShowModal = mrYes);
+    Dlg := TFormWebDialog.CreateNew(Application);
+    try
+      Dlg.MontarLayout(ATipo, ATitulo, AMensagem, ATextoSim, '', ATextoNao, 2);
+      Result := (Dlg.ShowModal = mrYes);
+    finally
+      Dlg.Free;
+    end;
   finally
-    Dlg.Free;
+    RestaurarAguardeSePausado(AguardeAtivo, TitAnt, SubAnt);
   end;
 end;
 
@@ -92,14 +112,19 @@ function WebPerguntar3Opcoes(const ATitulo, AMensagem, ATextoSim, ATextoMeio, AT
 var
   Dlg: TFormWebDialog;
   AguardeAtivo: Boolean;
+  TitAnt, SubAnt: string;
 begin
-  PausarAguardeSeAtivo(AguardeAtivo);
-  Dlg := TFormWebDialog.CreateNew(Application);
+  PausarAguardeSeAtivo(AguardeAtivo, TitAnt, SubAnt);
   try
-    Dlg.MontarLayout(wdkWarning, ATitulo, AMensagem, ATextoSim, ATextoMeio, ATextoCancelar, 3);
-    Result := Dlg.ShowModal;
+    Dlg := TFormWebDialog.CreateNew(Application);
+    try
+      Dlg.MontarLayout(wdkWarning, ATitulo, AMensagem, ATextoSim, ATextoMeio, ATextoCancelar, 3);
+      Result := Dlg.ShowModal;
+    finally
+      Dlg.Free;
+    end;
   finally
-    Dlg.Free;
+    RestaurarAguardeSePausado(AguardeAtivo, TitAnt, SubAnt);
   end;
 end;
 
@@ -107,14 +132,19 @@ procedure WebAlerta(const AMensagem, ATitulo: string; ATipo: TWebDialogKind);
 var
   Dlg: TFormWebDialog;
   AguardeAtivo: Boolean;
+  TitAnt, SubAnt: string;
 begin
-  PausarAguardeSeAtivo(AguardeAtivo);
-  Dlg := TFormWebDialog.CreateNew(Application);
+  PausarAguardeSeAtivo(AguardeAtivo, TitAnt, SubAnt);
   try
-    Dlg.MontarLayout(ATipo, ATitulo, AMensagem, 'Entendi', '', '', 1);
-    Dlg.ShowModal;
+    Dlg := TFormWebDialog.CreateNew(Application);
+    try
+      Dlg.MontarLayout(ATipo, ATitulo, AMensagem, 'Entendi', '', '', 1);
+      Dlg.ShowModal;
+    finally
+      Dlg.Free;
+    end;
   finally
-    Dlg.Free;
+    RestaurarAguardeSePausado(AguardeAtivo, TitAnt, SubAnt);
   end;
 end;
 
@@ -122,14 +152,19 @@ procedure WebSucesso(const AMensagem, ATitulo: string);
 var
   Dlg: TFormWebDialog;
   AguardeAtivo: Boolean;
+  TitAnt, SubAnt: string;
 begin
-  PausarAguardeSeAtivo(AguardeAtivo);
-  Dlg := TFormWebDialog.CreateNew(Application);
+  PausarAguardeSeAtivo(AguardeAtivo, TitAnt, SubAnt);
   try
-    Dlg.MontarLayout(wdkSuccess, ATitulo, AMensagem, 'OK, Fechar', '', '', 1);
-    Dlg.ShowModal;
+    Dlg := TFormWebDialog.CreateNew(Application);
+    try
+      Dlg.MontarLayout(wdkSuccess, ATitulo, AMensagem, 'OK, Fechar', '', '', 1);
+      Dlg.ShowModal;
+    finally
+      Dlg.Free;
+    end;
   finally
-    Dlg.Free;
+    RestaurarAguardeSePausado(AguardeAtivo, TitAnt, SubAnt);
   end;
 end;
 
@@ -137,14 +172,19 @@ procedure WebErro(const AMensagem, ATitulo: string);
 var
   Dlg: TFormWebDialog;
   AguardeAtivo: Boolean;
+  TitAnt, SubAnt: string;
 begin
-  PausarAguardeSeAtivo(AguardeAtivo);
-  Dlg := TFormWebDialog.CreateNew(Application);
+  PausarAguardeSeAtivo(AguardeAtivo, TitAnt, SubAnt);
   try
-    Dlg.MontarLayout(wdkDanger, ATitulo, AMensagem, 'Fechar', '', '', 1);
-    Dlg.ShowModal;
+    Dlg := TFormWebDialog.CreateNew(Application);
+    try
+      Dlg.MontarLayout(wdkDanger, ATitulo, AMensagem, 'Fechar', '', '', 1);
+      Dlg.ShowModal;
+    finally
+      Dlg.Free;
+    end;
   finally
-    Dlg.Free;
+    RestaurarAguardeSePausado(AguardeAtivo, TitAnt, SubAnt);
   end;
 end;
 

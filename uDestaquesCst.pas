@@ -33,7 +33,7 @@ type
     procedure btnConfirmaClick(Sender: TObject);
   private
     { Private declarations }
-    sSqlWhere, sSqlDestaques : string;
+    sSqlWhere: string;
   public
     { Public declarations }
   end;
@@ -54,62 +54,83 @@ begin
 end;
 
 procedure TFDestaquesCst.btnConfirmaClick(Sender: TObject);
+const
+  BASE_SQL =
+    'SELECT ID_DESTAQUE, TITULO, PREGADOR, DESCRICAO, DATA_CULTO, DATA_CADASTRO, ARQUIVO_TXT ' +
+    'FROM DESTAQUES ' +
+    'WHERE ID_DESTAQUE IS NOT NULL ';
+  ORDER_SQL = ' ORDER BY ID_DESTAQUE DESC';
+var
+  LDtIniC, LDtFimC, LDtIniCad, LDtFimCad: TDateTime;
 begin
-  dmDados.qrDestaques.Close;
   sSqlWhere := '';
-  sSqlDestaques := dmDados.qrDestaques.SQL.Text;
-  dmDados.qrDestaques.SQL.Clear;
 
-  if (Trim(edtTitulo.Text) <> '') then
-  begin
-    sSqlWhere := ' AND DESTAQUES.TITULO LIKE ''%'+Trim(edtTitulo.Text)+'%'' ';
+  if Trim(edtTitulo.Text) <> '' then
+    sSqlWhere := sSqlWhere + ' AND UPPER(DESTAQUES.TITULO) CONTAINING :P_TITULO ';
+
+  if Trim(edtPregador.Text) <> '' then
+    sSqlWhere := sSqlWhere + ' AND UPPER(DESTAQUES.PREGADOR) CONTAINING :P_PREGADOR ';
+
+  if Trim(mmDestaques.Text) <> '' then
+    sSqlWhere := sSqlWhere + ' AND DESTAQUES.DESCRICAO CONTAINING :P_DESCRICAO ';
+
+  if dtIniCulto.Value <> 0 then
+    sSqlWhere := sSqlWhere + ' AND CAST(DESTAQUES.DATA_CULTO AS DATE) >= :P_DT_CULTO_INI ';
+  if dtFimCulto.Value <> 0 then
+    sSqlWhere := sSqlWhere + ' AND CAST(DESTAQUES.DATA_CULTO AS DATE) <= :P_DT_CULTO_FIM ';
+
+  if dtIniCad.Value <> 0 then
+    sSqlWhere := sSqlWhere + ' AND CAST(DESTAQUES.DATA_CADASTRO AS DATE) >= :P_DT_CAD_INI ';
+  if dtFimCad.Value <> 0 then
+    sSqlWhere := sSqlWhere + ' AND CAST(DESTAQUES.DATA_CADASTRO AS DATE) <= :P_DT_CAD_FIM ';
+
+  try
+    dmDados.qrDestaques.Close;
+    dmDados.qrDestaques.SQLWhere.Clear;
+    dmDados.qrDestaques.SQL.Text := BASE_SQL + sSqlWhere + ORDER_SQL;
+
+    if Trim(edtTitulo.Text) <> '' then
+      dmDados.qrDestaques.ParamByName('P_TITULO').AsString := UpperCase(Trim(edtTitulo.Text));
+    if Trim(edtPregador.Text) <> '' then
+      dmDados.qrDestaques.ParamByName('P_PREGADOR').AsString := UpperCase(Trim(edtPregador.Text));
+    if Trim(mmDestaques.Text) <> '' then
+      dmDados.qrDestaques.ParamByName('P_DESCRICAO').AsString := Trim(mmDestaques.Text);
+
+    if dtIniCulto.Value <> 0 then
+    begin
+      LDtIniC := Trunc(dtIniCulto.Value);
+      dmDados.qrDestaques.ParamByName('P_DT_CULTO_INI').AsDate := LDtIniC;
+    end;
+    if dtFimCulto.Value <> 0 then
+    begin
+      LDtFimC := Trunc(dtFimCulto.Value);
+      dmDados.qrDestaques.ParamByName('P_DT_CULTO_FIM').AsDate := LDtFimC;
+    end;
+    if dtIniCad.Value <> 0 then
+    begin
+      LDtIniCad := Trunc(dtIniCad.Value);
+      dmDados.qrDestaques.ParamByName('P_DT_CAD_INI').AsDate := LDtIniCad;
+    end;
+    if dtFimCad.Value <> 0 then
+    begin
+      LDtFimCad := Trunc(dtFimCad.Value);
+      dmDados.qrDestaques.ParamByName('P_DT_CAD_FIM').AsDate := LDtFimCad;
+    end;
+
+    dmDados.qrDestaques.Open;
+    ModalResult := mrOk;
+  except
+    on E: Exception do
+    begin
+      dmDados.qrDestaques.SQLWhere.Clear;
+      dmDados.qrDestaques.SQL.Text := BASE_SQL + ORDER_SQL;
+      try
+        dmDados.qrDestaques.Open;
+      except
+      end;
+      WebErro('Erro ao aplicar filtros de consulta: ' + E.Message, 'Filtro de Destaques');
+    end;
   end;
-
-  if (Trim(edtPregador.Text) <> '') then
-  begin
-    sSqlWhere := sSqlWhere + ' AND DESTAQUES.PREGADOR LIKE ''%'+Trim(edtPregador.Text)+'%'' ';
-  end;
-
-  if (Trim(mmDestaques.Text) <> '') then
-  begin
-    sSqlWhere := sSqlWhere + ' AND DESTAQUES.DESCRICAO LIKE ''%'+Trim(mmDestaques.Text)+'%'' ';
-  end;
-
-  if (dtIniCulto.Value <> 0) and (dtFimCulto.Value = 0) then
-    sSqlWhere := sSqlWhere + ' AND DESTAQUES.DATA_CULTO >= '+DateToStr(dtIniCulto.Value)+
-                             ' AND DESTAQUES.DATA_CULTO <= CURRENT_DATE '
-  else
-  if (dtIniCulto.Value = 0) and (dtFimCulto.Value <> 0) then
-    sSqlWhere := sSqlWhere + ' AND DESTAQUES.DATA_CULTO >= CURRENT_DATE '+
-                             ' AND DESTAQUES.DATA_CULTO <= '+DateToStr(dtFimCulto.Value)
-  else
-  if (dtIniCulto.Value <> 0) and (dtFimCulto.Value <> 0) then
-    sSqlWhere := sSqlWhere + ' AND DESTAQUES.DATA_CULTO >= '+DateToStr(dtIniCulto.Value)+
-                             ' AND DESTAQUES.DATA_CULTO <= '+DateToStr(dtFimCulto.Value);
-
-  if (dtIniCad.Value <> 0) and (dtFimCad.Value = 0) then
-    sSqlWhere := sSqlWhere + ' AND DESTAQUES.DATA_CADASTRO >= '+DateToStr(dtIniCad.Value)+
-                             ' AND DESTAQUES.DATA_CADASTRO <= CURRENT_DATE '
-  else
-  if (dtIniCad.Value = 0) and (dtFimCad.Value <> 0) then
-    sSqlWhere := sSqlWhere + ' AND DESTAQUES.DATA_CADASTRO >= CURRENT_DATE '+
-                             ' AND DESTAQUES.DATA_CADASTRO <= '+DateToStr(dtFimCad.Value)
-  else
-  if (dtIniCad.Value <> 0) and (dtFimCad.Value <> 0) then
-    sSqlWhere := sSqlWhere + ' AND DESTAQUES.DATA_CADASTRO >= '+DateToStr(dtIniCad.Value)+
-                             ' AND DESTAQUES.DATA_CADASTRO <= '+DateToStr(dtFimCad.Value);
-  dmDados.qrDestaques.SQL.Text := sSqlDestaques;
-  if (Trim(sSqlWhere) <> '') then
-  begin
-    dmDados.qrDestaques.SQL.Text := sSqlDestaques;
-    dmDados.qrDestaques.SQLWhere.Add(sSqlWhere);
-  end
-  else
-    dmDados.qrDestaques.SQL.Text := sSqlDestaques;
-
-  dmDados.qrDestaques.Open;
-
-  Close;
 end;
 
 end.

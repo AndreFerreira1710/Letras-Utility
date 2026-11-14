@@ -155,6 +155,7 @@ type
     procedure FormResize(Sender: TObject);
     procedure FormShow(Sender: TObject);
     procedure FormClose(Sender: TObject; var Action: TCloseAction);
+    procedure FormDestroy(Sender: TObject);
     procedure btnLogoutClick(Sender: TObject);
     procedure btnFecharAbaClick(Sender: TObject);
     procedure btnProximaMensagemClick(Sender: TObject);
@@ -747,6 +748,7 @@ begin
   FKPIs.ReleaseBanco := ULTIMA_RELEASE_CODIGO;
   FTickStatus := 0;
   GerenciadorAbas.Inicializar(pgcAbas, tabPrincipal);
+  OnDestroy := FormDestroy;
   ConfigurarTemaEstiloA;
   InicializarBentoCockpit;
 end;
@@ -2738,12 +2740,41 @@ begin
 end;
 
 procedure TFormPrincipal.btnLogoutClick(Sender: TObject);
+var
+  Res: TModalResult;
+  FrmLogin: TFormLogin;
+  AntigoOperador: string;
 begin
-  if WebConfirmar('Encerrar Sistema Letras Utility?',
-       'Deseja realmente sair do sistema Letras Utility?',
-       'Sim, Sair do Sistema', 'Cancelar') then
+  Res := WebPerguntar3Opcoes('Sess'#227'o do Operador',
+    'Deseja encerrar o sistema Letras Utility ou apenas trocar de operador?',
+    'Sair do Sistema', 'Trocar Operador', 'Cancelar');
+
+  if Res = mrYes then
   begin
     Close;
+    Exit;
+  end;
+
+  if Res = mrNo then
+  begin
+    GerenciadorAbas.FecharTodasAbas;
+    if (GerenciadorAbas.PageControl <> nil) and (GerenciadorAbas.PageControl.PageCount > 1) then
+      Exit;
+
+    AntigoOperador := udmDados.G_UsuarioLogado;
+    FrmLogin := TFormLogin.Create(nil);
+    try
+      if FrmLogin.ShowModal = mrOk then
+      begin
+        lblOperadorInfo.Caption := 'Operador: ' + udmDados.G_NomeOperador + ' (' + udmDados.G_UsuarioLogado + ')';
+        lblPerfilInfo.Caption   := 'Perfil: ' + udmDados.G_Permissao;
+        dmDados.GravarLogSistema('AUTENTICACAO', 'TROCA_OPERADOR',
+          'Operador alternado de ' + AntigoOperador + ' para ' + udmDados.G_UsuarioLogado);
+        RefreshCockpitUI;
+      end;
+    finally
+      FrmLogin.Free;
+    end;
   end;
 end;
 
@@ -2751,6 +2782,12 @@ procedure TFormPrincipal.FormClose(Sender: TObject; var Action: TCloseAction);
 begin
   Action := caFree;
   Application.Terminate;
+end;
+
+procedure TFormPrincipal.FormDestroy(Sender: TObject);
+begin
+  if GerenciadorAbas <> nil then
+    GerenciadorAbas.Finalizar;
 end;
 
 procedure TFormPrincipal.tmrRelogioTimer(Sender: TObject);

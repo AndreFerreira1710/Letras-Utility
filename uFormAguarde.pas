@@ -25,6 +25,8 @@ type
     destructor Destroy; override;
     procedure ConfigurarTexto(const ATitulo, ASubtitulo: string);
     procedure AvancarAnimacao;
+    property Titulo: string read FTitulo;
+    property Subtitulo: string read FSubtitulo;
   end;
 
 var

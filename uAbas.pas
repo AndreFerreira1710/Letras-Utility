@@ -27,9 +27,11 @@ type
     FMenuFecharOutras: TMenuItem;
     FMenuFecharTodas: TMenuItem;
     FSubTabPopupIndex: Integer;
+    FFinalizando: Boolean;
 
     procedure OnWebTabClose(Sender: TObject; ATabIndex: Integer);
     procedure OnWebTabChange(Sender: TObject);
+    procedure OnPopupMenu(Sender: TObject);
     procedure MenuFecharAbaClick(Sender: TObject);
     procedure MenuFecharOutrasClick(Sender: TObject);
     procedure MenuFecharTodasClick(Sender: TObject);
@@ -45,6 +47,7 @@ type
     destructor Destroy; override;
 
     procedure Inicializar(APageControl: TPageControl; ATabPrincipal: TTabSheet);
+    procedure Finalizar;
     function AbrirAba(AFormClass: TFormClass; const ATitulo: string; out AForm: TForm): TTabSheet;
     function AbrirAbaMultipla(AFormClass: TFormClass; const ATitulo, AChave: string; out AForm: TForm): TTabSheet;
     procedure AtualizarAbaDoForm(AForm: TForm; const ANovoTitulo: string; const ANovaChave: string = '');
@@ -66,7 +69,7 @@ implementation
 
 uses
   uFormHinos,
-  uFormBiblia,
+  uFormBibliaMens,
   uFormMaterias,
   uFormDestaques,
   uFormConfiguracoes,
@@ -79,8 +82,10 @@ begin
   inherited Create;
   FListaAbas := TList.Create;
   FSubTabPopupIndex := -1;
+  FFinalizando := False;
 
   FPopupMenu := TPopupMenu.Create(nil);
+  FPopupMenu.OnPopup := OnPopupMenu;
 
   FMenuFecharAba := TMenuItem.Create(FPopupMenu);
   FMenuFecharAba.Caption := 'Fechar Aba (Ctrl+W)';
@@ -97,16 +102,38 @@ begin
   FMenuFecharTodas.Caption := 'Fechar Todas as Abas Abertas';
   FMenuFecharTodas.OnClick := MenuFecharTodasClick;
   FPopupMenu.Items.Add(FMenuFecharTodas);
-
-  Application.OnMessage := AppOnMessage;
 end;
 
 destructor TGerenciadorAbas.Destroy;
 begin
-  FecharTodasAbas;
+  Finalizar;
   FListaAbas.Free;
+  FListaAbas := nil;
   FPopupMenu.Free;
+  FPopupMenu := nil;
   inherited Destroy;
+end;
+
+procedure TGerenciadorAbas.Finalizar;
+var
+  MsgHandler: TMessageEvent;
+begin
+  if FFinalizando then Exit;
+  FFinalizando := True;
+  try
+    MsgHandler := AppOnMessage;
+    if (Application <> nil) and
+       (TMethod(Application.OnMessage).Code = TMethod(MsgHandler).Code) and
+       (TMethod(Application.OnMessage).Data = TMethod(MsgHandler).Data) then
+      Application.OnMessage := nil;
+
+    if FPageControl <> nil then
+      FecharTodasAbas;
+  except
+  end;
+  FPageControl := nil;
+  FTabPrincipal := nil;
+  FWebTabBar := nil;
 end;
 
 function TGerenciadorAbas.ObterActivePageIndex: Integer;
@@ -120,8 +147,11 @@ procedure TGerenciadorAbas.Inicializar(APageControl: TPageControl; ATabPrincipal
 var
   i: Integer;
 begin
+  FFinalizando := False;
   FPageControl := APageControl;
   FTabPrincipal := ATabPrincipal;
+  FWebTabBar := nil;
+  Application.OnMessage := AppOnMessage;
 
   if FPageControl <> nil then
   begin
@@ -176,6 +206,21 @@ begin
   FecharAba(ATabIndex);
 end;
 
+procedure TGerenciadorAbas.OnPopupMenu(Sender: TObject);
+begin
+  if FWebTabBar <> nil then
+    FSubTabPopupIndex := FWebTabBar.PopupTabIndex
+  else
+    FSubTabPopupIndex := ObterActivePageIndex;
+
+  if FSubTabPopupIndex < 0 then
+    FSubTabPopupIndex := ObterActivePageIndex;
+
+  FMenuFecharAba.Enabled := (FSubTabPopupIndex > 0);
+  FMenuFecharOutras.Enabled := (FPageControl <> nil) and (FPageControl.PageCount > 2) and (FSubTabPopupIndex > 0);
+  FMenuFecharTodas.Enabled := (FPageControl <> nil) and (FPageControl.PageCount > 1);
+end;
+
 procedure TGerenciadorAbas.OnWebTabChange(Sender: TObject);
 var
   i: Integer;
@@ -186,26 +231,18 @@ begin
 
   ActiveSheet := FPageControl.ActivePage;
 
-  { Oculta ou exibe com rigor os forms filhos embutidos de acordo com a aba ativa }
+  { Realinha e foca o form da aba ativa sem alternar Form.Visible repetidamente }
   for i := 0 to FListaAbas.Count - 1 do
   begin
     Item := TItemAba(FListaAbas[i]);
-    if (Item <> nil) and (Item.FormInstancia <> nil) then
+    if (Item <> nil) and (Item.FormInstancia <> nil) and (Item.TabSheet = ActiveSheet) then
     begin
-      if Item.TabSheet = ActiveSheet then
-      begin
-        Item.FormInstancia.Visible := True;
-        Item.FormInstancia.BringToFront;
-        Item.FormInstancia.Realign;
-        if Assigned(Item.FormInstancia.OnResize) then
-          Item.FormInstancia.OnResize(Item.FormInstancia);
-        if Item.FormInstancia.CanFocus then
-          Item.FormInstancia.SetFocus;
-      end
-      else
-      begin
-        Item.FormInstancia.Visible := False;
-      end;
+      Item.TabSheet.Realign;
+      Item.FormInstancia.Realign;
+      if Assigned(Item.FormInstancia.OnResize) then
+        Item.FormInstancia.OnResize(Item.FormInstancia);
+      if Item.FormInstancia.CanFocus then
+        Item.FormInstancia.SetFocus;
     end;
   end;
 end;
@@ -410,7 +447,7 @@ begin
 
   { 4. Sincroniza as variaveis globais dos modulos caso existam }
   if AForm is TFormHinos then FormHinos := TFormHinos(AForm)
-  else if AForm is TFormBiblia then FormBiblia := TFormBiblia(AForm)
+  else if AForm is TFormBibliaMens then FormBibliaMens := TFormBibliaMens(AForm)
   else if AForm is TFormMaterias then FormMaterias := TFormMaterias(AForm)
   else if AForm is TFormDestaques then FormDestaques := TFormDestaques(AForm)
   else if AForm is TFormConfiguracoes then FormConfiguracoes := TFormConfiguracoes(AForm);
@@ -451,8 +488,11 @@ begin
     Frm := Item.FormInstancia;
     Sheet := Item.TabSheet;
 
+    if (not FFinalizando) and (Frm <> nil) and (not Frm.CloseQuery) then
+      Exit;
+
     if Frm is TFormHinos then FormHinos := nil
-    else if Frm is TFormBiblia then FormBiblia := nil
+    else if Frm is TFormBibliaMens then FormBibliaMens := nil
     else if Frm is TFormMaterias then FormMaterias := nil
     else if Frm is TFormDestaques then FormDestaques := nil
     else if Frm is TFormConfiguracoes then FormConfiguracoes := nil;
@@ -462,13 +502,11 @@ begin
 
     if Frm <> nil then
     begin
+      Frm.OnCloseQuery := nil;
       try
         Frm.Close;
-      except
-      end;
-      try
+      finally
         Frm.Free;
-      except
       end;
     end;
 
@@ -533,32 +571,43 @@ begin
 end;
 
 procedure TGerenciadorAbas.MenuFecharAbaClick(Sender: TObject);
+var
+  Idx: Integer;
 begin
-  if FSubTabPopupIndex > 0 then
-    FecharAba(FSubTabPopupIndex)
+  Idx := FSubTabPopupIndex;
+  FSubTabPopupIndex := -1;
+  if Idx > 0 then
+    FecharAba(Idx)
   else
     FecharAbaAtiva;
 end;
 
 procedure TGerenciadorAbas.MenuFecharOutrasClick(Sender: TObject);
+var
+  Idx: Integer;
 begin
-  if FSubTabPopupIndex > 0 then
-    FecharOutrasAbas(FSubTabPopupIndex)
+  Idx := FSubTabPopupIndex;
+  FSubTabPopupIndex := -1;
+  if Idx > 0 then
+    FecharOutrasAbas(Idx)
   else if FPageControl <> nil then
     FecharOutrasAbas(ObterActivePageIndex);
 end;
 
 procedure TGerenciadorAbas.MenuFecharTodasClick(Sender: TObject);
 begin
+  FSubTabPopupIndex := -1;
   FecharTodasAbas;
 end;
 
 procedure TGerenciadorAbas.AppOnMessage(var Msg: TMsg; var Handled: Boolean);
 begin
   if (Msg.message = WM_KEYDOWN) and (Msg.wParam = Ord('W')) and
-     (GetKeyState(VK_CONTROL) < 0) then
+     (GetKeyState(VK_CONTROL) < 0) and (GetKeyState(VK_MENU) >= 0) then
   begin
-    if (FPageControl <> nil) and (ObterActivePageIndex > 0) then
+    if (FPageControl <> nil) and (FPageControl.Owner <> nil) and
+       (Screen.ActiveForm = FPageControl.Owner) and
+       (ObterActivePageIndex > 0) then
     begin
       FecharAbaAtiva;
       Handled := True;

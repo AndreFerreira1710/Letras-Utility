@@ -8,6 +8,8 @@ uses
 
 type
   TWebTabCloseEvent = procedure(Sender: TObject; ATabIndex: Integer) of object;
+  TWebTabRectArray = array of TRect;
+  TWebTabIntArray = array of Integer;
 
   TWebTabBar = class(TCustomControl)
   private
@@ -16,6 +18,8 @@ type
     FIconStyle: TWebIconStyle;
     FHotTab: Integer;
     FHotCloseBtn: Integer;
+    FPopupTabIndex: Integer;
+    FHiddenPages: TList;
     FDarkMode: Boolean;
     FOnTabClose: TWebTabCloseEvent;
     FOnTabChange: TNotifyEvent;
@@ -25,7 +29,7 @@ type
     procedure SetDarkMode(const Value: Boolean);
     function GetTabCleanCaption(APage: TTabSheet): string;
     function GetTabAccentColor(const ACaption: string; AIndex: Integer): TColor;
-    procedure CalcTabRects(var ARects, ACloseRects: array of TRect);
+    procedure CalcTabRects(out AIndices: TWebTabIntArray; out ARects, ACloseRects: TWebTabRectArray);
     procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
     procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
   protected
@@ -36,8 +40,13 @@ type
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
   public
     constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
     procedure SyncTabs;
     procedure ActivateTab(AIndex: Integer);
+    procedure SetTabHidden(APage: TTabSheet; AHidden: Boolean);
+    function IsTabHidden(APage: TTabSheet): Boolean;
+    function TabAtPoint(X, Y: Integer): Integer;
+    property PopupTabIndex: Integer read FPopupTabIndex;
   published
     property Align default alTop;
     property AllowCloseTabs: Boolean read FAllowCloseTabs write SetAllowCloseTabs default True;
@@ -71,8 +80,17 @@ begin
   FDarkMode := False;
   FHotTab := -1;
   FHotCloseBtn := -1;
+  FPopupTabIndex := -1;
+  FHiddenPages := TList.Create;
   Font.Name := ObterNomeFonte;
   Font.Size := 9;
+end;
+
+destructor TWebTabBar.Destroy;
+begin
+  FHiddenPages.Free;
+  FHiddenPages := nil;
+  inherited Destroy;
 end;
 
 procedure TWebTabBar.WMEraseBkgnd(var Message: TWMEraseBkgnd);
@@ -83,10 +101,15 @@ end;
 procedure TWebTabBar.Notification(AComponent: TComponent; Operation: TOperation);
 begin
   inherited Notification(AComponent, Operation);
-  if (Operation = opRemove) and (AComponent = FPageControl) then
+  if Operation = opRemove then
   begin
-    FPageControl := nil;
-    Invalidate;
+    if AComponent = FPageControl then
+    begin
+      FPageControl := nil;
+      Invalidate;
+    end
+    else if (FHiddenPages <> nil) and (AComponent is TTabSheet) then
+      FHiddenPages.Remove(AComponent);
   end;
 end;
 
@@ -165,6 +188,56 @@ begin
   Result := ResolveTabAccentColor(ACaption, AIndex);
 end;
 
+procedure TWebTabBar.SetTabHidden(APage: TTabSheet; AHidden: Boolean);
+begin
+  if (APage = nil) or (FHiddenPages = nil) then Exit;
+  if AHidden then
+  begin
+    if FHiddenPages.IndexOf(APage) < 0 then
+    begin
+      FHiddenPages.Add(APage);
+      APage.FreeNotification(Self);
+    end;
+    if not (csDesigning in ComponentState) and APage.TabVisible then
+      APage.TabVisible := False;
+  end
+  else
+    FHiddenPages.Remove(APage);
+
+  if (FPageControl <> nil) and (FPageControl.ActivePage = APage) and AHidden then
+  begin
+    SyncTabs;
+  end
+  else
+    Invalidate;
+end;
+
+function TWebTabBar.IsTabHidden(APage: TTabSheet): Boolean;
+begin
+  Result := (APage = nil) or ((FHiddenPages <> nil) and (FHiddenPages.IndexOf(APage) >= 0));
+end;
+
+function TWebTabBar.TabAtPoint(X, Y: Integer): Integer;
+var
+  TabIndices: TWebTabIntArray;
+  TabRects, CloseRects: TWebTabRectArray;
+  V: Integer;
+  Pt: TPoint;
+begin
+  Result := -1;
+  if FPageControl = nil then Exit;
+  CalcTabRects(TabIndices, TabRects, CloseRects);
+  Pt := Point(X, Y);
+  for V := 0 to Length(TabIndices) - 1 do
+  begin
+    if PtInRect(TabRects[V], Pt) then
+    begin
+      Result := TabIndices[V];
+      Exit;
+    end;
+  end;
+end;
+
 procedure TWebTabBar.SyncTabs;
 var
   I: Integer;
@@ -177,8 +250,18 @@ begin
       if FPageControl.Pages[I].TabVisible then
         FPageControl.Pages[I].TabVisible := False;
     end;
-    if (FPageControl.ActivePage = nil) and (FPageControl.PageCount > 0) then
-      FPageControl.ActivePage := FPageControl.Pages[0];
+    if ((FPageControl.ActivePage = nil) or IsTabHidden(FPageControl.ActivePage)) and
+       (FPageControl.PageCount > 0) then
+    begin
+      for I := 0 to FPageControl.PageCount - 1 do
+      begin
+        if not IsTabHidden(FPageControl.Pages[I]) then
+        begin
+          FPageControl.ActivePage := FPageControl.Pages[I];
+          Break;
+        end;
+      end;
+    end;
   end;
   Invalidate;
 end;
@@ -188,6 +271,8 @@ var
   I: Integer;
 begin
   if (FPageControl = nil) or (AIndex < 0) or (AIndex >= FPageControl.PageCount) then
+    Exit;
+  if IsTabHidden(FPageControl.Pages[AIndex]) then
     Exit;
 
   if not (csDesigning in ComponentState) then
@@ -212,25 +297,41 @@ begin
   Invalidate;
 end;
 
-procedure TWebTabBar.CalcTabRects(var ARects, ACloseRects: array of TRect);
+procedure TWebTabBar.CalcTabRects(out AIndices: TWebTabIntArray; out ARects, ACloseRects: TWebTabRectArray);
 var
-  I, X, W, TextW, Count, TotalW, AvailW: Integer;
-  Widths: array[0..31] of Integer;
+  I, V, X, W, TextW, VisCount, TotalW, AvailW: Integer;
+  Widths: array of Integer;
   Cap: string;
   HasClose: Boolean;
 begin
+  SetLength(AIndices, 0);
+  SetLength(ARects, 0);
+  SetLength(ACloseRects, 0);
   if FPageControl = nil then Exit;
+
   Canvas.Font.Name := ObterNomeFonte;
   Canvas.Font.Size := 9;
   Canvas.Font.Style := [fsBold];
 
-  Count := FPageControl.PageCount;
-  if Count > High(ARects) + 1 then Count := High(ARects) + 1;
-  if Count > 32 then Count := 32;
+  VisCount := 0;
+  for I := 0 to FPageControl.PageCount - 1 do
+    if not IsTabHidden(FPageControl.Pages[I]) then
+      Inc(VisCount);
 
+  if VisCount = 0 then Exit;
+
+  SetLength(AIndices, VisCount);
+  SetLength(ARects, VisCount);
+  SetLength(ACloseRects, VisCount);
+  SetLength(Widths, VisCount);
+
+  V := 0;
   TotalW := 0;
-  for I := 0 to Count - 1 do
+  for I := 0 to FPageControl.PageCount - 1 do
   begin
+    if IsTabHidden(FPageControl.Pages[I]) then
+      Continue;
+    AIndices[V] := I;
     Cap := GetTabCleanCaption(FPageControl.Pages[I]);
     TextW := Canvas.TextWidth(Cap);
     HasClose := FAllowCloseTabs and (I > 0);
@@ -252,30 +353,32 @@ begin
       if W < 126 then W := 126;
       if W > 260 then W := 260;
     end;
-    Widths[I] := W;
+    Widths[V] := W;
     Inc(TotalW, W + 6);
+    Inc(V);
   end;
 
   AvailW := ClientWidth - 20;
   if (AvailW > 200) and (TotalW > AvailW) and (TotalW > 0) then
   begin
-    for I := 0 to Count - 1 do
+    for V := 0 to VisCount - 1 do
     begin
-      Widths[I] := (Widths[I] * AvailW) div TotalW;
-      if Widths[I] < 85 then Widths[I] := 85;
+      Widths[V] := (Widths[V] * AvailW) div TotalW;
+      if Widths[V] < 85 then Widths[V] := 85;
     end;
   end;
 
   X := 12;
-  for I := 0 to Count - 1 do
+  for V := 0 to VisCount - 1 do
   begin
-    W := Widths[I];
+    W := Widths[V];
+    I := AIndices[V];
     HasClose := FAllowCloseTabs and (I > 0);
-    ARects[I] := Rect(X, 6, X + W, Height);
+    ARects[V] := Rect(X, 6, X + W, Height);
     if HasClose then
-      ACloseRects[I] := Rect(X + W - 26, 15, X + W - 8, 33)
+      ACloseRects[V] := Rect(X + W - 26, 15, X + W - 8, 33)
     else
-      ACloseRects[I] := Rect(0, 0, 0, 0);
+      ACloseRects[V] := Rect(0, 0, 0, 0);
 
     Inc(X, W + 6);
   end;
@@ -284,8 +387,9 @@ end;
 procedure TWebTabBar.Paint;
 var
   R, TabR, CloseR, TextR, DotR: TRect;
-  TabRects, CloseRects: array[0..31] of TRect;
-  I, Count: Integer;
+  TabIndices: TWebTabIntArray;
+  TabRects, CloseRects: TWebTabRectArray;
+  V, I: Integer;
   IsActive, IsHot, IsCloseHot, HasClose: Boolean;
   Cap, FontName: string;
   BarBg, BarLineCol, ActiveBg, TabBg, TabBorder, TextCol, AccentCol, IconCol: TColor;
@@ -335,15 +439,13 @@ begin
     Exit;
   end;
 
-  Count := FPageControl.PageCount;
-  if Count > 32 then Count := 32;
+  CalcTabRects(TabIndices, TabRects, CloseRects);
 
-  CalcTabRects(TabRects, CloseRects);
-
-  for I := 0 to Count - 1 do
+  for V := 0 to Length(TabIndices) - 1 do
   begin
-    TabR := TabRects[I];
-    CloseR := CloseRects[I];
+    I := TabIndices[V];
+    TabR := TabRects[V];
+    CloseR := CloseRects[V];
     IsActive := (FPageControl.ActivePage = FPageControl.Pages[I]);
     IsHot := (FHotTab = I);
     IsCloseHot := (FHotCloseBtn = I);
@@ -509,27 +611,27 @@ end;
 
 procedure TWebTabBar.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
-  TabRects, CloseRects: array[0..31] of TRect;
-  I, Count, NewHotTab, NewHotClose: Integer;
+  TabIndices: TWebTabIntArray;
+  TabRects, CloseRects: TWebTabRectArray;
+  V, I, NewHotTab, NewHotClose: Integer;
   Pt: TPoint;
 begin
   inherited MouseMove(Shift, X, Y);
   if FPageControl = nil then Exit;
 
-  Count := FPageControl.PageCount;
-  if Count > 32 then Count := 32;
-  CalcTabRects(TabRects, CloseRects);
+  CalcTabRects(TabIndices, TabRects, CloseRects);
 
   Pt := Point(X, Y);
   NewHotTab := -1;
   NewHotClose := -1;
 
-  for I := 0 to Count - 1 do
+  for V := 0 to Length(TabIndices) - 1 do
   begin
-    if PtInRect(TabRects[I], Pt) then
+    if PtInRect(TabRects[V], Pt) then
     begin
+      I := TabIndices[V];
       NewHotTab := I;
-      if FAllowCloseTabs and (I > 0) and PtInRect(CloseRects[I], Pt) then
+      if FAllowCloseTabs and (I > 0) and PtInRect(CloseRects[V], Pt) then
         NewHotClose := I;
       Break;
     end;
@@ -556,26 +658,29 @@ end;
 
 procedure TWebTabBar.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
-  TabRects, CloseRects: array[0..31] of TRect;
-  I, Count: Integer;
+  TabIndices: TWebTabIntArray;
+  TabRects, CloseRects: TWebTabRectArray;
+  V, I: Integer;
   Pt: TPoint;
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if FPageControl = nil then Exit;
 
-  Count := FPageControl.PageCount;
-  if Count > 32 then Count := 32;
-  CalcTabRects(TabRects, CloseRects);
+  FPopupTabIndex := -1;
+  CalcTabRects(TabIndices, TabRects, CloseRects);
   Pt := Point(X, Y);
 
-  for I := 0 to Count - 1 do
+  for V := 0 to Length(TabIndices) - 1 do
   begin
-    if PtInRect(TabRects[I], Pt) then
+    if PtInRect(TabRects[V], Pt) then
     begin
-      { Clique no botao X, clique com botao do meio ou duplo clique fecha a aba }
+      I := TabIndices[V];
+      FPopupTabIndex := I;
+
+      { Clique no botao X ou clique com botao do meio fecha a aba (duplo clique nao fecha por acidente) }
       if FAllowCloseTabs and (I > 0) and
-         ((Button = mbMiddle) or (ssDouble in Shift) or
-          ((Button = mbLeft) and PtInRect(CloseRects[I], Pt))) then
+         ((Button = mbMiddle) or
+          ((Button = mbLeft) and PtInRect(CloseRects[V], Pt))) then
       begin
         if Assigned(FOnTabClose) then
           FOnTabClose(Self, I);
@@ -587,6 +692,7 @@ begin
         ActivateTab(I);
         Exit;
       end;
+      Exit;
     end;
   end;
 end;
