@@ -3,17 +3,42 @@ import urllib.parse
 import json
 import subprocess
 import os
+import sys
+import shutil
+import configparser
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-ISQL_EXE = r"C:\Firebird\Firebird_2_5\bin\isql.exe"
-ROOT_DIR = r"d:\Projects\Letras Utility"
+ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 JSON_CACHE = os.path.join(ROOT_DIR, "DATA", "mensagens_wmb_completo.json")
 
-DBS = [
-    r"127.0.0.1:d:\Projects\Letras Utility\DATA\LETRAS.FDB",
-    r"127.0.0.1:d:\Projects\Letras Utility\INSTALACAO\LetrasUtility\DATA\LETRAS.FDB"
-]
+
+def resolve_firebird_config():
+    cfg = configparser.ConfigParser()
+    ini_path = os.path.join(ROOT_DIR, "LetrasConfig.ini")
+    if os.path.exists(ini_path):
+        cfg.read(ini_path, encoding="cp1252")
+    fb_user = os.environ.get("FB_USER") or os.environ.get("ISC_USER") or cfg.get("FIREBIRD", "Usuario", fallback="").strip()
+    fb_pass = os.environ.get("FB_PASSWORD") or os.environ.get("ISC_PASSWORD") or cfg.get("FIREBIRD", "Senha", fallback="").strip()
+    if not fb_user or not fb_pass:
+        raise RuntimeError("Configure FB_USER/FB_PASSWORD ou a secao [FIREBIRD] em LetrasConfig.ini antes de executar.")
+
+    isql_exe = (
+        os.environ.get("ISQL_EXE")
+        or cfg.get("FIREBIRD", "IsqlExe", fallback="").strip()
+        or shutil.which("isql")
+        or r"C:\Firebird\Firebird_2_5\bin\isql.exe"
+    )
+
+    override_db = os.environ.get("LETRAS_FDB", "").strip()
+    if override_db:
+        targets = [override_db]
+    else:
+        targets = [
+            os.path.join(ROOT_DIR, "DATA", "LETRAS.FDB"),
+            os.path.join(ROOT_DIR, "INSTALACAO", "LetrasUtility", "DATA", "LETRAS.FDB"),
+        ]
+    return fb_user, fb_pass, isql_exe, targets
 
 WIN1252_MAP = {
     "\u2018": "'",
@@ -122,10 +147,19 @@ def format_date_br(date_str):
     return f"{s[6:8]}/{s[4:6]}/{s[0:4]}"
 
 def import_to_firebird(all_messages):
-    for db_target in DBS:
-        local_file = db_target.split(":", 1)[1] if ":" in db_target else db_target
+    fb_user, fb_pass, isql_exe, targets = resolve_firebird_config()
+    if not os.path.exists(isql_exe):
+        raise FileNotFoundError(f"isql.exe nao encontrado: {isql_exe}")
+
+    env_isql = os.environ.copy()
+    env_isql["ISC_USER"] = fb_user
+    env_isql["ISC_PASSWORD"] = fb_pass
+
+    for target in targets:
+        local_file = target[len("127.0.0.1:"):] if target.startswith("127.0.0.1:") else target
         if not os.path.exists(local_file):
             continue
+        db_target = target if target.startswith(("127.0.0.1:", "localhost:")) else f"127.0.0.1:{local_file}"
 
         t0 = time.time()
         print(f"\nImportando banco completo de mensagens para {db_target}...")
@@ -133,7 +167,7 @@ def import_to_firebird(all_messages):
 
         with open(sql_path, "w", encoding="cp1252", errors="replace") as f:
             f.write("SET NAMES WIN1252;\n")
-            f.write(f"CONNECT '{db_target}' USER 'SYSDBA' PASSWORD 'masterkey';\n")
+            f.write(f"CONNECT '{db_target}';\n")
             f.write("SET AUTODDL ON;\n")
             f.write("SET TERM ^ ;\n")
             f.write("""EXECUTE BLOCK AS BEGIN
@@ -235,7 +269,7 @@ END^\n""")
             f.write("EXIT;\n")
 
         print(f"Executando ISQL para inserir {id_msg} mensagens e {id_par} paragrafos...")
-        res = subprocess.run([ISQL_EXE, "-i", sql_path], capture_output=True, text=True)
+        res = subprocess.run([isql_exe, "-i", sql_path], capture_output=True, text=True, env=env_isql)
         if os.path.exists(sql_path):
             os.remove(sql_path)
 

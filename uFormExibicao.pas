@@ -81,11 +81,25 @@ type
     FLiveSpec: string;
     FLiveCapturaAtiva: Boolean;
     tmrLiveCapture: TTimer;
+    FTmrTransicao: TTimer;
+    FTransAtiva: Boolean;
+    FTransStyle: TVMixTransitionStyle;
+    FTransInicioTick: Cardinal;
+    FTransDuracaoMs: Integer;
+    FTmrFTB: TTimer;
+    FFTBAnimAtivo: Boolean;
+    FFTBAlphaAtual: Byte;
+    FFTBAlphaInicio: Byte;
+    FFTBAlphaAlvo: Byte;
+    FFTBInicioTick: Cardinal;
+    FFTBDuracaoMs: Integer;
     FMultiViewAtivo: Boolean;
     FMultiViewPreset: TMultiViewPreset;
     FMultiViewBmp: TBitmap;
 
     procedure OnTimerLiveCapture(Sender: TObject);
+    procedure OnTimerTransicao(Sender: TObject);
+    procedure OnTimerFTB(Sender: TObject);
     procedure SeekPorCoordenadaHud(X: Integer);
     function ObterRectAlvoAtivo: TRect;
     procedure GarantirOverlaysCriados;
@@ -225,6 +239,19 @@ begin
   tmrLiveCapture.Interval := 33;
   tmrLiveCapture.Enabled := False;
   tmrLiveCapture.OnTimer := OnTimerLiveCapture;
+
+  FTmrTransicao := TTimer.Create(Self);
+  FTmrTransicao.Interval := 16;
+  FTmrTransicao.Enabled := False;
+  FTmrTransicao.OnTimer := OnTimerTransicao;
+  FTransAtiva := False;
+
+  FTmrFTB := TTimer.Create(Self);
+  FTmrFTB.Interval := 16;
+  FTmrFTB.Enabled := False;
+  FTmrFTB.OnTimer := OnTimerFTB;
+  FFTBAnimAtivo := False;
+  FFTBAlphaAtual := 0;
 end;
 
 procedure TFormExibicao.GarantirOverlaysCriados;
@@ -667,10 +694,11 @@ begin
 end;
 
 procedure TFormExibicao.ExecutarTransicaoSuave(AStyle: TVMixTransitionStyle; ADuracaoMs: Integer);
-var
-  R: TRect;
-  Steps, I, SleepMs, Pct: Integer;
 begin
+  if FTmrTransicao <> nil then
+    FTmrTransicao.Enabled := False;
+  FTransAtiva := False;
+
   if (FOverlayTransicao = nil) or (AStyle = vtsCut) or (ADuracaoMs <= 0) then
   begin
     if FOverlayTransicao <> nil then
@@ -678,55 +706,109 @@ begin
     Exit;
   end;
 
-  R := ObterRectAlvoAtivo;
-  Steps := 14;
-  SleepMs := Max(8, ADuracaoMs div Steps);
-  for I := 1 to Steps do
+  FTransStyle := AStyle;
+  FTransDuracaoMs := ADuracaoMs;
+  FTransInicioTick := GetTickCount;
+  FTransAtiva := True;
+  FOverlayTransicao.AplicarProgressoTransicao(0, FTransStyle, ObterRectAlvoAtivo);
+  if FTmrTransicao <> nil then
+    FTmrTransicao.Enabled := True;
+end;
+
+procedure TFormExibicao.OnTimerTransicao(Sender: TObject);
+var
+  Elapsed: Cardinal;
+  Pct: Integer;
+  R: TRect;
+begin
+  if (not FTransAtiva) or (FOverlayTransicao = nil) then
   begin
-    Pct := Round((I / Steps) * 100.0);
-    FOverlayTransicao.AplicarProgressoTransicao(Pct, AStyle, R);
-    Application.ProcessMessages;
-    Sleep(SleepMs);
+    if FTmrTransicao <> nil then
+      FTmrTransicao.Enabled := False;
+    FTransAtiva := False;
+    Exit;
   end;
-  FOverlayTransicao.DefinirAlpha(0, R);
+
+  R := ObterRectAlvoAtivo;
+  Elapsed := GetTickCount - FTransInicioTick;
+  if (FTransDuracaoMs <= 0) or (Integer(Elapsed) >= FTransDuracaoMs) then
+  begin
+    if FTmrTransicao <> nil then
+      FTmrTransicao.Enabled := False;
+    FTransAtiva := False;
+    FOverlayTransicao.DefinirAlpha(0, R);
+    Exit;
+  end;
+
+  Pct := Round((Elapsed / FTransDuracaoMs) * 100.0);
+  if Pct < 0 then Pct := 0 else if Pct > 100 then Pct := 100;
+  FOverlayTransicao.AplicarProgressoTransicao(Pct, FTransStyle, R);
 end;
 
 procedure TFormExibicao.ExecutarFadeToBlack(AAtivar: Boolean; ADuracaoMs: Integer);
 var
   R: TRect;
-  Steps, I, SleepMs: Integer;
-  AlphaVal: Byte;
+  Alvo: Byte;
 begin
   GarantirOverlaysCriados;
   FFTBAtivo := AAtivar;
   R := ObterRectAlvoAtivo;
   FOverlayFTB.LimparSnapshot;
 
-  Steps := 12;
-  SleepMs := Max(10, ADuracaoMs div Steps);
+  if FTmrFTB <> nil then
+    FTmrFTB.Enabled := False;
+  FFTBAnimAtivo := False;
 
-  if AAtivar then
+  if AAtivar then Alvo := 255 else Alvo := 0;
+
+  if ADuracaoMs <= 0 then
   begin
-    for I := 1 to Steps do
-    begin
-      AlphaVal := Byte(Round((I / Steps) * 255.0));
-      FOverlayFTB.DefinirAlpha(AlphaVal, R);
-      Application.ProcessMessages;
-      Sleep(SleepMs);
-    end;
-    FOverlayFTB.DefinirAlpha(255, R);
-  end
-  else
-  begin
-    for I := Steps - 1 downto 0 do
-    begin
-      AlphaVal := Byte(Round((I / Steps) * 255.0));
-      FOverlayFTB.DefinirAlpha(AlphaVal, R);
-      Application.ProcessMessages;
-      Sleep(SleepMs);
-    end;
-    FOverlayFTB.DefinirAlpha(0, R);
+    FFTBAlphaAtual := Alvo;
+    FOverlayFTB.DefinirAlpha(Alvo, R);
+    Exit;
   end;
+
+  FFTBAlphaInicio := FFTBAlphaAtual;
+  FFTBAlphaAlvo := Alvo;
+  FFTBInicioTick := GetTickCount;
+  FFTBDuracaoMs := ADuracaoMs;
+  FFTBAnimAtivo := True;
+  if FTmrFTB <> nil then
+    FTmrFTB.Enabled := True;
+end;
+
+procedure TFormExibicao.OnTimerFTB(Sender: TObject);
+var
+  Elapsed: Cardinal;
+  Frac: Double;
+  AlphaVal: Byte;
+  R: TRect;
+begin
+  if (not FFTBAnimAtivo) or (FOverlayFTB = nil) then
+  begin
+    if FTmrFTB <> nil then
+      FTmrFTB.Enabled := False;
+    FFTBAnimAtivo := False;
+    Exit;
+  end;
+
+  R := ObterRectAlvoAtivo;
+  Elapsed := GetTickCount - FFTBInicioTick;
+  if (FFTBDuracaoMs <= 0) or (Integer(Elapsed) >= FFTBDuracaoMs) then
+  begin
+    if FTmrFTB <> nil then
+      FTmrFTB.Enabled := False;
+    FFTBAnimAtivo := False;
+    FFTBAlphaAtual := FFTBAlphaAlvo;
+    FOverlayFTB.DefinirAlpha(FFTBAlphaAtual, R);
+    Exit;
+  end;
+
+  Frac := Elapsed / FFTBDuracaoMs;
+  if Frac < 0 then Frac := 0 else if Frac > 1 then Frac := 1;
+  AlphaVal := Byte(Round(FFTBAlphaInicio + (FFTBAlphaAlvo - FFTBAlphaInicio) * Frac));
+  FFTBAlphaAtual := AlphaVal;
+  FOverlayFTB.DefinirAlpha(AlphaVal, R);
 end;
 
 { Canais de Overlay vMix Pro (1 a 4) }
@@ -783,6 +865,13 @@ end;
 procedure TFormExibicao.PararExibicao(ALimparOverlays: Boolean);
 begin
   tmrLiveCapture.Enabled := False;
+  if FTmrTransicao <> nil then
+    FTmrTransicao.Enabled := False;
+  FTransAtiva := False;
+  if FTmrFTB <> nil then
+    FTmrFTB.Enabled := False;
+  FFTBAnimAtivo := False;
+  FFTBAlphaAtual := 0;
   FLiveCapturaAtiva := False;
   FMultiViewAtivo := False;
   FLiveSpec := '';

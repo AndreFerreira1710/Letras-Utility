@@ -19,10 +19,13 @@ interface
 uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, ExtCtrls, ComCtrls, Jpeg, ActiveX, Math,
-  IB_Components, IB_Grid,
+  IB_Components, IB_Access, IB_Grid,
   uWebIcons, uWebButton, uWebLabel, uWebPanel, uWebInput, uWebToggle,
   uWebTrackBar, uWebGrid,
   uDirectShowPlayer, uTransicao, uVMixContracts, uWebController, uProjectionManager;
+
+const
+  WM_MATERIA_THUMB_DONE = WM_APP + 248;
 
 type
   TDeckViewMode = (dvmCards, dvmPlaylist, dvmMixer, dvmGrade);
@@ -262,6 +265,16 @@ type
     FThumbPaths: TStringList;
     FThumbBitmaps: TList;
     FDurPaths: TStringList;
+    FThumbPending: TStringList;
+    FThumbGen: Integer;
+
+    { Fade de Audio Nao-Bloqueante }
+    FTmrAudioFade: TTimer;
+    FAudioFadeAtivo: Boolean;
+    FAudioFadeInicioVol: Integer;
+    FAudioFadeAlvoVol: Integer;
+    FAudioFadeDuracaoMs: Integer;
+    FAudioFadeInicioTick: Cardinal;
 
     { Barra Studio Pro (Releases 9..13) }
     pnlStudioTools: TWebPanel;
@@ -276,6 +289,7 @@ type
     FWebSnapshotTick: Integer;
 
     procedure WMVmixWebAction(var Msg: TMessage); message WM_VMIX_WEB_ACTION;
+    procedure WMMateriaThumbDone(var Msg: TMessage); message WM_MATERIA_THUMB_DONE;
     procedure FormStudioKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure btnNovaCapturaClick(Sender: TObject);
     procedure btnTitulosGCClick(Sender: TObject);
@@ -329,9 +343,15 @@ type
     procedure ComandoEspelhoProgramLocal(const Cmd: string);
 
     procedure LimparThumbsCache;
+    function MontarChaveThumb(AIdMateria: Integer; const ACaminho: string): string;
     function ExtrairThumbEInfoShell(const Caminho, Tipo: string; out DurSeg: Integer): TBitmap;
     function ObterThumbCache(const Caminho, Tipo: string): TBitmap;
+    function ObterThumbCachePorID(AIdMateria: Integer; const Caminho, Tipo: string; ANeedsDur: Boolean = False): TBitmap;
+    function ObterDuracaoCachePorID(AIdMateria: Integer; const Caminho: string): Integer;
     function ObterDuracaoCache(const Caminho: string): Integer;
+    procedure SolicitarThumbAsync(AIdMateria: Integer; const ACaminho, ATipo: string; ANeedsDur: Boolean);
+    procedure IniciarFadeAudioAsync(AVolInicio, AVolAlvo, ADuracaoMs: Integer);
+    procedure OnTimerAudioFade(Sender: TObject);
     procedure SincronizarCacheMaterias;
     procedure DesenharBitmapProporcional(ACanvas: TCanvas; const DestR: TRect; ABmp: TBitmap);
   protected
@@ -366,6 +386,190 @@ type
 
   TSHCreateItemFromParsingName = function(pszPath: PWideChar; const pbc: IBindCtx;
     const riid: TIID; out ppv): HResult; stdcall;
+
+  TMateriaThumbPayload = class
+  public
+    IdMateria: Integer;
+    Chave: string;
+    Caminho: string;
+    Tipo: string;
+    HBmp: HBITMAP;
+    DurSeg: Integer;
+  end;
+
+  TMateriaThumbThread = class(TThread)
+  private
+    FOwnerWnd: HWND;
+    FGen: Integer;
+    FIdMateria: Integer;
+    FChave: string;
+    FCaminho: string;
+    FTipo: string;
+    FNeedsDur: Boolean;
+    FProbeExe: string;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(AOwnerWnd: HWND; AGen, AIdMateria: Integer;
+      const AChave, ACaminho, ATipo: string; ANeedsDur: Boolean; const AProbeExe: string);
+  end;
+
+function ProbeDuracaoFFprobeExe(const AProbeExe, ACaminho: string): Double;
+var
+  Cmd, OutStr, S: string;
+  SA: TSecurityAttributes;
+  hRead, hWrite: THandle;
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  Buf: array[0..511] of Char;
+  BytesRead: DWORD;
+  WaitRes: DWORD;
+  MS: TMemoryStream;
+begin
+  Result := 0.0;
+  if (Trim(ACaminho) = '') or (not FileExists(ACaminho)) then Exit;
+  if Trim(AProbeExe) = '' then Exit;
+  if (ExtractFilePath(AProbeExe) <> '') and (not FileExists(AProbeExe)) then Exit;
+
+  FillChar(SA, SizeOf(SA), 0);
+  SA.nLength := SizeOf(SA);
+  SA.bInheritHandle := True;
+  if not CreatePipe(hRead, hWrite, @SA, 0) then Exit;
+
+  try
+    SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+    FillChar(SI, SizeOf(SI), 0);
+    SI.cb := SizeOf(SI);
+    SI.dwFlags := STARTF_USESHOWWINDOW or STARTF_USESTDHANDLES;
+    SI.wShowWindow := SW_HIDE;
+    SI.hStdOutput := hWrite;
+    SI.hStdError := hWrite;
+
+    Cmd := '"' + AProbeExe + '" -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "' + ACaminho + '"';
+    FillChar(PI, SizeOf(PI), 0);
+    if CreateProcess(nil, PChar(Cmd), nil, nil, True, CREATE_NO_WINDOW, nil, nil, SI, PI) then
+    begin
+      CloseHandle(hWrite);
+      hWrite := 0;
+
+      WaitRes := WaitForSingleObject(PI.hProcess, 3500);
+      if WaitRes = WAIT_TIMEOUT then
+        TerminateProcess(PI.hProcess, 1);
+
+      MS := TMemoryStream.Create;
+      try
+        while ReadFile(hRead, Buf, SizeOf(Buf), BytesRead, nil) and (BytesRead > 0) do
+          MS.WriteBuffer(Buf[0], BytesRead);
+        if MS.Size > 0 then
+        begin
+          SetLength(OutStr, MS.Size);
+          MS.Position := 0;
+          MS.ReadBuffer(OutStr[1], MS.Size);
+        end
+        else
+          OutStr := '';
+      finally
+        MS.Free;
+      end;
+
+      CloseHandle(PI.hProcess);
+      CloseHandle(PI.hThread);
+
+      S := Trim(OutStr);
+      S := StringReplace(S, '.', DecimalSeparator, [rfReplaceAll]);
+      S := StringReplace(S, ',', DecimalSeparator, [rfReplaceAll]);
+      Result := StrToFloatDef(S, 0.0);
+    end;
+  finally
+    if hWrite <> 0 then CloseHandle(hWrite);
+    if hRead <> 0 then CloseHandle(hRead);
+  end;
+end;
+
+constructor TMateriaThumbThread.Create(AOwnerWnd: HWND; AGen, AIdMateria: Integer;
+  const AChave, ACaminho, ATipo: string; ANeedsDur: Boolean; const AProbeExe: string);
+begin
+  inherited Create(True);
+  FreeOnTerminate := True;
+  FOwnerWnd := AOwnerWnd;
+  FGen := AGen;
+  FIdMateria := AIdMateria;
+  FChave := AChave;
+  FCaminho := ACaminho;
+  FTipo := ATipo;
+  FNeedsDur := ANeedsDur;
+  FProbeExe := AProbeExe;
+  Resume;
+end;
+
+procedure TMateriaThumbThread.Execute;
+var
+  Payload: TMateriaThumbPayload;
+  Shell32Handle: HMODULE;
+  SHCreateItem: TSHCreateItemFromParsingName;
+  Factory: IShellItemImageFactory;
+  WPath: WideString;
+  Sz: TSize;
+  HBmp: HBITMAP;
+  InitHr: HResult;
+begin
+  if Terminated or (not IsWindow(FOwnerWnd)) then Exit;
+
+  InitHr := CoInitialize(nil);
+  Payload := TMateriaThumbPayload.Create;
+  Payload.IdMateria := FIdMateria;
+  Payload.Chave := FChave;
+  Payload.Caminho := FCaminho;
+  Payload.Tipo := FTipo;
+  Payload.HBmp := 0;
+  Payload.DurSeg := 0;
+  try
+    try
+      if (not Terminated) and FileExists(FCaminho) then
+      begin
+        Shell32Handle := GetModuleHandle('shell32.dll');
+        if Shell32Handle = 0 then
+          Shell32Handle := LoadLibrary('shell32.dll');
+        if Shell32Handle <> 0 then
+        begin
+          @SHCreateItem := GetProcAddress(Shell32Handle, 'SHCreateItemFromParsingName');
+          if Assigned(SHCreateItem) then
+          begin
+            WPath := FCaminho;
+            if Succeeded(SHCreateItem(PWideChar(WPath), nil, IID_IShellItemImageFactory, Factory)) and
+               (Factory <> nil) then
+            begin
+              Sz.cx := 320;
+              Sz.cy := 180;
+              HBmp := 0;
+              if Succeeded(Factory.GetImage(Sz, SIIGBF_RESIZETOFIT, HBmp)) and (HBmp <> 0) then
+                Payload.HBmp := HBmp;
+              Factory := nil;
+            end;
+          end;
+        end;
+
+        if FNeedsDur and (not Terminated) and IsWindow(FOwnerWnd) then
+          Payload.DurSeg := Round(ProbeDuracaoFFprobeExe(FProbeExe, FCaminho));
+      end;
+
+      if (not IsWindow(FOwnerWnd)) or
+         (not PostMessage(FOwnerWnd, WM_MATERIA_THUMB_DONE, WPARAM(FGen), LPARAM(Payload))) then
+      begin
+        if Payload.HBmp <> 0 then
+          DeleteObject(Payload.HBmp);
+        Payload.Free;
+      end;
+    except
+      if Payload.HBmp <> 0 then
+        DeleteObject(Payload.HBmp);
+      Payload.Free;
+    end;
+  finally
+    if Succeeded(InitHr) then
+      CoUninitialize;
+  end;
+end;
 
 { ============================================================================
   UTILITARIOS DE FORMATACAO, VALIDACAO E SHELL THUMBNAILS
@@ -505,10 +709,19 @@ begin
   SetStretchBltMode(ACanvas.Handle, OldMode);
 end;
 
+function TFormMaterias.MontarChaveThumb(AIdMateria: Integer; const ACaminho: string): string;
+begin
+  if AIdMateria > 0 then
+    Result := 'ID:' + IntToStr(AIdMateria) + '|' + UpperCase(Trim(ACaminho))
+  else
+    Result := 'PATH|' + UpperCase(Trim(ACaminho));
+end;
+
 procedure TFormMaterias.LimparThumbsCache;
 var
   I: Integer;
 begin
+  Inc(FThumbGen);
   if FThumbBitmaps <> nil then
   begin
     for I := 0 to FThumbBitmaps.Count - 1 do
@@ -519,6 +732,8 @@ begin
     FThumbPaths.Clear;
   if FDurPaths <> nil then
     FDurPaths.Clear;
+  if FThumbPending <> nil then
+    FThumbPending.Clear;
 end;
 
 function TFormMaterias.ExtrairThumbEInfoShell(const Caminho, Tipo: string; out DurSeg: Integer): TBitmap;
@@ -594,9 +809,38 @@ begin
   end;
 end;
 
-function TFormMaterias.ObterThumbCache(const Caminho, Tipo: string): TBitmap;
+procedure TFormMaterias.SolicitarThumbAsync(AIdMateria: Integer;
+  const ACaminho, ATipo: string; ANeedsDur: Boolean);
+var
+  Chave, ProbeExe: string;
+begin
+  if (Trim(ACaminho) = '') or IsLiveSourceSpec(ACaminho) then Exit;
+  if not HandleAllocated then Exit;
+
+  if FThumbPending = nil then
+  begin
+    FThumbPending := TStringList.Create;
+    FThumbPending.Sorted := True;
+    FThumbPending.Duplicates := dupIgnore;
+  end;
+
+  Chave := MontarChaveThumb(AIdMateria, ACaminho);
+  if FThumbPending.IndexOf(Chave) >= 0 then Exit;
+  FThumbPending.Add(Chave);
+
+  ProbeExe := '';
+  if ANeedsDur and (dmDados <> nil) then
+    ProbeExe := dmDados.ResolverCaminhoFFprobe;
+
+  TMateriaThumbThread.Create(Handle, FThumbGen, AIdMateria, Chave, ACaminho, ATipo,
+    ANeedsDur, ProbeExe);
+end;
+
+function TFormMaterias.ObterThumbCachePorID(AIdMateria: Integer;
+  const Caminho, Tipo: string; ANeedsDur: Boolean): TBitmap;
 var
   Idx, DurSeg: Integer;
+  Chave: string;
   Bmp: TBitmap;
 begin
   Result := nil;
@@ -609,25 +853,175 @@ begin
     FDurPaths := TStringList.Create;
   end;
 
-  Idx := FThumbPaths.IndexOf(UpperCase(Caminho));
+  Chave := MontarChaveThumb(AIdMateria, Caminho);
+  Idx := FThumbPaths.IndexOf(Chave);
+  if (Idx < 0) and (AIdMateria <= 0) then
+  begin
+    for Idx := 0 to High(FListaCache) do
+      if SameText(FListaCache[Idx].Caminho, Trim(Caminho)) and (FListaCache[Idx].ThumbBmp <> nil) then
+      begin
+        Result := FListaCache[Idx].ThumbBmp;
+        Exit;
+      end;
+    Idx := FThumbPaths.IndexOf(MontarChaveThumb(0, Caminho));
+  end;
+
   if Idx >= 0 then
   begin
     Result := TBitmap(FThumbBitmaps[Idx]);
+    if ANeedsDur and SameText(Tipo, 'VIDEO') and (ObterDuracaoCachePorID(AIdMateria, Caminho) <= 0) then
+      SolicitarThumbAsync(AIdMateria, Caminho, Tipo, True);
     Exit;
   end;
 
-  Bmp := ExtrairThumbEInfoShell(Caminho, Tipo, DurSeg);
-  FThumbPaths.Add(UpperCase(Caminho));
-  FThumbBitmaps.Add(Bmp);
-  FDurPaths.Values[UpperCase(Caminho)] := IntToStr(DurSeg);
-  Result := Bmp;
+  if IsLiveSourceSpec(Caminho) then
+  begin
+    Bmp := ExtrairThumbEInfoShell(Caminho, Tipo, DurSeg);
+    FThumbPaths.Add(Chave);
+    FThumbBitmaps.Add(Bmp);
+    FDurPaths.Values[Chave] := IntToStr(DurSeg);
+    Result := Bmp;
+    Exit;
+  end;
+
+  SolicitarThumbAsync(AIdMateria, Caminho, Tipo, ANeedsDur or SameText(Tipo, 'VIDEO'));
+end;
+
+function TFormMaterias.ObterThumbCache(const Caminho, Tipo: string): TBitmap;
+begin
+  Result := ObterThumbCachePorID(0, Caminho, Tipo, False);
+end;
+
+function TFormMaterias.ObterDuracaoCachePorID(AIdMateria: Integer; const Caminho: string): Integer;
+var
+  Chave: string;
+begin
+  Result := 0;
+  if FDurPaths = nil then Exit;
+  Chave := MontarChaveThumb(AIdMateria, Caminho);
+  Result := StrToIntDef(FDurPaths.Values[Chave], 0);
+  if (Result <= 0) and (AIdMateria > 0) then
+    Result := StrToIntDef(FDurPaths.Values[MontarChaveThumb(0, Caminho)], 0);
 end;
 
 function TFormMaterias.ObterDuracaoCache(const Caminho: string): Integer;
 begin
-  Result := 0;
-  if FDurPaths <> nil then
-    Result := StrToIntDef(FDurPaths.Values[UpperCase(Caminho)], 0);
+  Result := ObterDuracaoCachePorID(0, Caminho);
+end;
+
+procedure TFormMaterias.WMMateriaThumbDone(var Msg: TMessage);
+var
+  Payload: TMateriaThumbPayload;
+  Idx, I, P: Integer;
+  Bmp: TBitmap;
+  qrUpd: TIB_Query;
+  PrecisaRedrawPreview: Boolean;
+begin
+  Payload := TMateriaThumbPayload(Msg.LParam);
+  try
+    if (Payload = nil) or (FThumbGen < 0) or (Integer(Msg.WParam) <> FThumbGen) then
+      Exit;
+
+    if FThumbPending <> nil then
+    begin
+      P := FThumbPending.IndexOf(Payload.Chave);
+      if P >= 0 then
+        FThumbPending.Delete(P);
+    end;
+
+    if FThumbPaths = nil then
+    begin
+      FThumbPaths := TStringList.Create;
+      FThumbBitmaps := TList.Create;
+      FDurPaths := TStringList.Create;
+    end;
+
+    Bmp := nil;
+    if Payload.HBmp <> 0 then
+    begin
+      Bmp := TBitmap.Create;
+      Bmp.Handle := Payload.HBmp;
+      Payload.HBmp := 0;
+    end;
+
+    Idx := FThumbPaths.IndexOf(Payload.Chave);
+    if Idx >= 0 then
+    begin
+      if (Bmp <> nil) then
+      begin
+        TObject(FThumbBitmaps[Idx]).Free;
+        FThumbBitmaps[Idx] := Bmp;
+      end
+      else if FThumbBitmaps[Idx] <> nil then
+      begin
+        Bmp := TBitmap(FThumbBitmaps[Idx]);
+      end;
+    end
+    else
+    begin
+      FThumbPaths.Add(Payload.Chave);
+      FThumbBitmaps.Add(Bmp);
+    end;
+
+    if Payload.DurSeg > 0 then
+      FDurPaths.Values[Payload.Chave] := IntToStr(Payload.DurSeg);
+
+    PrecisaRedrawPreview := SameText(Trim(FCaminhoPreviewAtivo), Trim(Payload.Caminho));
+    for I := 0 to High(FListaCache) do
+    begin
+      if ((Payload.IdMateria > 0) and (FListaCache[I].ID = Payload.IdMateria)) or
+         SameText(Trim(FListaCache[I].Caminho), Trim(Payload.Caminho)) then
+      begin
+        if Bmp <> nil then
+          FListaCache[I].ThumbBmp := Bmp;
+        if (Payload.DurSeg > 0) and (FListaCache[I].DuracaoSeg <= 0) then
+          FListaCache[I].DuracaoSeg := Payload.DurSeg;
+      end;
+    end;
+
+    if (Payload.DurSeg > 0) and (Payload.IdMateria > 0) and
+       (dmDados <> nil) and dmDados.cnMestre.Connected then
+    begin
+      qrUpd := TIB_Query.Create(nil);
+      try
+        qrUpd.IB_Connection := dmDados.cnMestre;
+        qrUpd.IB_Transaction := dmDados.IB_Transaction1;
+        qrUpd.SQL.Text := 'UPDATE MATERIAS SET DURACAO_SEG = :P_DUR ' +
+                          'WHERE ID_MATERIA = :P_ID AND COALESCE(DURACAO_SEG, 0) <= 0';
+        qrUpd.ParamByName('P_DUR').AsInteger := Payload.DurSeg;
+        qrUpd.ParamByName('P_ID').AsInteger := Payload.IdMateria;
+        try
+          qrUpd.ExecSQL;
+          if dmDados.IB_Transaction1.InTransaction then
+            dmDados.IB_Transaction1.CommitRetaining;
+        except
+        end;
+      finally
+        qrUpd.Free;
+      end;
+    end;
+
+    if PrecisaRedrawPreview then
+    begin
+      if (Payload.DurSeg > 0) and (FDurSegPreview <= 0) then
+      begin
+        FDurSegPreview := Payload.DurSeg;
+        lblTimePreview.Caption := FormatarTempoTriplo(FPosSegPreview, FDurSegPreview);
+        pbScrubPreview.Invalidate;
+      end;
+      if (not FPreviewVideoAberto) and (Bmp <> nil) then
+        DesenharCardMonitor(imgPreview, FTituloPreviewAtivo, FCaminhoPreviewAtivo, True, False);
+    end;
+
+    InvalidarDeckAtivo;
+  finally
+    if Payload <> nil then
+    begin
+      if Payload.HBmp <> 0 then
+        DeleteObject(Payload.HBmp);
+      Payload.Free;
+    end;
+  end;
 end;
 
 procedure TFormMaterias.SincronizarCacheMaterias;
@@ -743,8 +1137,8 @@ begin
            (not dmDados.qrMaterias.FieldByName('GANHO_DB').IsNull) then
           FListaCache[Idx].GanhoDb := dmDados.qrMaterias.FieldByName('GANHO_DB').AsFloat;
 
-        FListaCache[Idx].ThumbBmp := ObterThumbCache(Caminho, Tipo);
-        DurCalc := ObterDuracaoCache(Caminho);
+        FListaCache[Idx].ThumbBmp := ObterThumbCachePorID(FListaCache[Idx].ID, Caminho, Tipo, DurBanco <= 0);
+        DurCalc := ObterDuracaoCachePorID(FListaCache[Idx].ID, Caminho);
         if DurBanco > 0 then
           FListaCache[Idx].DuracaoSeg := DurBanco
         else if DurCalc > 0 then
@@ -1321,6 +1715,10 @@ end;
 
 procedure TFormMaterias.DestroyWindowHandle;
 begin
+  FThumbGen := -1;
+  if FTmrAudioFade <> nil then
+    FTmrAudioFade.Enabled := False;
+  FAudioFadeAtivo := False;
   PararPlayerPreview;
   PararEspelhoProgramLocal;
   inherited DestroyWindowHandle;
@@ -1328,6 +1726,10 @@ end;
 
 destructor TFormMaterias.Destroy;
 begin
+  FThumbGen := -1;
+  if FTmrAudioFade <> nil then
+    FTmrAudioFade.Enabled := False;
+  FAudioFadeAtivo := False;
   ProjectionManager.UnregisterStudioHandler(OnExecutarAcaoRemotaOuAtalho);
   if ProjectionManager.EstaNoArComo(poMateria, Self) then
     ProjectionManager.PararProgram(True);
@@ -1339,6 +1741,7 @@ begin
   FreeAndNil(FThumbPaths);
   FreeAndNil(FThumbBitmaps);
   FreeAndNil(FDurPaths);
+  FreeAndNil(FThumbPending);
   inherited Destroy;
 end;
 
@@ -1367,6 +1770,15 @@ begin
     FTransitionStyle := vtsFade;
     KeyPreview := True;
     OnKeyDown := FormStudioKeyDown;
+
+    if FTmrAudioFade = nil then
+    begin
+      FTmrAudioFade := TTimer.Create(Self);
+      FTmrAudioFade.Interval := 25;
+      FTmrAudioFade.Enabled := False;
+      FTmrAudioFade.OnTimer := OnTimerAudioFade;
+      FAudioFadeAtivo := False;
+    end;
 
     { Dock da barra Studio Pro (Releases 9..13) abaixo de pnlBotoes }
     if pnlStudioTools = nil then
@@ -1756,6 +2168,7 @@ var
   AccentCol: TColor;
   TagStr: string;
   Pts: array[0..2] of TPoint;
+  ThumbBmp: TBitmap;
 begin
   W := AImage.Width;
   H := AImage.Height;
@@ -1795,9 +2208,10 @@ begin
       else
         AccentCol := RGB(245, 158, 11);
 
-      if ObterThumbCache(Caminho, '') <> nil then
+      ThumbBmp := ObterThumbCache(Caminho, '');
+      if ThumbBmp <> nil then
       begin
-        DesenharBitmapProporcional(Bmp.Canvas, Rect(0, 0, W, H), ObterThumbCache(Caminho, ''));
+        DesenharBitmapProporcional(Bmp.Canvas, Rect(0, 0, W, H), ThumbBmp);
 
         if (not ModoProgram) and (FTipoPreviewAtivo = 'VIDEO') then
         begin
@@ -2266,9 +2680,62 @@ begin
   ExibirItemAtual;
 end;
 
+procedure TFormMaterias.IniciarFadeAudioAsync(AVolInicio, AVolAlvo, ADuracaoMs: Integer);
+begin
+  if FormExibicao = nil then Exit;
+  if FTmrAudioFade <> nil then
+    FTmrAudioFade.Enabled := False;
+  FAudioFadeAtivo := False;
+
+  if ADuracaoMs <= 0 then
+  begin
+    FormExibicao.DefinirVolume(AVolAlvo);
+    Exit;
+  end;
+
+  FAudioFadeInicioVol := AVolInicio;
+  FAudioFadeAlvoVol := AVolAlvo;
+  FAudioFadeDuracaoMs := ADuracaoMs;
+  FAudioFadeInicioTick := GetTickCount;
+  FAudioFadeAtivo := True;
+  FormExibicao.DefinirVolume(AVolInicio);
+  if FTmrAudioFade <> nil then
+    FTmrAudioFade.Enabled := True;
+end;
+
+procedure TFormMaterias.OnTimerAudioFade(Sender: TObject);
+var
+  Elapsed: Cardinal;
+  Frac: Double;
+  VolAtual: Integer;
+begin
+  if (not FAudioFadeAtivo) or (FormExibicao = nil) or (not FormExibicao.VideoAberto) then
+  begin
+    if FTmrAudioFade <> nil then
+      FTmrAudioFade.Enabled := False;
+    FAudioFadeAtivo := False;
+    Exit;
+  end;
+
+  Elapsed := GetTickCount - FAudioFadeInicioTick;
+  if (FAudioFadeDuracaoMs <= 0) or (Integer(Elapsed) >= FAudioFadeDuracaoMs) then
+  begin
+    if FTmrAudioFade <> nil then
+      FTmrAudioFade.Enabled := False;
+    FAudioFadeAtivo := False;
+    FormExibicao.DefinirVolume(FAudioFadeAlvoVol);
+    Exit;
+  end;
+
+  Frac := Elapsed / FAudioFadeDuracaoMs;
+  if Frac < 0 then Frac := 0 else if Frac > 1 then Frac := 1;
+  VolAtual := Round(FAudioFadeInicioVol + (FAudioFadeAlvoVol - FAudioFadeInicioVol) * Frac);
+  FormExibicao.DefinirVolume(VolAtual);
+end;
+
 procedure TFormMaterias.btnFadeClick(Sender: TObject);
 var
-  FadeDuration, I, OldVol: Integer;
+  FadeDuration, TargetVol: Integer;
   TinhaCenaAtiva: Boolean;
 begin
   FadeDuration := StrToIntDef(edtFadeMs.Text, 500);
@@ -2279,16 +2746,6 @@ begin
   if TinhaCenaAtiva then
     FormExibicao.CapturarCenaParaTransicao;
 
-  if chkFadeAudio.Checked and (FormExibicao <> nil) and FormExibicao.VideoAberto then
-  begin
-    OldVol := tbVolumeVideo.Position;
-    for I := 3 downto 1 do
-    begin
-      FormExibicao.DefinirVolume(Round(OldVol * (I / 4.0)));
-      Sleep(FadeDuration div 12);
-    end;
-  end;
-
   ExibirItemAtual;
 
   if TinhaCenaAtiva and (FormExibicao <> nil) then
@@ -2296,17 +2753,14 @@ begin
 
   if chkFadeAudio.Checked and (FormExibicao <> nil) and FormExibicao.VideoAberto then
   begin
-    for I := 1 to 4 do
-    begin
-      FormExibicao.DefinirVolume(Round(tbVolumeVideo.Position * (I / 4.0)));
-      Sleep(FadeDuration div 12);
-    end;
+    TargetVol := tbVolumeVideo.Position;
+    IniciarFadeAudioAsync(0, TargetVol, FadeDuration);
   end;
 end;
 
 procedure TFormMaterias.btnFTBClick(Sender: TObject);
 var
-  FtbDuration, I: Integer;
+  FtbDuration: Integer;
 begin
   FFTBAtivo := not FFTBAtivo;
   FtbDuration := StrToIntDef(edtFtbMs.Text, 800);
@@ -2322,11 +2776,7 @@ begin
     if FormExibicao.VideoAberto then
     begin
       FFadeOldVol := tbVolumeVideo.Position;
-      for I := 3 downto 0 do
-      begin
-        FormExibicao.DefinirVolume(Round(FFadeOldVol * (I / 4.0)));
-        Sleep(Max(10, FtbDuration div 10));
-      end;
+      IniciarFadeAudioAsync(FFadeOldVol, 0, FtbDuration);
     end;
     FormExibicao.ExecutarFadeToBlack(True, FtbDuration);
   end
@@ -2337,13 +2787,7 @@ begin
 
     FormExibicao.ExecutarFadeToBlack(False, FtbDuration);
     if FormExibicao.VideoAberto and (FFadeOldVol > 0) then
-    begin
-      for I := 1 to 4 do
-      begin
-        FormExibicao.DefinirVolume(Round(FFadeOldVol * (I / 4.0)));
-        Sleep(Max(10, FtbDuration div 10));
-      end;
-    end;
+      IniciarFadeAudioAsync(0, FFadeOldVol, FtbDuration);
   end;
 end;
 
@@ -2457,18 +2901,10 @@ begin
         Exit;
     end;
 
-    ObterThumbCache(Caminho, 'VIDEO');
-    DurSeg := ObterDuracaoCache(Caminho);
-    if DurSeg <= 0 then
-    begin
-      if FDSPlayerPreview = nil then
-        FDSPlayerPreview := TDirectShowPlayer.Create;
-      DurSeg := Round(FDSPlayerPreview.ObterDuracaoFFprobe(Caminho));
-    end;
-
     dmDados.qrMaterias.Insert;
     if dmDados.qrMaterias.FieldByName('ID_MATERIA').IsNull then
       dmDados.qrMaterias.FieldByName('ID_MATERIA').AsInteger := dmDados.ObterProximoID('GEN_MATERIAS_ID');
+    DurSeg := ObterDuracaoCachePorID(dmDados.qrMaterias.FieldByName('ID_MATERIA').AsInteger, Caminho);
     dmDados.qrMaterias.FieldByName('TITULO').AsString := Titulo;
     dmDados.qrMaterias.FieldByName('TIPO').AsString := 'VIDEO';
     dmDados.qrMaterias.FieldByName('CAMINHO_ARQUIVO').AsString := Caminho;

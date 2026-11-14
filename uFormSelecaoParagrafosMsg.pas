@@ -800,7 +800,15 @@ begin
 
   ScriptPs1 := ExtractFilePath(ParamStr(0)) + 'gerar_docx_mensagem.ps1';
   if not FileExists(ScriptPs1) then
-    ScriptPs1 := 'D:\Projects\Letras Utility\gerar_docx_mensagem.ps1';
+    ScriptPs1 := ExtractFilePath(ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)))) + 'gerar_docx_mensagem.ps1';
+
+  if not FileExists(ScriptPs1) then
+  begin
+    GerarRTFFormatado(ChangeFileExt(ACaminhoDocx, '.rtf'));
+    if FileExists(TmpTxt) then
+      SysUtils.DeleteFile(TmpTxt);
+    Exit;
+  end;
 
   CmdLinha := Format('-ExecutionPolicy Bypass -NoProfile -File "%s" -Titulo "%s" -Subtitulo "%s" -ResumoIA "%s" -ArquivoEntrada "%s" -SaidaDocx "%s"',
     [ScriptPs1, FTituloMsg, FDataMsg + ' - ' + FLocalMsg, FResumoContexto, TmpTxt, ACaminhoDocx]);

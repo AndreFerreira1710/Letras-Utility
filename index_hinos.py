@@ -1,13 +1,34 @@
 import os
 import re
+import shutil
+import configparser
 import zipfile
 import subprocess
 import xml.etree.ElementTree as ET
 
-ROOT_DIR = r"d:\Projects\Letras Utility"
-HYMNS_DIR = os.path.join(ROOT_DIR, "02 - Hinos Luma Uberlândia")
-DB_PATH = r"127.0.0.1:d:\Projects\Letras Utility\DATA\LETRAS.FDB"
-ISQL_EXE = r"C:\Firebird\Firebird_2_5\bin\isql.exe"
+ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def resolve_firebird_config():
+    cfg = configparser.ConfigParser()
+    ini_path = os.path.join(ROOT_DIR, "LetrasConfig.ini")
+    if os.path.exists(ini_path):
+        cfg.read(ini_path, encoding="cp1252")
+    fb_user = os.environ.get("FB_USER") or os.environ.get("ISC_USER") or cfg.get("FIREBIRD", "Usuario", fallback="").strip()
+    fb_pass = os.environ.get("FB_PASSWORD") or os.environ.get("ISC_PASSWORD") or cfg.get("FIREBIRD", "Senha", fallback="").strip()
+    if not fb_user or not fb_pass:
+        raise RuntimeError("Configure FB_USER/FB_PASSWORD ou a secao [FIREBIRD] em LetrasConfig.ini antes de executar.")
+
+    isql_exe = (
+        os.environ.get("ISQL_EXE")
+        or cfg.get("FIREBIRD", "IsqlExe", fallback="").strip()
+        or shutil.which("isql")
+        or r"C:\Firebird\Firebird_2_5\bin\isql.exe"
+    )
+    hymns_dir = os.environ.get("HYMNS_DIR", "").strip() or os.path.join(ROOT_DIR, "02 - Hinos Luma Uberlândia")
+    db_file = os.environ.get("LETRAS_FDB", "").strip() or os.path.join(ROOT_DIR, "DATA", "LETRAS.FDB")
+    db_target = db_file if db_file.startswith(("127.0.0.1:", "localhost:")) else f"127.0.0.1:{db_file}"
+    return fb_user, fb_pass, isql_exe, hymns_dir, db_target
 
 def clean_sql(text):
     if not text:
@@ -69,27 +90,30 @@ def parse_pptx(file_path):
     return creator, "\r\n".join(lyrics_parts)
 
 def main():
+    fb_user, fb_pass, isql_exe, hymns_dir, db_target = resolve_firebird_config()
+    if not os.path.exists(isql_exe):
+        raise FileNotFoundError(f"isql.exe nao encontrado: {isql_exe}")
+
     print("Iniciando indexação dos hinos...")
     all_files = []
-    for root, dirs, files in os.walk(HYMNS_DIR):
+    for root, dirs, files in os.walk(hymns_dir):
         for f in files:
             if f.lower().endswith(".pptx") and not f.startswith("~$"):
                 all_files.append(os.path.join(root, f))
-    
+
     print(f"Total de arquivos encontrados: {len(all_files)}")
-    
+
     sql_lines = [
-        f"CONNECT '{DB_PATH}' USER 'SYSDBA' PASSWORD 'masterkey';",
+        f"CONNECT '{db_target}';",
         "DELETE FROM HINOS;",
         "COMMIT;"
     ]
-    
+
     count = 0
-    batch_num = 1
-    
+
     for full_path in all_files:
         rel_path = os.path.relpath(full_path, ROOT_DIR)
-        rel_folder = os.path.relpath(os.path.dirname(full_path), HYMNS_DIR)
+        rel_folder = os.path.relpath(os.path.dirname(full_path), hymns_dir)
         if rel_folder == ".":
             rel_folder = "Geral"
         
@@ -141,7 +165,10 @@ def main():
         f.write("\n".join(sql_lines))
         
     print(f"Executando carga de {count} hinos no Firebird...")
-    res = subprocess.run([ISQL_EXE, "-i", script_path], capture_output=True, text=True)
+    env_isql = os.environ.copy()
+    env_isql["ISC_USER"] = fb_user
+    env_isql["ISC_PASSWORD"] = fb_pass
+    res = subprocess.run([isql_exe, "-i", script_path], capture_output=True, text=True, env=env_isql)
     if res.returncode == 0:
         print(f"Sucesso! {count} hinos importados para o banco de dados!")
     else:

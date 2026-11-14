@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Modelo = "",
     [string]$Titulo = "",
     [string]$Pptx = "",
@@ -34,8 +34,7 @@ $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $Modelo) {
     $candidatos = @(
         (Join-Path $scriptDir "HINOS_IMPRESSOS\Modelo Hinos Impressos.docx"),
-        (Join-Path (Split-Path -Parent $scriptDir) "HINOS_IMPRESSOS\Modelo Hinos Impressos.docx"),
-        "D:\Projects\Letras Utility\HINOS_IMPRESSOS\Modelo Hinos Impressos.docx"
+        (Join-Path (Split-Path -Parent $scriptDir) "HINOS_IMPRESSOS\Modelo Hinos Impressos.docx")
     )
     foreach ($c in $candidatos) {
         if (Test-Path -LiteralPath $c) {

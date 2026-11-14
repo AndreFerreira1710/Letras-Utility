@@ -197,6 +197,7 @@ type
     FbtnQuickNovoDestaque: TWebButton;
     FbtnQuickEstudos: TWebButton;
     FbtnAbrirFilaCompleta: TWebButton;
+    FbtnAbrirAgenda: TWebButton;
     FCheckRects: array[0..3] of TRect;
     FCheckHover: Integer;
     FFilaRects: array[0..4] of TRect;
@@ -231,6 +232,7 @@ type
     procedure AbrirBibliaAba(AIdx: Integer);
     procedure QuickNovoDestaqueClick(Sender: TObject);
     procedure QuickEstudosClick(Sender: TObject);
+    procedure btnAbrirAgendaClick(Sender: TObject);
     procedure pbModulosHdrPaint(Sender: TObject);
     procedure pbChecklistPaint(Sender: TObject);
     procedure pbChecklistMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -272,7 +274,8 @@ uses
   uWebDialog,
   uVMixContracts,
   uShortcutsMidi,
-  uProjectionManager;
+  uProjectionManager,
+  uFormAgendaCulto;
 
 {$R *.dfm}
 
@@ -983,6 +986,21 @@ begin
   btnLogout.ButtonStyle := wbsDarkDanger;
   btnLogout.CornerRadius := 8;
 
+  if FbtnAbrirAgenda = nil then
+  begin
+    FbtnAbrirAgenda := TWebButton.Create(Self);
+    FbtnAbrirAgenda.Parent := pnlHeader;
+    FbtnAbrirAgenda.Width := 148;
+    FbtnAbrirAgenda.Height := 36;
+    FbtnAbrirAgenda.Caption := 'Agenda do Culto';
+    FbtnAbrirAgenda.ButtonStyle := wbsAmber;
+    FbtnAbrirAgenda.CornerRadius := 8;
+    FbtnAbrirAgenda.Font.Name := ObterNomeFonte;
+    FbtnAbrirAgenda.Font.Size := 9;
+    FbtnAbrirAgenda.Font.Style := [fsBold];
+    FbtnAbrirAgenda.OnClick := btnAbrirAgendaClick;
+  end;
+
   tabBarPrincipal.DarkMode := True;
 
   pnlCardDedicatoria.PanelRole := wprCockpitCanvas;
@@ -1283,6 +1301,19 @@ begin
         lblOperadorInfo.Anchors := [akTop, akLeft];
         lblOperadorInfo.Left := btnFecharAba.Left - 16 - lblOperadorInfo.Width;
         if Compacto then lblOperadorInfo.Top := 13 else lblOperadorInfo.Top := 20;
+      end;
+
+      if FbtnAbrirAgenda <> nil then
+      begin
+        FbtnAbrirAgenda.Height := btnFecharAba.Height;
+        FbtnAbrirAgenda.Top := btnFecharAba.Top;
+        FbtnAbrirAgenda.Left := lblOperadorInfo.Left - 18 - FbtnAbrirAgenda.Width;
+        if lblPerfilInfo <> nil then
+        begin
+          if lblPerfilInfo.Left - 18 - FbtnAbrirAgenda.Width < FbtnAbrirAgenda.Left then
+            FbtnAbrirAgenda.Left := lblPerfilInfo.Left - 18 - FbtnAbrirAgenda.Width;
+        end;
+        FbtnAbrirAgenda.Visible := FbtnAbrirAgenda.Left >= 515;
       end;
     end;
   end;
@@ -2200,6 +2231,15 @@ end;
 procedure TFormPrincipal.QuickEstudosClick(Sender: TObject);
 begin
   AbrirBibliaAba(4); { tsEstudo }
+end;
+
+procedure TFormPrincipal.btnAbrirAgendaClick(Sender: TObject);
+var
+  Frm: TForm;
+begin
+  GerenciadorAbas.AbrirAba(TFormAgendaCulto, 'Agenda do Culto', Frm);
+  if Frm is TFormAgendaCulto then
+    TFormAgendaCulto(Frm).Recarregar;
 end;
 
 procedure TFormPrincipal.pbModulosHdrPaint(Sender: TObject);

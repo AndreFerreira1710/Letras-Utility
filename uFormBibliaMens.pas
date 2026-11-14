@@ -890,6 +890,8 @@ type
       const AParFoco: Integer; const AResumo: string = '');
 
     procedure AbrirEstudoPorID(AIdEstudo: Integer);
+    procedure AbrirReferenciaBiblia(const ARef: string; AProjetar: Boolean = False);
+    procedure AbrirMensagemWmbPorID(AIdMsg: Integer; AParFoco: Integer = 1);
 
   end;
 
@@ -7854,5 +7856,46 @@ begin
       Break;
     end;
   end;
+end;
+
+procedure TFormBibliaMens.AbrirReferenciaBiblia(const ARef: string; AProjetar: Boolean);
+begin
+  if (tabBarBibliaMens <> nil) and (tsBiblia <> nil) then
+    tabBarBibliaMens.ActivateTab(0)
+  else if (pgcBibliaMens <> nil) and (tsBiblia <> nil) then
+    pgcBibliaMens.ActivePage := tsBiblia;
+
+  if Trim(ARef) = '' then Exit;
+  if edtBuscaRapida <> nil then
+  begin
+    edtBuscaRapida.Text := Trim(ARef);
+    ExecutarBuscaRapida(AProjetar);
+  end;
+end;
+
+procedure TFormBibliaMens.AbrirMensagemWmbPorID(AIdMsg: Integer; AParFoco: Integer);
+var
+  qrMsg: TIB_Query;
+  Cod, Tit, DataF, Loc: string;
+begin
+  if (AIdMsg <= 0) or (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+  qrMsg := TIB_Query.Create(nil);
+  try
+    qrMsg.IB_Connection := dmDados.cnMestre;
+    qrMsg.IB_Transaction := dmDados.IB_Transaction1;
+    qrMsg.SQL.Text := Format(
+      'SELECT CODIGO, TITULO, DATA_FORMATADA, LOCAL_SERMAO FROM WMB_MENSAGENS WHERE ID_MENSAGEM = %d',
+      [AIdMsg]);
+    qrMsg.Open;
+    if qrMsg.IsEmpty then Exit;
+    Cod := Trim(qrMsg.FieldByName('CODIGO').AsString);
+    Tit := Trim(qrMsg.FieldByName('TITULO').AsString);
+    DataF := Trim(qrMsg.FieldByName('DATA_FORMATADA').AsString);
+    Loc := Trim(qrMsg.FieldByName('LOCAL_SERMAO').AsString);
+    qrMsg.Close;
+  finally
+    qrMsg.Free;
+  end;
+  AbrirFormSelecaoParagrafos(AIdMsg, Cod, Tit, DataF, Loc, Max(1, AParFoco));
 end;
 end.

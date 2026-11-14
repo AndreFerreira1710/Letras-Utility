@@ -2,16 +2,41 @@ import urllib.request
 import json
 import subprocess
 import os
+import shutil
+import configparser
 import time
 
-ISQL_EXE = r"C:\Firebird\Firebird_2_5\bin\isql.exe"
-ROOT_DIR = r"d:\Projects\Letras Utility"
+ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+ISQL_EXE = (
+    os.environ.get("FIREBIRD_ISQL")
+    or shutil.which("isql")
+    or r"C:\Firebird\Firebird_2_5\bin\isql.exe"
+)
 JSON_CACHE = os.path.join(ROOT_DIR, "DATA", "biblia_arc.json")
 
-DBS = [
-    r"127.0.0.1:d:\Projects\Letras Utility\DATA\LETRAS.FDB",
-    r"127.0.0.1:d:\Projects\Letras Utility\INSTALACAO\LetrasUtility\DATA\LETRAS.FDB"
-]
+
+def resolve_firebird_config():
+    cfg = configparser.ConfigParser()
+    ini_path = os.path.join(ROOT_DIR, "LetrasConfig.ini")
+    if os.path.exists(ini_path):
+        cfg.read(ini_path, encoding="cp1252")
+    fb_user = os.environ.get("FB_USER") or os.environ.get("ISC_USER") or cfg.get("FIREBIRD", "Usuario", fallback="").strip()
+    fb_pass = os.environ.get("FB_PASSWORD") or os.environ.get("ISC_PASSWORD") or cfg.get("FIREBIRD", "Senha", fallback="").strip()
+    if not fb_user or not fb_pass:
+        raise RuntimeError("Configure FB_USER/FB_PASSWORD ou a secao [FIREBIRD] em LetrasConfig.ini antes de executar.")
+
+    dbs = []
+    env_db = os.environ.get("LETRAS_FDB", "").strip()
+    if env_db:
+        dbs.append(env_db)
+    else:
+        for rel in (
+            os.path.join(ROOT_DIR, "DATA", "LETRAS.FDB"),
+            os.path.join(ROOT_DIR, "INSTALACAO", "LetrasUtility", "DATA", "LETRAS.FDB"),
+        ):
+            if os.path.exists(rel):
+                dbs.append(f"127.0.0.1:{rel}")
+    return fb_user, fb_pass, dbs
 
 # Nomes e abreviações canônicas em Português (Almeida Revista e Corrigida - 66 livros)
 LIVROS_ARC = [
@@ -107,12 +132,17 @@ def main():
     data = json.loads(raw)
     print(f"Livros carregados do JSON: {len(data)}")
 
-    for db_target in DBS:
+    fb_user, fb_pass, dbs = resolve_firebird_config()
+    env_isql = os.environ.copy()
+    env_isql["ISC_USER"] = fb_user
+    env_isql["ISC_PASSWORD"] = fb_pass
+
+    for db_target in dbs:
         t0 = time.time()
         print(f"Importando para {db_target}...")
         ddl_lines = [
             "SET NAMES WIN1252;",
-            f"CONNECT '{db_target}' USER 'SYSDBA' PASSWORD 'masterkey';",
+            f"CONNECT '{db_target}';",
             "SET AUTODDL ON;",
             "SET TERM ^ ;",
             """EXECUTE BLOCK AS BEGIN
@@ -174,7 +204,7 @@ def main():
         with open(sql_path, "w", encoding="cp1252", errors="replace") as f:
             f.write("\n".join(ddl_lines))
 
-        res = subprocess.run([ISQL_EXE, "-i", sql_path], capture_output=True, text=True)
+        res = subprocess.run([ISQL_EXE, "-i", sql_path], capture_output=True, text=True, env=env_isql)
         if os.path.exists(sql_path):
             os.remove(sql_path)
 

@@ -130,12 +130,15 @@ def consultar_gemini_api(api_key, consulta):
     data_bytes = json.dumps(payload).encode("utf-8")
 
     for mod in modelos:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent?key={api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{mod}:generateContent"
         try:
             req = urllib.request.Request(
                 url,
                 data=data_bytes,
-                headers={"Content-Type": "application/json"}
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": api_key,
+                }
             )
             with urllib.request.urlopen(req, timeout=12) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -171,6 +174,30 @@ def buscar_local_no_catalogo(consulta, gemini_result=None):
         return {"success": False, "resumo": "Indice de mensagens nao disponivel.", "total_encontrados": 0, "resultados": []}
 
     conn = sqlite3.connect(DB_PATH)
+    try:
+        return _executar_busca_local_com_conn(conn, consulta, gemini_result)
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _limpar_texto_json_delphi(val):
+    if val is None:
+        return ""
+    s = str(val)
+    return (
+        s.replace("\r", " ")
+        .replace("\n", " ")
+        .replace("\t", " ")
+        .replace("{", "(")
+        .replace("}", ")")
+        .strip()
+    )
+
+
+def _executar_busca_local_com_conn(conn, consulta, gemini_result=None):
     cur = conn.cursor()
 
     # Total de paragrafos no corpus para calculo de IDF
@@ -378,8 +405,6 @@ def buscar_local_no_catalogo(consulta, gemini_result=None):
             if (par - 1) in pars or (par + 1) in pars:
                 item["score"] += 35
 
-    conn.close()
-
     # 5. Agrupamento por mensagem (seleciona o paragrafo com maior score de cada sermao)
     sorted_cands = sorted(cands.values(), key=lambda x: x["score"], reverse=True)
     agrupados = []
@@ -389,19 +414,22 @@ def buscar_local_no_catalogo(consulta, gemini_result=None):
         cod = item["codigo"]
         if cod not in mensagens_vistas:
             mensagens_vistas.add(cod)
-            txt_clean = item["texto"].replace('"', "'").replace("\r", " ").replace("\n", " ").replace("{", "(").replace("}", ")").strip()
-            item["texto"] = txt_clean
+            item["codigo"] = _limpar_texto_json_delphi(item.get("codigo", ""))
+            item["titulo"] = _limpar_texto_json_delphi(item.get("titulo", ""))
+            item["data"] = _limpar_texto_json_delphi(item.get("data", ""))
+            item["local"] = _limpar_texto_json_delphi(item.get("local", ""))
+            item["texto"] = _limpar_texto_json_delphi(item.get("texto", ""))
             agrupados.append(item)
         if len(agrupados) >= 8:
             break
 
     resumo_texto = ""
     if gemini_result and gemini_result.get("resumo"):
-        resumo_texto = gemini_result["resumo"]
+        resumo_texto = _limpar_texto_json_delphi(gemini_result["resumo"])
     else:
         if agrupados:
             top = agrupados[0]
-            resumo_texto = (
+            resumo_texto = _limpar_texto_json_delphi(
                 f"A pesquisa identificou ocorrências conceituais do tema pesquisado no sermão '{top['titulo']}' "
                 f"(§{top['paragrafo']}) e em mensagens correlatas do mesmo período."
             )
@@ -417,23 +445,50 @@ def buscar_local_no_catalogo(consulta, gemini_result=None):
 
 def main():
     if len(sys.argv) < 2:
-        print(json.dumps({"error": "Uso: python gemini_wmb_search.py <termo ou consulta> [api_key] [-o output.json]"}, ensure_ascii=False))
+        print(json.dumps({"error": "Uso: python gemini_wmb_search.py <termo|-q query.txt> [api_key] [-o output.json]"}, ensure_ascii=False))
         return
 
-    consulta = sys.argv[1]
+    consulta = ""
     api_key = ""
     output_file = ""
+    query_file = ""
 
-    idx = 2
+    idx = 1
     while idx < len(sys.argv):
         arg = sys.argv[idx]
         if arg in ("-o", "--output") and idx + 1 < len(sys.argv):
             output_file = sys.argv[idx + 1]
             idx += 2
+        elif arg in ("-q", "--query-file") and idx + 1 < len(sys.argv):
+            query_file = sys.argv[idx + 1]
+            idx += 2
+        elif not consulta:
+            consulta = arg
+            idx += 1
         else:
             if not api_key:
                 api_key = arg
             idx += 1
+
+    if query_file and os.path.exists(query_file):
+        for enc in ("utf-8-sig", "cp1252", "latin-1"):
+            try:
+                with open(query_file, "r", encoding=enc) as qf:
+                    consulta = qf.read().strip()
+                break
+            except Exception:
+                continue
+
+    if not consulta:
+        err_payload = json.dumps(
+            {"success": False, "resumo": "Consulta vazia.", "total_encontrados": 0, "resultados": []},
+            ensure_ascii=False,
+        )
+        if output_file:
+            with open(output_file, "w", encoding="cp1252", errors="replace") as f:
+                f.write(err_payload)
+        print(err_payload)
+        return
 
     if not api_key:
         api_key = ler_api_key_config()
@@ -450,20 +505,25 @@ def main():
     # Formata saida JSON com objetos de resultados em linha unica para facil parse do Delphi 7
     lines = [
         "{",
-        f'  "success": {str(resultado["success"]).lower()},',
-        f'  "resumo": "{resultado["resumo"].replace(chr(34), chr(39))}",',
-        f'  "total_encontrados": {resultado["total_encontrados"]},',
+        f'  "success": {json.dumps(bool(resultado["success"]))},',
+        f'  "resumo": {json.dumps(_limpar_texto_json_delphi(resultado["resumo"]), ensure_ascii=False)},',
+        f'  "total_encontrados": {int(resultado["total_encontrados"])},',
         '  "resultados": ['
     ]
     for i, r in enumerate(resultado["resultados"]):
         comma = "," if i < len(resultado["resultados"]) - 1 else ""
-        item_json = (
-            f'    {{"score": {r["score"]}, "id_mensagem": {r["id_mensagem"]}, '
-            f'"codigo": "{r["codigo"]}", "titulo": "{r["titulo"]}", "ano": {r["ano"]}, '
-            f'"data": "{r["data"]}", "local": "{r["local"]}", "paragrafo": {r["paragrafo"]}, '
-            f'"texto": "{r["texto"]}"}}{comma}'
-        )
-        lines.append(item_json)
+        obj = {
+            "score": int(r.get("score") or 0),
+            "id_mensagem": int(r.get("id_mensagem") or 0),
+            "codigo": _limpar_texto_json_delphi(r.get("codigo", "")),
+            "titulo": _limpar_texto_json_delphi(r.get("titulo", "")),
+            "ano": int(r.get("ano") or 0),
+            "data": _limpar_texto_json_delphi(r.get("data", "")),
+            "local": _limpar_texto_json_delphi(r.get("local", "")),
+            "paragrafo": int(r.get("paragrafo") or 0),
+            "texto": _limpar_texto_json_delphi(r.get("texto", "")),
+        }
+        lines.append(f"    {json.dumps(obj, ensure_ascii=False, separators=(', ', ': '))}{comma}")
     lines.append("  ]")
     lines.append("}")
     json_str = "\n".join(lines)

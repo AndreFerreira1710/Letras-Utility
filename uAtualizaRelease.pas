@@ -9,7 +9,7 @@ const
   // Versao atual do sistema / executavel
   VERSAO_SISTEMA_ATUAL = '1.1.2';
   // Codigo numerico sequencial da ultima release implementada no codigo-fonte
-  ULTIMA_RELEASE_CODIGO = 15;
+  ULTIMA_RELEASE_CODIGO = 16;
 
 { Execucao de comandos SQL no banco de dados }
 function ExecutarComandoSQL(const ASQL: string; out AErro: string): Boolean; overload;
@@ -1515,6 +1515,45 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 015 concluida com sucesso.'#13#10;
 end;
 
+{ Release 16: Tabela AGENDA_CULTO para fila unificada heterogenea do culto }
+function AplicarRelease_016(var ALog: string; out AErro: string): Boolean;
+var
+  Def: string;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 016: Criando tabela AGENDA_CULTO.'#13#10;
+
+  Def :=
+    'ID_AGENDA INTEGER NOT NULL PRIMARY KEY, ' +
+    'ORDEM INTEGER DEFAULT 0, ' +
+    'TIPO_MODULO VARCHAR(20) NOT NULL, ' +
+    'TITULO VARCHAR(180) NOT NULL, ' +
+    'SUBTITULO VARCHAR(180), ' +
+    'REF_ID INTEGER DEFAULT 0, ' +
+    'REF_CHAVE VARCHAR(300), ' +
+    'OBSERVACAO VARCHAR(250), ' +
+    'CONCLUIDO CHAR(1) DEFAULT ''N'', ' +
+    'DATA_CRIACAO TIMESTAMP DEFAULT CURRENT_TIMESTAMP';
+  if not CriarTabelaSeNaoExistir('AGENDA_CULTO', Def, AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not CriarGeneratorSeNaoExistir('GEN_AGENDA_CULTO_ID', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not CriarIndiceSeNaoExistir('IDX_AGENDA_CULTO_ORD', 'AGENDA_CULTO', 'ORDEM, ID_AGENDA', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 016 concluida com sucesso.'#13#10;
+end;
+
 
 { ----------------------------------------------------------------------------
   Rotina orquestradora: executa todas as releases pendentes em sequencia
@@ -1909,8 +1948,29 @@ begin
       end;
     end;
 
+    // --- RELEASE 16 ---
+    if (iReleaseBanco < 16) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_016(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(16, '1.1.2', 'Agenda unificada heterogenea / Fila do Culto (AGENDA_CULTO)', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(16, '1.1.2', 'Agenda unificada heterogenea do culto');
+        iReleaseBanco := 16;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(16, '1.1.2', 'Agenda unificada heterogenea / Fila do Culto (AGENDA_CULTO)', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 016: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
     // --- RELEASES FUTURAS: Adicionar aqui no mesmo padrao ---
-    // if (iReleaseBanco < 16) then begin ... end;
+    // if (iReleaseBanco < 17) then begin ... end;
 
     // 5. No fim de tudo, grava a ultima release atualizada com sucesso no banco
     GravarUltimaReleaseBanco(iReleaseBanco, VERSAO_SISTEMA_ATUAL, 'Processo de atualizacao concluido');

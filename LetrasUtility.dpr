@@ -61,7 +61,8 @@ uses
   uVMixDialogs in 'uVMixDialogs.pas',
   uProjectionManager in 'uProjectionManager.pas',
   uTextoUtils in 'uTextoUtils.pas',
-  uHinoParser in 'uHinoParser.pas';
+  uHinoParser in 'uHinoParser.pas',
+  uFormAgendaCulto in 'uFormAgendaCulto.pas' {FormAgendaCulto};
 
 {$R *.res}
 

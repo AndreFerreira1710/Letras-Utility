@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Titulo = "",
     [string]$Subtitulo = "",
     [string]$ResumoIA = "",
@@ -32,7 +32,7 @@ function Set-ZipEntryText($zip, [string]$entryPath, [string]$content) {
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $modelo = Join-Path $scriptDir "HINOS_IMPRESSOS\Modelo Hinos Impressos.docx"
 if (-not (Test-Path -LiteralPath $modelo)) {
-    $modelo = "D:\Projects\Letras Utility\HINOS_IMPRESSOS\Modelo Hinos Impressos.docx"
+    $modelo = Join-Path (Split-Path -Parent $scriptDir) "HINOS_IMPRESSOS\Modelo Hinos Impressos.docx"
 }
 
 if (-not (Test-Path -LiteralPath $modelo)) {

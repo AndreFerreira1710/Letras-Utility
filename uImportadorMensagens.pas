@@ -578,16 +578,27 @@ begin
       else if (Pos(':', TargetDB) = 0) or (TargetDB[2] = ':') then
         TargetDB := '127.0.0.1:' + TargetDB;
 
-      SenhaFB := G_SenhaFB;
-      if SenhaFB = '' then SenhaFB := 'masterkey';
-
-      Cmd := Format('"%s" "%s" -u %s -p %s -ch WIN1252 -i "%s"',
-        [ISQLExe, TargetDB, G_UsuarioFB, SenhaFB, TempSQL]);
-
-      if not ExecutarISQLOculto(ISQLExe, Cmd, AProgresso) then
+      SenhaFB := Trim(G_SenhaFB);
+      if (Trim(G_UsuarioFB) = '') or (SenhaFB = '') then
       begin
-        AErro := 'Falha ao executar o processo de importacao em lote do Firebird (isql.exe).';
+        AErro := 'Credenciais do Firebird n'#227'o configuradas em LetrasConfig.ini.';
         Exit;
+      end;
+
+      SetEnvironmentVariable('ISC_USER', PChar(Trim(G_UsuarioFB)));
+      SetEnvironmentVariable('ISC_PASSWORD', PChar(SenhaFB));
+      try
+        Cmd := Format('"%s" "%s" -ch WIN1252 -i "%s"',
+          [ISQLExe, TargetDB, TempSQL]);
+
+        if not ExecutarISQLOculto(ISQLExe, Cmd, AProgresso) then
+        begin
+          AErro := 'Falha ao executar o processo de importacao em lote do Firebird (isql.exe).';
+          Exit;
+        end;
+      finally
+        SetEnvironmentVariable('ISC_USER', nil);
+        SetEnvironmentVariable('ISC_PASSWORD', nil);
       end;
     finally
       // Reconecta a conexao principal do sistema

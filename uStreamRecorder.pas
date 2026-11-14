@@ -81,33 +81,78 @@ end;
 
 procedure TStreamReaderThread.Execute;
 var
-  Buf: array[0..511] of Char;
+  Buf: array[0..4095] of Char;
   BytesRead: DWORD;
-  Accum, Line: string;
-  P: Integer;
+  RawBuf, Line: string;
+  ReadStart, WriteEnd, ScanPos, NextStart, Cap, LenRem, Need: Integer;
 begin
-  Accum := '';
+  Cap := 8192;
+  SetLength(RawBuf, Cap);
+  ReadStart := 1;
+  WriteEnd := 0;
+
   while (not Terminated) and (FPipeRead <> 0) do
   begin
-    FillChar(Buf, SizeOf(Buf), 0);
-    if not ReadFile(FPipeRead, Buf, SizeOf(Buf) - 1, BytesRead, nil) then
+    if not ReadFile(FPipeRead, Buf, SizeOf(Buf), BytesRead, nil) then
       Break;
     if BytesRead = 0 then
       Break;
 
-    Accum := Accum + Copy(Buf, 1, BytesRead);
-    while True do
+    LenRem := WriteEnd - ReadStart + 1;
+    if (ReadStart > 1) and ((WriteEnd + Integer(BytesRead) > Cap) or (ReadStart > 4096)) then
     begin
-      P := Pos(#13, Accum);
-      if P = 0 then P := Pos(#10, Accum);
-      if P = 0 then Break;
-      Line := Trim(Copy(Accum, 1, P - 1));
-      Delete(Accum, 1, P);
-      if (Length(Accum) > 0) and (Accum[1] in [#10, #13]) then
-        Delete(Accum, 1, 1);
+      if LenRem > 0 then
+        Move(RawBuf[ReadStart], RawBuf[1], LenRem);
+      ReadStart := 1;
+      WriteEnd := LenRem;
+    end;
+
+    Need := WriteEnd + Integer(BytesRead);
+    if Need > Cap then
+    begin
+      while Cap < Need do
+        Cap := Cap * 2;
+      SetLength(RawBuf, Cap);
+    end;
+
+    Move(Buf[0], RawBuf[WriteEnd + 1], BytesRead);
+    Inc(WriteEnd, BytesRead);
+
+    while ReadStart <= WriteEnd do
+    begin
+      ScanPos := ReadStart;
+      while (ScanPos <= WriteEnd) and (not (RawBuf[ScanPos] in [#13, #10])) do
+        Inc(ScanPos);
+
+      if ScanPos > WriteEnd then
+        Break;
+
+      SetString(Line, PChar(@RawBuf[ReadStart]), ScanPos - ReadStart);
+      Line := Trim(Line);
+
+      NextStart := ScanPos + 1;
+      if (NextStart <= WriteEnd) and (RawBuf[NextStart] in [#10, #13]) and
+         (RawBuf[NextStart] <> RawBuf[ScanPos]) then
+        Inc(NextStart);
+      ReadStart := NextStart;
+
       if (Line <> '') and (FOwner <> nil) then
         TVMixStreamRecorder(FOwner).ParseStderrLine(Line);
     end;
+
+    if ReadStart > WriteEnd then
+    begin
+      ReadStart := 1;
+      WriteEnd := 0;
+    end;
+  end;
+
+  if (ReadStart <= WriteEnd) and (FOwner <> nil) then
+  begin
+    SetString(Line, PChar(@RawBuf[ReadStart]), WriteEnd - ReadStart + 1);
+    Line := Trim(Line);
+    if Line <> '' then
+      TVMixStreamRecorder(FOwner).ParseStderrLine(Line);
   end;
 end;
 
@@ -225,13 +270,14 @@ end;
 
 function TVMixStreamRecorder.DetectarHardwareEncoders: string;
 var
-  FFExe, Cmd, OutStr: string;
+  FFExe, Cmd, OutStr, Chunk: string;
   SA: TSecurityAttributes;
   hRead, hWrite: THandle;
   SI: TStartupInfo;
   PI: TProcessInformation;
-  Buf: array[0..1023] of Char;
-  BytesRead, Avail: DWORD;
+  Buf: array[0..4095] of Char;
+  BytesRead: DWORD;
+  MS: TMemoryStream;
 begin
   if FEncoderCache <> '' then
   begin
@@ -264,19 +310,25 @@ begin
     begin
       CloseHandle(hWrite);
       hWrite := 0;
-      OutStr := '';
-      if WaitForSingleObject(PI.hProcess, 4000) <> WAIT_TIMEOUT then
-      begin
-        while PeekNamedPipe(hRead, nil, 0, nil, @Avail, nil) and (Avail > 0) do
+
+      MS := TMemoryStream.Create;
+      try
+        while ReadFile(hRead, Buf, SizeOf(Buf), BytesRead, nil) and (BytesRead > 0) do
+          MS.WriteBuffer(Buf[0], BytesRead);
+        if MS.Size > 0 then
         begin
-          FillChar(Buf, SizeOf(Buf), 0);
-          if ReadFile(hRead, Buf, SizeOf(Buf) - 1, BytesRead, nil) and (BytesRead > 0) then
-            OutStr := OutStr + Copy(Buf, 1, BytesRead)
-          else
-            Break;
-        end;
-      end
-      else
+          SetLength(Chunk, MS.Size);
+          MS.Position := 0;
+          MS.ReadBuffer(Chunk[1], MS.Size);
+          OutStr := Chunk;
+        end
+        else
+          OutStr := '';
+      finally
+        MS.Free;
+      end;
+
+      if WaitForSingleObject(PI.hProcess, 4000) = WAIT_TIMEOUT then
         TerminateProcess(PI.hProcess, 1);
 
       CloseHandle(PI.hProcess);
