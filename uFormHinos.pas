@@ -575,7 +575,7 @@ end;
 procedure DrawVersoComDestaques(ACanvas: TCanvas; const AVerso: string;
   const ALineR: TRect; ATokens: TStrings; const AOpts: TDtSearchOptions);
 var
-  CurX, CurY, LineH, WPos, WLen, SegStart, K, SegW: Integer;
+  CurX, CurY, LineH, WPos, WLen, SegStart, K, SegW, SpaceW: Integer;
   TokStr, ExactTok, FoldTok, SpacePart: string;
   MatchTok, IsWordCh: Boolean;
   OrigStyle: TFontStyles;
@@ -606,13 +606,6 @@ begin
     end;
     if TokStr <> '' then
     begin
-      SegW := ACanvas.TextWidth(TokStr);
-      if (CurX > ALineR.Left) and (CurX + SegW > ALineR.Right) then
-      begin
-        CurX := ALineR.Left;
-        Inc(CurY, LineH);
-      end;
-
       ExactTok := '';
       for K := 1 to Length(TokStr) do
       begin
@@ -638,8 +631,20 @@ begin
           end;
 
       if MatchTok then
+        ACanvas.Font.Style := OrigStyle + [fsBold]
+      else
+        ACanvas.Font.Style := OrigStyle;
+      SegW := ACanvas.TextWidth(TokStr);
+
+      if (CurX > ALineR.Left) and (CurX + SegW > ALineR.Right) then
       begin
-        HiliteR := Rect(CurX - 2, CurY - 1, CurX + SegW + 2, CurY + LineH + 1);
+        CurX := ALineR.Left;
+        Inc(CurY, LineH);
+      end;
+
+      if MatchTok then
+      begin
+        HiliteR := Rect(CurX - 1, CurY - 1, CurX + SegW + 2, CurY + LineH + 1);
         ACanvas.Brush.Color := RGB(254, 240, 138); // Amarelo dtSearch (#FEF08A)
         ACanvas.Brush.Style := bsSolid;
         ACanvas.FillRect(HiliteR);
@@ -653,9 +658,12 @@ begin
       else
         ACanvas.TextOut(CurX, CurY, TokStr);
 
-      Inc(CurX, SegW);
+      SpaceW := 0;
       if SpacePart <> '' then
-        Inc(CurX, ACanvas.TextWidth(SpacePart));
+        SpaceW := ACanvas.TextWidth(SpacePart);
+      Inc(CurX, SegW + SpaceW);
+      if MatchTok and (SpacePart <> '') then
+        Inc(CurX, 2);
     end;
   end;
 end;
@@ -1477,7 +1485,7 @@ end;
 
 procedure TFormHinos.FiltrarHinos;
 var
-  Termo, SqlBase, ClSqlIn, IdList, ClSqlPastas, OrderClause, ParseErr, StatusMsg: string;
+  Termo, RawBusca, SqlBase, ClSqlIn, IdList, ClSqlPastas, OrderClause, ParseErr, StatusMsg: string;
   I, TotalHitsAll, MatchCount: Integer;
   RestringirPastas: Boolean;
   EscopoPastas: TStringList;
@@ -1487,7 +1495,8 @@ begin
   if (FTimerBusca <> nil) and FTimerBusca.Enabled then
     FTimerBusca.Enabled := False;
 
-  Termo := Trim(edtPesquisa.Text);
+  RawBusca := TrimLeft(edtPesquisa.Text);
+  Termo := Trim(RawBusca);
   CarregarCacheHinosSeNecessario;
 
   // Se o usuario marcou todos os hinarios existentes, equivale a sem restricao
@@ -1520,11 +1529,11 @@ begin
       EscopoPastas := FPastasSelecionadas;
 
     StartTick := GetTickCount;
-    FDtIndex.Search(Termo, FDtOptions, EscopoPastas, Results, TotalHitsAll, ParseErr);
+    FDtIndex.Search(RawBusca, FDtOptions, EscopoPastas, Results, TotalHitsAll, ParseErr);
     ElapsedMs := GetTickCount - StartTick;
 
     if FHighlightTokens <> nil then
-      FDtIndex.ExtractHighlightTokens(Termo, FDtOptions, FHighlightTokens);
+      FDtIndex.ExtractHighlightTokens(RawBusca, FDtOptions, FHighlightTokens);
 
     MatchCount := Length(Results);
     SetLength(FMatchLookupIds, MatchCount);

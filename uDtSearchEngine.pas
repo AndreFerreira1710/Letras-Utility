@@ -155,6 +155,9 @@ type
     ProxDist: Integer;
     TermWeight: Integer;
     FieldFilter: TDtFieldKind;
+    IsQuoted: Boolean;
+    AllowPrefix: Boolean;
+    TermAllowPrefix: array of Boolean;
     Left: TDtQueryNode;
     Right: TDtQueryNode;
     constructor Create(AKind: TDtNodeKind);
@@ -172,18 +175,20 @@ type
     function FindWordSlot(const AFoldedWord: string; out ASlot: Integer): Integer;
     function AddOrGetWordEntry(const AFoldedWord: string): Integer;
     procedure AddDocWordPosting(ADocIdx: Integer; const AFoldedWord: string);
+    procedure AnnotateQueryPrefixes(ARoot: TDtQueryNode; const ARawQuery: string);
+    procedure CollectHighlightTerms(ANode: TDtQueryNode; AOut: TStrings);
     function EvalNode(ADoc: TDtIndexedDoc; ANode: TDtQueryNode;
       const AOpts: TDtSearchOptions; AScopeField: TDtFieldKind;
       out AMatched: Boolean; out ASpans: TDtSpanArray;
       out AHits: TDtHitArray; out ATreeScore: Double): Boolean;
     function MatchSingleTermInDoc(ADoc: TDtIndexedDoc; const ARawTerm: string;
       const AOpts: TDtSearchOptions; AScopeField: TDtFieldKind;
-      ATermWeight: Integer; out ASpans: TDtSpanArray;
-      out AHits: TDtHitArray): Boolean;
-    function MatchPhraseInDoc(ADoc: TDtIndexedDoc; APhraseTerms: TStrings;
+      ATermWeight: Integer; AAllowPrefix: Boolean; out ASpans: TDtSpanArray;
+      out AHits: TDtHitArray; out AMatchIsExact: Boolean): Boolean;
+    function MatchPhraseInDoc(ADoc: TDtIndexedDoc; ANode: TDtQueryNode;
       const AOpts: TDtSearchOptions; AScopeField: TDtFieldKind;
       ATermWeight: Integer; out ASpans: TDtSpanArray;
-      out AHits: TDtHitArray): Boolean;
+      out AHits: TDtHitArray; out AMatchIsExact: Boolean): Boolean;
     function ComputeRawScore(ADoc: TDtIndexedDoc; var AHits: TDtHitArray;
       ABaseTreeScore: Double; AUseCluster: Boolean): Double;
     function GetDocCount: Integer;
@@ -226,6 +231,7 @@ type
     ProxN: Integer;
     Weight: Integer;
     UnaryPrefix: Char; // #0, '+', '-'
+    IsQuoted: Boolean;
   end;
 
   TDtQueryParser = class
@@ -638,13 +644,34 @@ begin
     Result := Min(3, (AFuzziness + 1) div 2);
 end;
 
-function MatchTokenCore(const ADocExact, ADocFold, AQueryExact, AQueryFold,
+function DtHasStrictPrefix(const AText, APrefix: string): Boolean;
+var
+  LP, I: Integer;
+begin
+  LP := Length(APrefix);
+  if (LP = 0) or (Length(AText) <= LP) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  for I := 1 to LP do
+    if AText[I] <> APrefix[I] then
+    begin
+      Result := False;
+      Exit;
+    end;
+  Result := True;
+end;
+
+function MatchTokenCoreEx(const ADocExact, ADocFold, AQueryExact, AQueryFold,
   AQueryStem: string; const AOpts: TDtSearchOptions;
-  ASynList: TStrings; AHasWildcard: Boolean): Boolean;
+  ASynList: TStrings; AHasWildcard, AAllowPrefix: Boolean;
+  out AIsExact: Boolean): Boolean;
 var
   I, Budget: Integer;
   DocVal, QueryVal: string;
 begin
+  AIsExact := False;
   if AOpts.SemAcentos then
   begin
     DocVal := ADocFold;
@@ -665,11 +692,14 @@ begin
   if AHasWildcard then
   begin
     Result := DtGlobMatch(QueryVal, DocVal);
+    if Result then
+      AIsExact := True;
     Exit;
   end;
 
   if DocVal = QueryVal then
   begin
+    AIsExact := True;
     Result := True;
     Exit;
   end;
@@ -679,6 +709,7 @@ begin
     for I := 0 to ASynList.Count - 1 do
       if ADocFold = ASynList[I] then
       begin
+        AIsExact := True;
         Result := True;
         Exit;
       end;
@@ -690,6 +721,7 @@ begin
     begin
       if AOpts.SemAcentos then
       begin
+        AIsExact := True;
         Result := True;
         Exit;
       end
@@ -698,9 +730,20 @@ begin
         // Com acento estrito ativo, exige ao menos o prefixo base identico
         Result := (Length(ADocExact) >= 3) and (Length(AQueryExact) >= 3) and
                   (Copy(ADocExact, 1, 3) = Copy(AQueryExact, 1, 3));
-        if Result then Exit;
+        if Result then
+        begin
+          AIsExact := True;
+          Exit;
+        end;
       end;
     end;
+  end;
+
+  if AAllowPrefix and DtHasStrictPrefix(DocVal, QueryVal) then
+  begin
+    AIsExact := False;
+    Result := True;
+    Exit;
   end;
 
   Budget := EffectiveFuzzyBudget(AOpts.Fuzziness, Length(QueryVal));
@@ -708,12 +751,23 @@ begin
   begin
     if DtLevenshteinMax(QueryVal, DocVal, Budget) then
     begin
+      AIsExact := False;
       Result := True;
       Exit;
     end;
   end;
 
   Result := False;
+end;
+
+function MatchTokenCore(const ADocExact, ADocFold, AQueryExact, AQueryFold,
+  AQueryStem: string; const AOpts: TDtSearchOptions;
+  ASynList: TStrings; AHasWildcard: Boolean): Boolean;
+var
+  DummyExact: Boolean;
+begin
+  Result := MatchTokenCoreEx(ADocExact, ADocFold, AQueryExact, AQueryFold,
+    AQueryStem, AOpts, ASynList, AHasWildcard, False, DummyExact);
 end;
 
 function DtTokenMatchesHighlight(const ADocTokenExact, ADocTokenFold,
@@ -871,6 +925,7 @@ procedure TDtQueryParser.TokenizeInput(const AQuery: string; ABooleanOperators: 
 var
   I, L, Cap, Count, ValN, SlashPos: Integer;
   Ch, PrefixCh: Char;
+  HasCloseQuote: Boolean;
   Buf, UpperBuf, NumPart: string;
   Tok: TDtLexToken;
 
@@ -892,6 +947,7 @@ var
     ATok.ProxN := 0;
     ATok.Weight := 1;
     ATok.UnaryPrefix := #0;
+    ATok.IsQuoted := False;
   end;
 
 begin
@@ -938,12 +994,14 @@ begin
         Buf := Buf + AQuery[I];
         Inc(I);
       end;
-      if (I <= L) and (AQuery[I] = '"') then
+      HasCloseQuote := (I <= L) and (AQuery[I] = '"');
+      if HasCloseQuote then
         Inc(I);
 
       ZeroTok(Tok);
       Tok.Kind := tkPhrase;
       Tok.Raw := Trim(Buf);
+      Tok.IsQuoted := HasCloseQuote;
       // Peso opcional apos fechamento de aspas, ex.: "no ceu":4
       if (I <= L) and (AQuery[I] = ':') then
       begin
@@ -1006,12 +1064,14 @@ begin
             Buf := Buf + AQuery[I];
             Inc(I);
           end;
-          if (I <= L) and (AQuery[I] = '"') then
+          HasCloseQuote := (I <= L) and (AQuery[I] = '"');
+          if HasCloseQuote then
             Inc(I);
           ZeroTok(Tok);
           Tok.Kind := tkPhrase;
           Tok.Raw := Trim(Buf);
           Tok.UnaryPrefix := Ch;
+          Tok.IsQuoted := HasCloseQuote;
           if Tok.Raw <> '' then
             PushTok(Tok);
           Continue;
@@ -1300,8 +1360,13 @@ begin
   begin
     Inner := CleanQ;
     if (Length(Inner) >= 2) and (Inner[1] = '"') and (Inner[Length(Inner)] = '"') then
+    begin
       Inner := Trim(Copy(Inner, 2, Length(Inner) - 2));
-    Result := BuildPhraseFromText(Inner, 1);
+      Result := BuildPhraseFromText(Inner, 1);
+      Result.IsQuoted := True;
+    end
+    else
+      Result := BuildPhraseFromText(Inner, 1);
     AError := '';
     Exit;
   end;
@@ -1326,6 +1391,7 @@ begin
           TermNode := BuildPhraseFromText(Tok.Raw, Tok.Weight)
         else
           TermNode := BuildPhraseFromText(Tok.Raw, Tok.Weight);
+        TermNode.IsQuoted := Tok.IsQuoted;
 
         if TermNode.Kind = nkMatchAll then
         begin
@@ -1582,6 +1648,7 @@ begin
           Result := TDtQueryNode.Create(nkTerm);
           Result.Text := Parts[0];
           Result.TermWeight := Tok.Weight;
+          Result.IsQuoted := Tok.IsQuoted;
         end;
       end
       else
@@ -1589,6 +1656,7 @@ begin
         PhraseNode := TDtQueryNode.Create(nkPhrase);
         PhraseNode.Terms.Assign(Parts);
         PhraseNode.TermWeight := Tok.Weight;
+        PhraseNode.IsQuoted := Tok.IsQuoted;
         Result := PhraseNode;
       end;
     finally
@@ -1889,13 +1957,134 @@ begin
   Result := Doc;
 end;
 
+procedure TDtSearchIndex.AnnotateQueryPrefixes(ARoot: TDtQueryNode;
+  const ARawQuery: string);
+type
+  TLeafSlot = record
+    Node: TDtQueryNode;
+    TermIdx: Integer; // -1 para nkTerm; 0..Terms.Count-1 para nkPhrase
+    RawTerm: string;
+  end;
+var
+  Leaves: array of TLeafSlot;
+  LeafCnt, LeafCap: Integer;
+  EndsWithSpace, HasWild, AllDigits, WordExistsExact, IsLastLeaf, CanPref: Boolean;
+  K, DummySlot, CIdx: Integer;
+  QFold: string;
+
+  procedure PushLeaf(ANode: TDtQueryNode; ATermIdx: Integer; const ARaw: string);
+  begin
+    if LeafCnt >= LeafCap then
+    begin
+      if LeafCap = 0 then LeafCap := 16 else LeafCap := LeafCap * 2;
+      SetLength(Leaves, LeafCap);
+    end;
+    Leaves[LeafCnt].Node := ANode;
+    Leaves[LeafCnt].TermIdx := ATermIdx;
+    Leaves[LeafCnt].RawTerm := ARaw;
+    Inc(LeafCnt);
+  end;
+
+  procedure Walk(ANode: TDtQueryNode);
+  var
+    J: Integer;
+    LowerT: string;
+  begin
+    if ANode = nil then Exit;
+    case ANode.Kind of
+      nkTerm:
+        begin
+          ANode.AllowPrefix := False;
+          LowerT := LowerCase(Trim(ANode.Text));
+          if (LowerT <> '') and (LowerT <> 'xfirstword') and (LowerT <> 'xlastword') then
+            PushLeaf(ANode, -1, ANode.Text);
+        end;
+      nkPhrase:
+        begin
+          SetLength(ANode.TermAllowPrefix, ANode.Terms.Count);
+          for J := 0 to ANode.Terms.Count - 1 do
+          begin
+            ANode.TermAllowPrefix[J] := False;
+            LowerT := LowerCase(Trim(ANode.Terms[J]));
+            if (LowerT <> '') and (LowerT <> 'xfirstword') and (LowerT <> 'xlastword') then
+              PushLeaf(ANode, J, ANode.Terms[J]);
+          end;
+        end;
+      nkAnd, nkOr, nkAndNot, nkWithin, nkPre, nkNotWithin:
+        begin
+          Walk(ANode.Left);
+          Walk(ANode.Right);
+        end;
+      nkNot, nkFieldFilter:
+        Walk(ANode.Left);
+    end;
+  end;
+
+begin
+  if ARoot = nil then Exit;
+  LeafCnt := 0;
+  LeafCap := 0;
+  Walk(ARoot);
+  if LeafCnt = 0 then Exit;
+
+  EndsWithSpace := (ARawQuery <> '') and (ARawQuery[Length(ARawQuery)] <= ' ');
+
+  for K := 0 to LeafCnt - 1 do
+  begin
+    if Leaves[K].Node.IsQuoted then
+      Continue;
+
+    QFold := DtFoldWord(Trim(Leaves[K].RawTerm));
+    if QFold = '' then
+      Continue;
+
+    HasWild := (Pos('*', QFold) > 0) or (Pos('?', QFold) > 0);
+    if HasWild then
+      Continue;
+
+    AllDigits := True;
+    for CIdx := 1 to Length(QFold) do
+    begin
+      if not (QFold[CIdx] in ['0'..'9']) then
+      begin
+        AllDigits := False;
+        Break;
+      end;
+    end;
+    if AllDigits then
+      Continue;
+
+    WordExistsExact := (FindWordSlot(QFold, DummySlot) >= 0);
+    IsLastLeaf := (K = LeafCnt - 1) and (not EndsWithSpace);
+
+    CanPref := False;
+    if (Length(QFold) >= 3) and (not WordExistsExact) then
+      CanPref := True
+    else if IsLastLeaf then
+    begin
+      if LeafCnt >= 2 then
+        CanPref := True
+      else if (Length(QFold) >= 3) or ((Length(QFold) = 2) and (not WordExistsExact)) then
+        CanPref := True;
+    end;
+
+    if CanPref then
+    begin
+      if Leaves[K].TermIdx < 0 then
+        Leaves[K].Node.AllowPrefix := True
+      else
+        Leaves[K].Node.TermAllowPrefix[Leaves[K].TermIdx] := True;
+    end;
+  end;
+end;
+
 function TDtSearchIndex.MatchSingleTermInDoc(ADoc: TDtIndexedDoc; const ARawTerm: string;
   const AOpts: TDtSearchOptions; AScopeField: TDtFieldKind;
-  ATermWeight: Integer; out ASpans: TDtSpanArray;
-  out AHits: TDtHitArray): Boolean;
+  ATermWeight: Integer; AAllowPrefix: Boolean; out ASpans: TDtSpanArray;
+  out AHits: TDtHitArray; out AMatchIsExact: Boolean): Boolean;
 var
   QExact, QFold, QStem: string;
-  HasWild: Boolean;
+  HasWild, TermIsExact, DocHasExact: Boolean;
   SynList: TStringList;
   I, CapH, CntH, NumSearch: Integer;
   OkNumZeroTrim: Boolean;
@@ -1903,6 +2092,7 @@ begin
   SetLength(ASpans, 0);
   SetLength(AHits, 0);
   Result := False;
+  AMatchIsExact := False;
 
   QExact := DtLowerKeepAccents(Trim(ARawTerm));
   QFold := DtFoldWord(Trim(ARawTerm));
@@ -1922,6 +2112,7 @@ begin
 
     CapH := 0;
     CntH := 0;
+    DocHasExact := False;
     for I := 0 to ADoc.TokenCount - 1 do
     begin
       if (AScopeField <> dfAny) and (ADoc.Tokens[I].Field <> AScopeField) then
@@ -1930,49 +2121,61 @@ begin
       OkNumZeroTrim := (AScopeField = dfNumero) and (NumSearch >= 0) and
                        (ADoc.Tokens[I].Field = dfNumero) and
                        (StrToIntDef(ADoc.Tokens[I].Folded, -2) = NumSearch);
+      TermIsExact := False;
 
-      if OkNumZeroTrim or
-         MatchTokenCore(ADoc.Tokens[I].ExactLower, ADoc.Tokens[I].Folded,
-           QExact, QFold, QStem, AOpts, SynList, HasWild) then
+      if OkNumZeroTrim then
       begin
-        if CntH >= CapH then
-        begin
-          if CapH = 0 then CapH := 8 else CapH := CapH * 2;
-          SetLength(ASpans, CapH);
-          SetLength(AHits, CapH);
-        end;
-        ASpans[CntH].StartOrd := ADoc.Tokens[I].Ordinal;
-        ASpans[CntH].EndOrd := ADoc.Tokens[I].Ordinal;
-        ASpans[CntH].Field := ADoc.Tokens[I].Field;
-        AHits[CntH].Ordinal := ADoc.Tokens[I].Ordinal;
-        AHits[CntH].Field := ADoc.Tokens[I].Field;
-        AHits[CntH].TermWeight := ATermWeight;
-        Inc(CntH);
+        TermIsExact := True;
+      end
+      else if not MatchTokenCoreEx(ADoc.Tokens[I].ExactLower, ADoc.Tokens[I].Folded,
+        QExact, QFold, QStem, AOpts, SynList, HasWild, AAllowPrefix, TermIsExact) then
+        Continue;
+
+      if TermIsExact then
+        DocHasExact := True;
+
+      if CntH >= CapH then
+      begin
+        if CapH = 0 then CapH := 8 else CapH := CapH * 2;
+        SetLength(ASpans, CapH);
+        SetLength(AHits, CapH);
       end;
+      ASpans[CntH].StartOrd := ADoc.Tokens[I].Ordinal;
+      ASpans[CntH].EndOrd := ADoc.Tokens[I].Ordinal;
+      ASpans[CntH].Field := ADoc.Tokens[I].Field;
+      AHits[CntH].Ordinal := ADoc.Tokens[I].Ordinal;
+      AHits[CntH].Field := ADoc.Tokens[I].Field;
+      AHits[CntH].TermWeight := ATermWeight;
+      Inc(CntH);
     end;
 
     SetLength(ASpans, CntH);
     SetLength(AHits, CntH);
+    AMatchIsExact := DocHasExact;
     Result := CntH > 0;
   finally
     SynList.Free;
   end;
 end;
 
-function TDtSearchIndex.MatchPhraseInDoc(ADoc: TDtIndexedDoc; APhraseTerms: TStrings;
+function TDtSearchIndex.MatchPhraseInDoc(ADoc: TDtIndexedDoc; ANode: TDtQueryNode;
   const AOpts: TDtSearchOptions; AScopeField: TDtFieldKind;
   ATermWeight: Integer; out ASpans: TDtSpanArray;
-  out AHits: TDtHitArray): Boolean;
+  out AHits: TDtHitArray; out AMatchIsExact: Boolean): Boolean;
 var
+  APhraseTerms: TStrings;
   StartIdx, EndIdx, PCount, I, J, K, CapS, CntS, CapH, CntH, ExpectedOrd: Integer;
   QExacts, QFolded, QStems: array of string;
-  HasWilds: array of Boolean;
+  HasWilds, AllowPrefs: array of Boolean;
   SynLists: array of TStringList;
-  AllMatch, NeedFirst, NeedLast: Boolean;
+  AllMatch, NeedFirst, NeedLast, OccurExact, DocHasExact, TermExact: Boolean;
 begin
   SetLength(ASpans, 0);
   SetLength(AHits, 0);
   Result := False;
+  AMatchIsExact := False;
+  if (ANode = nil) or (ANode.Terms = nil) then Exit;
+  APhraseTerms := ANode.Terms;
   if APhraseTerms.Count = 0 then Exit;
 
   StartIdx := 0;
@@ -1997,12 +2200,15 @@ begin
   SetLength(QFolded, PCount);
   SetLength(QStems, PCount);
   SetLength(HasWilds, PCount);
+  SetLength(AllowPrefs, PCount);
   SetLength(SynLists, PCount);
   for J := 0 to PCount - 1 do
   begin
     QExacts[J] := DtLowerKeepAccents(Trim(APhraseTerms[StartIdx + J]));
     QFolded[J] := DtFoldWord(Trim(APhraseTerms[StartIdx + J]));
     HasWilds[J] := (Pos('*', QFolded[J]) > 0) or (Pos('?', QFolded[J]) > 0);
+    AllowPrefs[J] := (Length(ANode.TermAllowPrefix) = APhraseTerms.Count) and
+                     ANode.TermAllowPrefix[StartIdx + J];
     QStems[J] := DtStemPortuguese(QFolded[J]);
     SynLists[J] := nil;
     if AOpts.UsarSinonimos and (not HasWilds[J]) then
@@ -2015,6 +2221,7 @@ begin
   try
     CapS := 0; CntS := 0;
     CapH := 0; CntH := 0;
+    DocHasExact := False;
 
     for I := 0 to ADoc.TokenCount - PCount do
     begin
@@ -2026,6 +2233,7 @@ begin
         Continue;
 
       AllMatch := True;
+      OccurExact := True;
       for J := 0 to PCount - 1 do
       begin
         if (I + J >= ADoc.TokenCount) then
@@ -2041,16 +2249,22 @@ begin
           AllMatch := False;
           Break;
         end;
-        if not MatchTokenCore(ADoc.Tokens[I + J].ExactLower, ADoc.Tokens[I + J].Folded,
-          QExacts[J], QFolded[J], QStems[J], AOpts, SynLists[J], HasWilds[J]) then
+        if not MatchTokenCoreEx(ADoc.Tokens[I + J].ExactLower, ADoc.Tokens[I + J].Folded,
+          QExacts[J], QFolded[J], QStems[J], AOpts, SynLists[J], HasWilds[J],
+          AllowPrefs[J], TermExact) then
         begin
           AllMatch := False;
           Break;
         end;
+        if not TermExact then
+          OccurExact := False;
       end;
 
       if AllMatch then
       begin
+        if OccurExact then
+          DocHasExact := True;
+
         if CntS >= CapS then
         begin
           if CapS = 0 then CapS := 8 else CapS := CapS * 2;
@@ -2078,6 +2292,7 @@ begin
 
     SetLength(ASpans, CntS);
     SetLength(AHits, CntH);
+    AMatchIsExact := DocHasExact;
     Result := CntS > 0;
   finally
     for J := 0 to PCount - 1 do
@@ -2095,7 +2310,7 @@ var
   LHits, RHits: TDtHitArray;
   LScore, RScore, TermBoost: Double;
   I, J, K, CntS, CapS, CntH, CapH, Dist: Integer;
-  WantFirst: Boolean;
+  WantFirst, MatchIsExact: Boolean;
 begin
   SetLength(ASpans, 0);
   SetLength(AHits, 0);
@@ -2120,7 +2335,7 @@ begin
     nkTerm:
       begin
         AMatched := MatchSingleTermInDoc(ADoc, ANode.Text, AOpts, AScopeField,
-          ANode.TermWeight, ASpans, AHits);
+          ANode.TermWeight, ANode.AllowPrefix, ASpans, AHits, MatchIsExact);
         if AMatched then
         begin
           if ANode.TermWeight > 1 then
@@ -2128,13 +2343,15 @@ begin
           else
             TermBoost := 1.0;
           ATreeScore := TermBoost;
+          if not MatchIsExact then
+            ATreeScore := ATreeScore * 0.25;
         end;
       end;
 
     nkPhrase:
       begin
-        AMatched := MatchPhraseInDoc(ADoc, ANode.Terms, AOpts, AScopeField,
-          ANode.TermWeight, ASpans, AHits);
+        AMatched := MatchPhraseInDoc(ADoc, ANode, AOpts, AScopeField,
+          ANode.TermWeight, ASpans, AHits, MatchIsExact);
         if AMatched then
         begin
           if ANode.TermWeight > 1 then
@@ -2143,6 +2360,8 @@ begin
             TermBoost := 1.0;
           // Frases contiguas recebem multiplicador proporcional ao comprimento
           ATreeScore := TermBoost * (1.0 + 0.35 * Max(0, ANode.Terms.Count - 1));
+          if not MatchIsExact then
+            ATreeScore := ATreeScore * 0.25;
         end;
       end;
 
@@ -2601,6 +2820,7 @@ begin
   end;
 
   try
+    AnnotateQueryPrefixes(Root, AQueryText);
     RestrictPastas := (APastasPermitidas <> nil) and (APastasPermitidas.Count > 0);
     Cap := 0;
     Cnt := 0;
@@ -2790,26 +3010,44 @@ begin
     SetLength(AFreqs, AMaxItens);
 end;
 
-procedure CollectPositiveTermsFromNode(ANode: TDtQueryNode; AOut: TStrings);
+procedure TDtSearchIndex.CollectHighlightTerms(ANode: TDtQueryNode; AOut: TStrings);
 var
-  I: Integer;
+  I, DummySlot: Integer;
+  RawTerm, LowerT, QFold, EmitTok: string;
+  CanPref: Boolean;
+
+  procedure MaybeAddTerm(const ARaw: string; ACanPref: Boolean);
+  begin
+    RawTerm := Trim(ARaw);
+    LowerT := LowerCase(RawTerm);
+    if (RawTerm = '') or (LowerT = 'xfirstword') or (LowerT = 'xlastword') then
+      Exit;
+    QFold := DtFoldWord(RawTerm);
+    if ACanPref and (Length(QFold) >= 3) and (Pos('*', QFold) = 0) and (Pos('?', QFold) = 0) and
+       (FindWordSlot(QFold, DummySlot) < 0) then
+      EmitTok := RawTerm + '*'
+    else
+      EmitTok := ARaw;
+    if AOut.IndexOf(EmitTok) < 0 then
+      AOut.Add(EmitTok);
+  end;
+
 begin
   if ANode = nil then Exit;
   case ANode.Kind of
     nkTerm:
-      if (Trim(ANode.Text) <> '') and (LowerCase(Trim(ANode.Text)) <> 'xfirstword') and
-         (LowerCase(Trim(ANode.Text)) <> 'xlastword') and (AOut.IndexOf(ANode.Text) < 0) then
-        AOut.Add(ANode.Text);
+      MaybeAddTerm(ANode.Text, ANode.AllowPrefix);
     nkPhrase:
       for I := 0 to ANode.Terms.Count - 1 do
-        if (Trim(ANode.Terms[I]) <> '') and (LowerCase(Trim(ANode.Terms[I])) <> 'xfirstword') and
-           (LowerCase(Trim(ANode.Terms[I])) <> 'xlastword') and (AOut.IndexOf(ANode.Terms[I]) < 0) then
-          AOut.Add(ANode.Terms[I]);
+      begin
+        CanPref := (Length(ANode.TermAllowPrefix) = ANode.Terms.Count) and ANode.TermAllowPrefix[I];
+        MaybeAddTerm(ANode.Terms[I], CanPref);
+      end;
     nkAnd, nkOr, nkWithin, nkPre, nkNotWithin, nkAndNot, nkFieldFilter:
       begin
-        CollectPositiveTermsFromNode(ANode.Left, AOut);
+        CollectHighlightTerms(ANode.Left, AOut);
         if not (ANode.Kind in [nkAndNot, nkNotWithin, nkFieldFilter]) then
-          CollectPositiveTermsFromNode(ANode.Right, AOut);
+          CollectHighlightTerms(ANode.Right, AOut);
       end;
   end;
 end;
@@ -2827,7 +3065,8 @@ begin
   try
     Root := Parser.Parse(AQueryText, AOpts.Mode, Err);
     try
-      CollectPositiveTermsFromNode(Root, AOutTokens);
+      AnnotateQueryPrefixes(Root, AQueryText);
+      CollectHighlightTerms(Root, AOutTokens);
     finally
       Root.Free;
     end;
