@@ -192,6 +192,13 @@ type
     property ParentCtl3D default False;
   end;
 
+type
+  TWebInputPromptHook = function(const ATitulo, APrompt, APlaceholder,
+    AConfirmCaption, AShortcutHint: string; var AValor: string): Boolean;
+
+var
+  WebInputPromptHook: TWebInputPromptHook = nil;
+
 procedure Register;
 
 implementation
@@ -2249,6 +2256,16 @@ begin
   SelLength := Len;
 end;
 
+function ExecutarPromptWebInput(const ATitulo, APrompt, APlaceholder,
+  AConfirmCaption, AShortcutHint: string; var AValor: string): Boolean;
+begin
+  if Assigned(WebInputPromptHook) then
+    Result := WebInputPromptHook(ATitulo, APrompt, APlaceholder,
+      AConfirmCaption, AShortcutHint, AValor)
+  else
+    Result := InputQuery(ATitulo, APrompt, AValor);
+end;
+
 procedure TWebIBMemo.LocalizarTexto(ANovoPrompt: Boolean; ADirecao: Integer);
 var
   S, SUpper, AlvoUpper, Termo: string;
@@ -2259,7 +2276,9 @@ begin
   begin
     if SelLength > 0 then
       Termo := SelText;
-    if not InputQuery('Localizar nos Destaques (VS Code)', 'Texto a pesquisar:', Termo) then
+    if not ExecutarPromptWebInput('Localizar nos Destaques (VS Code)',
+      'Texto a pesquisar:', 'Digite o termo para localizar...',
+      'Localizar', 'Ctrl+F', Termo) then
       Exit;
     if Trim(Termo) = '' then Exit;
     FTextoUltimaBusca := Termo;
@@ -2326,7 +2345,9 @@ var
   NumLinha, LineStartChar: Integer;
 begin
   NumLinhaStr := IntToStr(SendMessage(Handle, EM_LINEFROMCHAR, SelStart, 0) + 1);
-  if not InputQuery('Ir para Linha (VS Code - Ctrl+G)', 'N'#250'mero da linha (1 a ' + IntToStr(Lines.Count) + '):', NumLinhaStr) then
+  if not ExecutarPromptWebInput('Ir para Linha (VS Code - Ctrl+G)',
+    'N'#250'mero da linha (1 a ' + IntToStr(Lines.Count) + '):',
+    'Ex: 1, 42, 120...', 'Ir para Linha', 'Ctrl+G', NumLinhaStr) then
     Exit;
 
   NumLinha := StrToIntDef(Trim(NumLinhaStr), 0) - 1;

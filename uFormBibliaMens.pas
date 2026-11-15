@@ -12,7 +12,7 @@ uses
 
   StdCtrls, ExtCtrls, ComCtrls, Grids, ShellAPI, IB_Components, IB_Access, IB_Grid,
 
-  uWebButton, uWebLabel, uWebPanel, uWebGrid, uWebInput, uWebTabBar, uWebToggle, uWebListBox, uProjectionManager;
+  uWebIcons, uWebButton, uWebLabel, uWebPanel, uWebGrid, uWebInput, uWebTabBar, uWebToggle, uWebListBox, uProjectionManager;
 
 const
   WM_WMB_IA_DONE = WM_APP + 240;
@@ -6685,7 +6685,7 @@ begin
 
   NomeEstudo := 'Novo Estudo de Culto';
 
-  if not InputQuery('Novo Estudo', 'Informe o t'#237'tulo do novo Estudo:', NomeEstudo) then Exit;
+  if not WebInputQuery('Novo Estudo', 'Informe o t'#237'tulo do novo Estudo:', NomeEstudo, wikBookOpen, 'Criar Estudo') then Exit;
 
   NomeEstudo := Trim(NomeEstudo);
 
@@ -6725,7 +6725,7 @@ begin
 
   NovoNome := FEstudoAtivoTitulo;
 
-  if not InputQuery('Editar Estudo', 'Novo t'#237'tulo do Estudo:', NovoNome) then Exit;
+  if not WebInputQuery('Editar Estudo', 'Novo t'#237'tulo do Estudo:', NovoNome, wikEdit, 'Salvar') then Exit;
 
   NovoNome := Trim(NovoNome);
 
@@ -6993,9 +6993,9 @@ begin
 
   TextoCom := '';
 
-  if not InputQuery('Adicionar Coment'#225'rio ao Estudo',
+  if not WebInputQuery('Adicionar Coment'#225'rio ao Estudo',
 
-    'Digite o coment'#225'rio ou t'#243'pico do pregador:', TextoCom) then Exit;
+    'Digite o coment'#225'rio ou t'#243'pico do pregador:', TextoCom, wikNotePen, 'Adicionar') then Exit;
 
   if Trim(TextoCom) = '' then Exit;
 
@@ -7031,9 +7031,9 @@ begin
 
   NovaNota := Item.Nota;
 
-  if not InputQuery('Nota do Item (' + Item.Referencia + ')',
+  if not WebInputQuery('Nota do Item (' + Item.Referencia + ')',
 
-    'Digite uma observa'#231#227'o ou nota para este item:', NovaNota) then Exit;
+    'Digite uma observa'#231#227'o ou nota para este item:', NovaNota, wikNotePen, 'Salvar') then Exit;
 
 
 

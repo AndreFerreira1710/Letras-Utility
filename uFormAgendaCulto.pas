@@ -78,16 +78,17 @@ type
     procedure AtualizarEstadoBotoes;
     function ObterItemSelecionado(out AItem: TAgendaCultoItem): Boolean;
     procedure ExecutarItem(const AItem: TAgendaCultoItem; AProjetarAgora: Boolean);
-    function EscolherRegistroTabela(const ATituloDlg, APlaceholder, ATipoModulo: string;
-      out ARetId: Integer; out ARetTitulo, ARetSub, ARetChave: string): Boolean;
   public
     procedure Recarregar;
+    function EscolherRegistroTabela(const ATituloDlg, APlaceholder, ATipoModulo: string;
+      out ARetId: Integer; out ARetTitulo, ARetSub, ARetChave: string): Boolean;
   end;
 
   TStringArray = array of string;
 
   TPickerRegItem = record
     Id: Integer;
+    PillTag: string;
     Titulo: string;
     Subtitulo: string;
     Chave: string;
@@ -108,15 +109,17 @@ type
     EdtFiltro: TEdit;
     LbLista: TListBox;
     LblStatus: TLabel;
-    BtnOk: TButton;
+    BtnOk: TWebButton;
     TipoModulo: string;
     procedure ResetarCache(ACarregado: Boolean = False);
-    procedure IndexarRegistro(AId: Integer; const ANum, ATit, ASub, AChv, ADisplay, AExtra, ALetra: string);
+    procedure IndexarRegistro(AId: Integer; const ANum, APill, ATit, ASub, AChv, ADisplay, AExtra, ALetra: string);
     procedure CarregarRegistros;
     procedure PopularLista(const ATermo: string);
     procedure OnFiltroChange(Sender: TObject);
     procedure OnListaClick(Sender: TObject);
     procedure OnListaDblClick(Sender: TObject);
+    procedure OnListaKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure OnListaDrawItem(Control: TWinControl; Index: Integer; ARect: TRect; State: TOwnerDrawState);
     procedure OnEdtKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
   end;
 
@@ -446,8 +449,8 @@ end;
 
 procedure TPickerModalController.AtualizarEstadoModal;
 begin
-  if (BtnOk <> nil) and (LbLista <> nil) then
-    BtnOk.Enabled := (LbLista.ItemIndex >= 0);
+  if BtnOk <> nil then
+    BtnOk.Enabled := (LbLista <> nil) and (LbLista.ItemIndex >= 0);
 end;
 
 procedure TPickerModalController.ResetarCache(ACarregado: Boolean);
@@ -457,7 +460,7 @@ begin
 end;
 
 procedure TPickerModalController.IndexarRegistro(AId: Integer;
-  const ANum, ATit, ASub, AChv, ADisplay, AExtra, ALetra: string);
+  const ANum, APill, ATit, ASub, AChv, ADisplay, AExtra, ALetra: string);
 var
   N: Integer;
   DisplayTxt: string;
@@ -469,6 +472,7 @@ begin
   N := Length(FRegistros);
   SetLength(FRegistros, N + 1);
   FRegistros[N].Id := AId;
+  FRegistros[N].PillTag := Trim(APill);
   FRegistros[N].Titulo := ATit;
   FRegistros[N].Subtitulo := ASub;
   FRegistros[N].Chave := AChv;
@@ -485,7 +489,7 @@ end;
 procedure TPickerModalController.CarregarRegistros;
 var
   qr: TIB_Query;
-  Num, Tit, Aut, Pas, Extra, Letra, DisplayTxt, SQLTxt: string;
+  Num, Pill, Tit, Aut, Pas, Extra, Letra, DisplayTxt, SQLTxt: string;
   Sub, Chv: string;
 begin
   ResetarCache(True);
@@ -510,6 +514,7 @@ begin
     while not qr.Eof do
     begin
       Num := '';
+      Pill := '';
       Extra := '';
       Letra := '';
 
@@ -526,6 +531,11 @@ begin
         Extra := ChangeFileExt(ExtractFileName(Chv), '');
         Letra := Trim(qr.FieldByName('LETRA_TEXTO').AsString);
 
+        if (Num <> '') and (Num <> '000') then
+          Pill := Num
+        else
+          Pill := 'HINO';
+
         if (Num <> '') and (Num <> '000') and
            (Pos(Num + ' ', Tit) <> 1) and (Pos(Num + '-', Tit) <> 1) then
           DisplayTxt := Num + ' - ' + Tit
@@ -535,6 +545,9 @@ begin
       else if TipoModulo = 'MENSAGEM' then
       begin
         Num := Trim(qr.FieldByName('CODIGO').AsString);
+        Pill := Num;
+        if Pill = '' then
+          Pill := 'WMB';
         Tit := Trim(qr.FieldByName('TITULO').AsString);
         Sub := Num + ' - ' + Trim(qr.FieldByName('DATA_FORMATADA').AsString);
         Extra := Trim(qr.FieldByName('LOCAL_SERMAO').AsString);
@@ -543,6 +556,7 @@ begin
       end
       else if TipoModulo = 'DESTAQUE' then
       begin
+        Pill := 'DEST';
         Tit := Trim(qr.FieldByName('TITULO').AsString);
         Sub := Trim(qr.FieldByName('PREGADOR').AsString);
         Chv := '';
@@ -552,12 +566,15 @@ begin
       begin
         Tit := Trim(qr.FieldByName('TITULO').AsString);
         Sub := UpperCase(Trim(qr.FieldByName('TIPO').AsString));
+        Pill := Copy(Sub, 1, 8);
+        if Pill = '' then
+          Pill := 'MIDIA';
         Chv := Trim(qr.FieldByName('CAMINHO_ARQUIVO').AsString);
         Extra := ChangeFileExt(ExtractFileName(Chv), '');
         DisplayTxt := Tit;
       end;
 
-      IndexarRegistro(qr.FieldByName('RID').AsInteger, Num, Tit, Sub, Chv, DisplayTxt, Extra, Letra);
+      IndexarRegistro(qr.FieldByName('RID').AsInteger, Num, Pill, Tit, Sub, Chv, DisplayTxt, Extra, Letra);
       qr.Next;
     end;
     qr.Close;
@@ -636,7 +653,12 @@ begin
     else
       LblStatus.Caption := Format('%d de %d registro(s) encontrado(s)', [LbLista.Items.Count, TotalReg]);
   end;
+  LbLista.Visible := (LbLista.Items.Count > 0);
   AtualizarEstadoModal;
+  if LbLista.Visible then
+    LbLista.Invalidate;
+  if Frm <> nil then
+    Frm.Invalidate;
 end;
 
 procedure TPickerModalController.OnFiltroChange(Sender: TObject);
@@ -647,12 +669,152 @@ end;
 procedure TPickerModalController.OnListaClick(Sender: TObject);
 begin
   AtualizarEstadoModal;
+  if LbLista <> nil then
+    LbLista.Invalidate;
 end;
 
 procedure TPickerModalController.OnListaDblClick(Sender: TObject);
 begin
   if (LbLista.ItemIndex >= 0) and (Frm <> nil) then
     Frm.ModalResult := mrOk;
+end;
+
+procedure TPickerModalController.OnListaKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_RETURN then
+  begin
+    if (LbLista <> nil) and (LbLista.ItemIndex >= 0) and (Frm <> nil) then
+    begin
+      Key := 0;
+      Frm.ModalResult := mrOk;
+    end;
+  end
+  else if (Shift = [ssCtrl]) and ((Key = Ord('F')) or (Key = Ord('L'))) then
+  begin
+    if (EdtFiltro <> nil) and EdtFiltro.CanFocus then
+    begin
+      Key := 0;
+      EdtFiltro.SetFocus;
+      EdtFiltro.SelectAll;
+    end;
+  end;
+end;
+
+procedure TPickerModalController.OnListaDrawItem(Control: TWinControl;
+  Index: Integer; ARect: TRect; State: TOwnerDrawState);
+var
+  C: TCanvas;
+  RegIdx, PillW, TextLeft, TextRight: Integer;
+  IsSel: Boolean;
+  RowR, AccentR, PillR, EnterR, TitR, SubR: TRect;
+  PillTxt, TitTxt, SubTxt: string;
+  PillFill, PillBorder, PillTxtCol: TColor;
+begin
+  if LbLista = nil then Exit;
+  C := LbLista.Canvas;
+  C.Brush.Style := bsSolid;
+  C.Brush.Color := CLR_PAL_BG;
+  C.FillRect(ARect);
+
+  if (Index < 0) or (Index >= LbLista.Items.Count) then Exit;
+  RegIdx := Integer(LbLista.Items.Objects[Index]);
+  if (RegIdx < 0) or (RegIdx >= Length(FRegistros)) then Exit;
+
+  IsSel := (odSelected in State);
+  if IsSel then
+  begin
+    RowR := Classes.Rect(ARect.Left + 2, ARect.Top + 2, ARect.Right - 2, ARect.Bottom - 2);
+    DrawSmoothRoundRect(C, RowR, 8, CLR_PAL_SURFACE, CLR_PAL_SURFACE, 0);
+
+    AccentR := Classes.Rect(ARect.Left + 2, ARect.Top + 8, ARect.Left + 5, ARect.Bottom - 8);
+    C.Brush.Color := CLR_PAL_SKY;
+    C.FillRect(AccentR);
+  end
+  else
+  begin
+    C.Pen.Style := psSolid;
+    C.Pen.Width := 1;
+    C.Pen.Color := CLR_PAL_SURFACE;
+    C.MoveTo(ARect.Left + 10, ARect.Bottom - 1);
+    C.LineTo(ARect.Right - 10, ARect.Bottom - 1);
+  end;
+
+  SetBkMode(C.Handle, TRANSPARENT);
+  C.Font.Name := ObterNomeFonte;
+
+  PillTxt := FRegistros[RegIdx].PillTag;
+  if PillTxt = '' then
+    PillTxt := TipoModulo;
+  C.Font.Size := 8;
+  C.Font.Style := [fsBold];
+  PillW := Min(84, Max(52, C.TextWidth(PillTxt) + 18));
+  PillR := Classes.Rect(ARect.Left + 14, ARect.Top + 11, ARect.Left + 14 + PillW, ARect.Top + 37);
+
+  if IsSel then
+  begin
+    PillFill := CLR_PAL_SKY_BTN;
+    PillBorder := CLR_PAL_SKY_BTN;
+    PillTxtCol := clWhite;
+  end
+  else
+  begin
+    PillFill := CLR_PAL_SURFACE;
+    PillBorder := CLR_PAL_BORDER;
+    PillTxtCol := CLR_PAL_TXT_BODY;
+  end;
+  DrawSmoothRoundRect(C, PillR, 6, PillFill, PillBorder, 1);
+  C.Font.Color := PillTxtCol;
+  DrawText(C.Handle, PChar(PillTxt), -1, PillR,
+    DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+
+  TextRight := ARect.Right - 12;
+  if IsSel and ((ARect.Right - PillR.Right) > 150) then
+  begin
+    EnterR := Classes.Rect(ARect.Right - 58, ARect.Top + 13, ARect.Right - 10, ARect.Top + 35);
+    DrawSmoothRoundRect(C, EnterR, 6, CLR_PAL_SKY_BADGE_BG, CLR_PAL_SKY_BTN, 1);
+    C.Font.Size := 8;
+    C.Font.Style := [fsBold];
+    C.Font.Color := CLR_PAL_SKY;
+    DrawText(C.Handle, 'Enter', 5, EnterR,
+      DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
+    TextRight := EnterR.Left - 10;
+  end;
+
+  TextLeft := PillR.Right + 12;
+  TitTxt := FRegistros[RegIdx].Titulo;
+  SubTxt := FRegistros[RegIdx].Subtitulo;
+
+  if SubTxt <> '' then
+  begin
+    C.Font.Size := 9;
+    C.Font.Style := [fsBold];
+    if IsSel then
+      C.Font.Color := clWhite
+    else
+      C.Font.Color := CLR_PAL_TXT_MAIN;
+    TitR := Classes.Rect(TextLeft, ARect.Top + 6, TextRight, ARect.Top + 25);
+    DrawText(C.Handle, PChar(TitTxt), -1, TitR,
+      DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+
+    C.Font.Size := 8;
+    C.Font.Style := [];
+    C.Font.Color := CLR_PAL_TXT_MUTED;
+    SubR := Classes.Rect(TextLeft, ARect.Top + 25, TextRight, ARect.Bottom - 5);
+    DrawText(C.Handle, PChar(SubTxt), -1, SubR,
+      DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+  end
+  else
+  begin
+    C.Font.Size := 10;
+    C.Font.Style := [fsBold];
+    if IsSel then
+      C.Font.Color := clWhite
+    else
+      C.Font.Color := CLR_PAL_TXT_MAIN;
+    TitR := Classes.Rect(TextLeft, ARect.Top + 8, TextRight, ARect.Bottom - 8);
+    DrawText(C.Handle, PChar(TitTxt), -1, TitR,
+      DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+  end;
 end;
 
 procedure TPickerModalController.OnEdtKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -835,16 +997,266 @@ begin
   Result := True;
 end;
 
+type
+  TDarkPaletteListBox = class(TListBox)
+  private
+    procedure CNDrawItem(var Message: TWMDrawItem); message CN_DRAWITEM;
+  end;
+
+  TPalettePickerForm = class(TForm)
+  private
+    FTitulo: string;
+    FSubtitulo: string;
+    FIcon: TWebIconKind;
+    FHeaderHeight: Integer;
+    FFooterHeight: Integer;
+    FSearchRect: TRect;
+    FListRect: TRect;
+    FEscRect: TRect;
+    FClearRect: TRect;
+    FEscHot: Boolean;
+    FClearHot: Boolean;
+    FSearchFocused: Boolean;
+    FEdt: TDarkPaletteEdit;
+    FLb: TDarkPaletteListBox;
+    procedure EdtEnterHandler(Sender: TObject);
+    procedure EdtExitHandler(Sender: TObject);
+    procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
+    procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
+  protected
+    procedure Paint; override;
+    procedure CreateParams(var Params: TCreateParams); override;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure DoShow; override;
+  public
+    constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); override;
+  end;
+
+procedure TDarkPaletteListBox.CNDrawItem(var Message: TWMDrawItem);
+begin
+  if Message.DrawItemStruct <> nil then
+    Message.DrawItemStruct^.itemState := Message.DrawItemStruct^.itemState and (not ODS_FOCUS);
+  inherited;
+end;
+
+constructor TPalettePickerForm.CreateNew(AOwner: TComponent; Dummy: Integer);
+begin
+  inherited CreateNew(AOwner, Dummy);
+  BorderStyle := bsNone;
+  Position := poScreenCenter;
+  KeyPreview := True;
+  DoubleBuffered := True;
+  Color := CLR_PAL_FOOTER;
+  Font.Name := ObterNomeFonte;
+  Font.Size := 9;
+  Width := 720;
+  Height := 536;
+  FHeaderHeight := 58;
+  FFooterHeight := 58;
+  FIcon := wikMusic;
+end;
+
+procedure TPalettePickerForm.CreateParams(var Params: TCreateParams);
+begin
+  inherited CreateParams(Params);
+  Params.WindowClass.style := Params.WindowClass.style or CS_DROPSHADOW;
+end;
+
+procedure TPalettePickerForm.DoShow;
+begin
+  inherited;
+  AplicarRegiaoArredondadaForm(Self, 24);
+  if FLb <> nil then
+    AplicarScrollbarEscura(FLb.Handle);
+  if (FEdt <> nil) and FEdt.CanFocus then
+    FEdt.SetFocus;
+end;
+
+procedure TPalettePickerForm.EdtEnterHandler(Sender: TObject);
+begin
+  FSearchFocused := True;
+  InvalidateRect(Handle, @FSearchRect, False);
+end;
+
+procedure TPalettePickerForm.EdtExitHandler(Sender: TObject);
+begin
+  FSearchFocused := False;
+  InvalidateRect(Handle, @FSearchRect, False);
+end;
+
+procedure TPalettePickerForm.WMEraseBkgnd(var Message: TWMEraseBkgnd);
+begin
+  Message.Result := 1;
+end;
+
+procedure TPalettePickerForm.CMMouseLeave(var Message: TMessage);
+begin
+  inherited;
+  if FEscHot or FClearHot then
+  begin
+    FEscHot := False;
+    FClearHot := False;
+    Cursor := crDefault;
+    Invalidate;
+  end;
+end;
+
+procedure TPalettePickerForm.MouseMove(Shift: TShiftState; X, Y: Integer);
+var
+  EscNow, ClearNow: Boolean;
+  P: TPoint;
+begin
+  inherited;
+  P := Point(X, Y);
+  EscNow := PtInRect(FEscRect, P);
+  ClearNow := PtInRect(FClearRect, P);
+  if (EscNow <> FEscHot) or (ClearNow <> FClearHot) then
+  begin
+    FEscHot := EscNow;
+    FClearHot := ClearNow;
+    if FEscHot or FClearHot then
+      Cursor := crHandPoint
+    else
+      Cursor := crDefault;
+    Invalidate;
+  end;
+end;
+
+procedure TPalettePickerForm.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  P: TPoint;
+begin
+  inherited;
+  if Button <> mbLeft then Exit;
+  P := Point(X, Y);
+  if PtInRect(FEscRect, P) then
+  begin
+    ModalResult := mrCancel;
+    Exit;
+  end;
+  if PtInRect(FClearRect, P) then
+  begin
+    if FEdt <> nil then
+    begin
+      FEdt.Text := '';
+      if FEdt.CanFocus then
+        FEdt.SetFocus;
+    end;
+    Exit;
+  end;
+  if PtInRect(FSearchRect, P) then
+  begin
+    if (FEdt <> nil) and FEdt.CanFocus then
+      FEdt.SetFocus;
+    Exit;
+  end;
+  if Y < Height - FFooterHeight then
+  begin
+    ReleaseCapture;
+    Perform(WM_SYSCOMMAND, $F012, 0);
+  end;
+end;
+
+procedure TPalettePickerForm.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  inherited;
+  if Key = VK_ESCAPE then
+  begin
+    Key := 0;
+    ModalResult := mrCancel;
+  end
+  else if (Shift = [ssCtrl]) and ((Key = Ord('F')) or (Key = Ord('L'))) then
+  begin
+    if (FEdt <> nil) and FEdt.CanFocus then
+    begin
+      Key := 0;
+      FEdt.SetFocus;
+      FEdt.SelectAll;
+    end;
+  end;
+end;
+
+procedure TPalettePickerForm.Paint;
+var
+  ClearBorder, ClearTxt: TColor;
+  CX, CY: Integer;
+  EmptyIconR, EmptyTitR, EmptySubR: TRect;
+begin
+  DesenharMolduraPalette(Canvas, Width, Height, FHeaderHeight, FFooterHeight,
+    FTitulo, FSubtitulo, '', FIcon, FEscHot, FEscRect);
+
+  DesenharContainerInputPalette(Canvas, FSearchRect, FSearchFocused, wikSearch);
+
+  if (FEdt <> nil) and (Trim(FEdt.Text) <> '') then
+  begin
+    FClearRect := Rect(FSearchRect.Right - 66, FSearchRect.Top + 8,
+      FSearchRect.Right - 8, FSearchRect.Bottom - 8);
+    if FClearHot then
+    begin
+      ClearBorder := CLR_PAL_SKY;
+      ClearTxt := CLR_PAL_TXT_MAIN;
+    end
+    else
+    begin
+      ClearBorder := CLR_PAL_BORDER;
+      ClearTxt := CLR_PAL_TXT_MUTED;
+    end;
+    DrawSmoothRoundRect(Canvas, FClearRect, 6, CLR_PAL_BG, ClearBorder, 1);
+    SetBkMode(Canvas.Handle, TRANSPARENT);
+    Canvas.Font.Name := ObterNomeFonte;
+    Canvas.Font.Size := 8;
+    Canvas.Font.Style := [fsBold];
+    Canvas.Font.Color := ClearTxt;
+    DrawText(Canvas.Handle, 'Limpar', 6, FClearRect,
+      DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
+  end
+  else
+    FClearRect := Rect(0, 0, 0, 0);
+
+  { Moldura da lista de resultados }
+  DrawSmoothRoundRect(Canvas, FListRect, 10, CLR_PAL_BG, CLR_PAL_SURFACE, 1);
+
+  { Estado vazio centralizado quando o filtro nao encontra resultados }
+  if (FLb <> nil) and (FLb.Items.Count = 0) then
+  begin
+    CX := (FListRect.Left + FListRect.Right) div 2;
+    CY := (FListRect.Top + FListRect.Bottom) div 2;
+    EmptyIconR := Rect(CX - 18, CY - 48, CX + 18, CY - 12);
+    DrawWebIcon(Canvas, EmptyIconR, wikSearch, CLR_PAL_BORDER, False, wisDuotone);
+
+    SetBkMode(Canvas.Handle, TRANSPARENT);
+    Canvas.Font.Name := ObterNomeFonte;
+    Canvas.Font.Size := 10;
+    Canvas.Font.Style := [fsBold];
+    Canvas.Font.Color := CLR_PAL_TXT_BODY;
+    EmptyTitR := Rect(FListRect.Left + 20, CY - 4, FListRect.Right - 20, CY + 20);
+    DrawText(Canvas.Handle, 'Nenhum registro encontrado', -1, EmptyTitR,
+      DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
+
+    Canvas.Font.Size := 9;
+    Canvas.Font.Style := [];
+    Canvas.Font.Color := CLR_PAL_TXT_DIM;
+    EmptySubR := Rect(FListRect.Left + 20, CY + 22, FListRect.Right - 20, CY + 42);
+    DrawText(Canvas.Handle, 'Tente outro t'#237'tulo, n'#250'mero, letra ou autor', -1, EmptySubR,
+      DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
+  end;
+
+  DrawSmoothRoundRect(Canvas, Rect(0, 0, Width, Height), 12, clNone, CLR_PAL_BORDER, 1);
+end;
+
 function TFormAgendaCulto.EscolherRegistroTabela(const ATituloDlg, APlaceholder, ATipoModulo: string;
   out ARetId: Integer; out ARetTitulo, ARetSub, ARetChave: string): Boolean;
 var
-  Dlg: TForm;
-  Lbl, LblSt: TLabel;
-  Edt: TEdit;
-  Lb: TListBox;
-  BtnOk, BtnCan: TButton;
+  Dlg: TPalettePickerForm;
+  LblSt: TLabel;
+  Edt: TDarkPaletteEdit;
+  Lb: TDarkPaletteListBox;
+  BtnOk, BtnCan: TWebButton;
   Ctrl: TPickerModalController;
   Idx: Integer;
+  SubLimpo: string;
 begin
   Result := False;
   ARetId := 0;
@@ -852,57 +1264,98 @@ begin
   ARetSub := '';
   ARetChave := '';
 
+  SubLimpo := Trim(APlaceholder);
+  if (SubLimpo <> '') and (SubLimpo[Length(SubLimpo)] = ':') then
+    Delete(SubLimpo, Length(SubLimpo), 1);
+
   Ctrl := TPickerModalController.Create;
-  Dlg := TForm.Create(Self);
+  Dlg := TPalettePickerForm.CreateNew(Application);
   try
     Ctrl.Frm := Dlg;
     Ctrl.TipoModulo := UpperCase(ATipoModulo);
 
+    Dlg.FTitulo := ATituloDlg;
+    Dlg.FSubtitulo := SubLimpo;
+    if Ctrl.TipoModulo = 'HINO' then
+      Dlg.FIcon := wikMusic
+    else if Ctrl.TipoModulo = 'MENSAGEM' then
+      Dlg.FIcon := wikBookOpen
+    else if Ctrl.TipoModulo = 'DESTAQUE' then
+      Dlg.FIcon := wikClipboardStar
+    else
+      Dlg.FIcon := wikFilm;
+
     Dlg.Caption := ATituloDlg;
-    Dlg.Width := 680;
-    Dlg.Height := 480;
-    Dlg.Position := poScreenCenter;
-    Dlg.BorderStyle := bsDialog;
-    Dlg.Font.Name := 'Inter';
-    Dlg.Font.Size := 10;
+    Dlg.Width := 720;
+    Dlg.Height := 536;
+    Dlg.FHeaderHeight := 58;
+    Dlg.FFooterHeight := 58;
+    Dlg.FSearchRect := Rect(18, 72, Dlg.Width - 18, 114);
+    Dlg.FListRect := Rect(18, 124, Dlg.Width - 18, Dlg.Height - Dlg.FFooterHeight - 14);
+    Dlg.FSearchFocused := True;
 
-    Lbl := TLabel.Create(Dlg);
-    Lbl.Parent := Dlg;
-    Lbl.SetBounds(16, 12, 640, 18);
-    Lbl.Caption := APlaceholder;
-
-    Edt := TEdit.Create(Dlg);
+    Edt := TDarkPaletteEdit.Create(Dlg);
     Edt.Parent := Dlg;
-    Edt.SetBounds(16, 34, 640, 26);
+    Edt.SetBounds(Dlg.FSearchRect.Left + 36, Dlg.FSearchRect.Top + 12,
+      (Dlg.FSearchRect.Right - Dlg.FSearchRect.Left) - 110, 18);
+    Edt.Placeholder := SubLimpo + '...';
+    Edt.TabOrder := 0;
     Edt.OnChange := Ctrl.OnFiltroChange;
     Edt.OnKeyDown := Ctrl.OnEdtKeyDown;
+    Edt.OnEnter := Dlg.EdtEnterHandler;
+    Edt.OnExit := Dlg.EdtExitHandler;
+    Dlg.FEdt := Edt;
 
-    Lb := TListBox.Create(Dlg);
+    Lb := TDarkPaletteListBox.Create(Dlg);
     Lb.Parent := Dlg;
-    Lb.SetBounds(16, 68, 640, 326);
-    Lb.ItemHeight := 22;
+    Lb.SetBounds(Dlg.FListRect.Left + 6, Dlg.FListRect.Top + 5,
+      (Dlg.FListRect.Right - Dlg.FListRect.Left) - 12,
+      (Dlg.FListRect.Bottom - Dlg.FListRect.Top) - 10);
+    Lb.BorderStyle := bsNone;
+    Lb.Ctl3D := False;
+    Lb.ParentCtl3D := False;
+    Lb.ParentColor := False;
+    Lb.Color := CLR_PAL_BG;
+    Lb.DoubleBuffered := True;
+    Lb.Style := lbOwnerDrawFixed;
+    Lb.ItemHeight := 48;
+    Lb.TabOrder := 1;
     Lb.OnClick := Ctrl.OnListaClick;
     Lb.OnDblClick := Ctrl.OnListaDblClick;
+    Lb.OnKeyDown := Ctrl.OnListaKeyDown;
+    Lb.OnDrawItem := Ctrl.OnListaDrawItem;
+    Dlg.FLb := Lb;
+
+    BtnOk := TWebButton.Create(Dlg);
+    BtnOk.Parent := Dlg;
+    BtnOk.SetBounds(Dlg.Width - 18 - 128, Dlg.Height - Dlg.FFooterHeight + 12, 128, 34);
+    BtnOk.Caption := 'Adicionar';
+    BtnOk.ButtonStyle := wbsSky;
+    BtnOk.CornerRadius := 8;
+    BtnOk.IconKind := wikPlusCircle;
+    BtnOk.Default := True;
+    BtnOk.ModalResult := mrOk;
+    BtnOk.TabOrder := 2;
+
+    BtnCan := TWebButton.Create(Dlg);
+    BtnCan.Parent := Dlg;
+    BtnCan.SetBounds(BtnOk.Left - 10 - 104, Dlg.Height - Dlg.FFooterHeight + 12, 104, 34);
+    BtnCan.Caption := 'Cancelar';
+    BtnCan.ButtonStyle := wbsDarkSlate;
+    BtnCan.CornerRadius := 8;
+    BtnCan.IconKind := wikNone;
+    BtnCan.Cancel := True;
+    BtnCan.ModalResult := mrCancel;
+    BtnCan.TabOrder := 3;
 
     LblSt := TLabel.Create(Dlg);
     LblSt.Parent := Dlg;
-    LblSt.SetBounds(16, 412, 410, 18);
-    LblSt.Font.Size := 9;
-    LblSt.Font.Color := clGray;
-
-    BtnOk := TButton.Create(Dlg);
-    BtnOk.Parent := Dlg;
-    BtnOk.SetBounds(440, 404, 104, 32);
-    BtnOk.Caption := 'Adicionar';
-    BtnOk.Default := True;
-    BtnOk.ModalResult := mrOk;
-
-    BtnCan := TButton.Create(Dlg);
-    BtnCan.Parent := Dlg;
-    BtnCan.SetBounds(552, 404, 104, 32);
-    BtnCan.Caption := 'Cancelar';
-    BtnCan.Cancel := True;
-    BtnCan.ModalResult := mrCancel;
+    LblSt.SetBounds(18, Dlg.Height - Dlg.FFooterHeight + 21, BtnCan.Left - 28, 16);
+    LblSt.AutoSize := False;
+    LblSt.Transparent := True;
+    LblSt.Font.Name := ObterNomeFonte;
+    LblSt.Font.Size := 8;
+    LblSt.Font.Color := CLR_PAL_TXT_MUTED;
 
     Ctrl.EdtFiltro := Edt;
     Ctrl.LbLista := Lb;
@@ -910,7 +1363,6 @@ begin
     Ctrl.BtnOk := BtnOk;
     Ctrl.PopularLista('');
 
-    Dlg.ActiveControl := Edt;
     if (Dlg.ShowModal = mrOk) and (Lb.ItemIndex >= 0) then
     begin
       Idx := Integer(Lb.Items.Objects[Lb.ItemIndex]);
@@ -1153,8 +1605,9 @@ var
   NovoId: Integer;
 begin
   RefStr := 'Jo'#227'o 3:16';
-  if InputQuery('Adicionar Passagem B'#237'blica',
-     'Informe a refer'#234'ncia (ex: Jo'#227'o 3:16, Salmos 23:1, Apocalipse 10:7):', RefStr) then
+  if WebInputQuery('Adicionar Passagem B'#237'blica',
+     'Informe a refer'#234'ncia (ex: Jo'#227'o 3:16, Salmos 23:1, Apocalipse 10:7):',
+     RefStr, wikBookOpen, 'Adicionar', '', 'Ex: Jo'#227'o 3:16') then
   begin
     RefStr := Trim(RefStr);
     if RefStr = '' then Exit;
@@ -1174,7 +1627,9 @@ begin
      Id, Tit, Sub, Chv) then
   begin
     ParStr := '1';
-    if InputQuery('Par'#225'grafo Inicial (Opcional)', 'Par'#225'grafo ('#167') para focar:', ParStr) then
+    if WebInputQuery('Par'#225'grafo Inicial (Opcional)',
+       'Par'#225'grafo ('#167') para focar:',
+       ParStr, wikDocText, 'Aplicar', '', 'Ex: 1, 15, 42') then
       ParNum := StrToIntDef(Trim(ParStr), 1)
     else
       ParNum := 1;
@@ -1299,7 +1754,9 @@ var
 begin
   if not ObterItemSelecionado(Item) then Exit;
   Obs := Item.Observacao;
-  if InputQuery('Observa'#231#227'o do Item', 'Nota operacional para este item:', Obs) then
+  if WebInputQuery('Observa'#231#227'o do Item',
+     'Nota operacional para este item:',
+     Obs, wikNotePen, 'Salvar', '', 'Digite uma observa'#231#227'o ou instru'#231#227'o...') then
   begin
     if AgendaAtualizarObs(Item.IdAgenda, Obs) then
       CarregarLista(Item.IdAgenda);

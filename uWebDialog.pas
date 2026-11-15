@@ -9,6 +9,69 @@ uses
 type
   TWebDialogKind = (wdkConfirm, wdkDanger, wdkWarning, wdkInfo, wdkSuccess);
 
+const
+  CLR_PAL_BG           = $002A170F; { #0F172A }
+  CLR_PAL_SURFACE      = $003B291E; { #1E293B }
+  CLR_PAL_SURFACE_HOT  = $00493426; { #263449 }
+  CLR_PAL_FOOTER       = $0020110B; { #0B1120 }
+  CLR_PAL_BORDER       = $00554133; { #334155 }
+  CLR_PAL_BORDER_HOVER = $00695547; { #475569 }
+  CLR_PAL_SKY          = $00F8BD38; { #38BDF8 }
+  CLR_PAL_SKY_BTN      = $00C78402; { #0284C7 }
+  CLR_PAL_SKY_BADGE_BG = $006E4A0C; { #0C4A6E }
+  CLR_PAL_TXT_MAIN     = $00FCFAF8; { #F8FAFC }
+  CLR_PAL_TXT_BODY     = $00E1D5CB; { #CBD5E1 }
+  CLR_PAL_TXT_MUTED    = $00B8A394; { #94A3B8 }
+  CLR_PAL_TXT_DIM      = $008B7464; { #64748B }
+
+type
+  TDarkPaletteEdit = class(TEdit)
+  private
+    FPlaceholder: string;
+    procedure SetPlaceholder(const Value: string);
+    procedure WMPaint(var Message: TWMPaint); message WM_PAINT;
+  protected
+    procedure Change; override;
+    procedure KeyPress(var Key: Char); override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    property Placeholder: string read FPlaceholder write SetPlaceholder;
+  end;
+
+  TFormWebInputDialog = class(TForm)
+  private
+    FTitulo: string;
+    FPrompt: string;
+    FShortcutHint: string;
+    FIcon: TWebIconKind;
+    FHeaderHeight: Integer;
+    FFooterHeight: Integer;
+    FInputRect: TRect;
+    FEscRect: TRect;
+    FEscHot: Boolean;
+    FInputFocused: Boolean;
+    FEdtValor: TDarkPaletteEdit;
+    FBtnOk: TWebButton;
+    FBtnCancel: TWebButton;
+    procedure BtnClickHandler(Sender: TObject);
+    procedure EdtEnterHandler(Sender: TObject);
+    procedure EdtExitHandler(Sender: TObject);
+    procedure WMEraseBkgnd(var Message: TWMEraseBkgnd); message WM_ERASEBKGND;
+    procedure CMMouseLeave(var Message: TMessage); message CM_MOUSELEAVE;
+  protected
+    procedure Paint; override;
+    procedure CreateParams(var Params: TCreateParams); override;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure DoShow; override;
+  public
+    constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); override;
+    procedure MontarLayout(const ATitulo, APrompt, AValorInicial: string;
+      AIcon: TWebIconKind; const AConfirmCaption, AShortcutHint, APlaceholder: string);
+    property EditValor: TDarkPaletteEdit read FEdtValor;
+  end;
+
   TFormWebDialog = class(TForm)
   private
     FKind: TWebDialogKind;
@@ -56,9 +119,25 @@ procedure WebSucesso(const AMensagem: string;
 procedure WebErro(const AMensagem: string;
   const ATitulo: string = 'N'#227'o foi poss'#237'vel concluir');
 
+function WebInputQuery(const ATitulo, APrompt: string; var AValor: string;
+  AIcon: TWebIconKind = wikEdit; const AConfirmCaption: string = 'Confirmar';
+  const AShortcutHint: string = ''; const APlaceholder: string = ''): Boolean;
+
+procedure AplicarRegiaoArredondadaForm(AForm: TForm; ARadiusEllipse: Integer = 24);
+
+procedure AplicarScrollbarEscura(AWnd: HWND);
+
+procedure DesenharMolduraPalette(ACanvas: TCanvas; AWidth, AHeight,
+  AHeaderHeight, AFooterHeight: Integer; const ATitulo, ASubtitulo,
+  AShortcutHint: string; AIcon: TWebIconKind; AEscHot: Boolean;
+  out AEscRect: TRect);
+
+procedure DesenharContainerInputPalette(ACanvas: TCanvas; const ARect: TRect;
+  AFocused: Boolean; AIcon: TWebIconKind = wikSearch);
+
 implementation
 
-uses Math, uFormAguarde;
+uses Math, uFormAguarde, uWebInput;
 
 procedure PausarAguardeSeAtivo(out EstavaAtivo: Boolean; out ATitulo, ASubtitulo: string);
 begin
@@ -459,5 +538,528 @@ begin
   // 6. Borda arredondada externa do Card
   DrawSmoothRoundRect(Canvas, R, 7, clNone, $00D5C5B8, 1);
 end;
+
+{ Helpers compartilhados Command Palette Dark (Opcao 4) }
+
+procedure AplicarRegiaoArredondadaForm(AForm: TForm; ARadiusEllipse: Integer);
+var
+  Rgn: HRGN;
+begin
+  if (AForm <> nil) and AForm.HandleAllocated then
+  begin
+    Rgn := CreateRoundRectRgn(0, 0, AForm.Width + 1, AForm.Height + 1,
+      ARadiusEllipse, ARadiusEllipse);
+    SetWindowRgn(AForm.Handle, Rgn, True);
+  end;
+end;
+
+procedure AplicarScrollbarEscura(AWnd: HWND);
+type
+  TSetWindowTheme = function(hwnd: HWND; pszSubAppName, pszSubIdList: PWideChar): HRESULT; stdcall;
+var
+  Lib: HMODULE;
+  Fn: TSetWindowTheme;
+begin
+  if AWnd = 0 then Exit;
+  Lib := GetModuleHandle('uxtheme.dll');
+  if Lib = 0 then
+    Lib := LoadLibrary('uxtheme.dll');
+  if Lib <> 0 then
+  begin
+    @Fn := GetProcAddress(Lib, 'SetWindowTheme');
+    if Assigned(Fn) then
+      Fn(AWnd, 'DarkMode_Explorer', nil);
+  end;
+end;
+
+procedure DesenharMolduraPalette(ACanvas: TCanvas; AWidth, AHeight,
+  AHeaderHeight, AFooterHeight: Integer; const ATitulo, ASubtitulo,
+  AShortcutHint: string; AIcon: TWebIconKind; AEscHot: Boolean;
+  out AEscRect: TRect);
+var
+  R, FooterR, IconBox, IconInnerR, ScRect, TextR: TRect;
+  EscFill, EscBorder, EscTxt: TColor;
+  RightBound, BadgeW: Integer;
+begin
+  R := Rect(0, 0, AWidth, AHeight);
+
+  { 1. Superficie principal #0F172A }
+  ACanvas.Brush.Style := bsSolid;
+  ACanvas.Brush.Color := CLR_PAL_BG;
+  ACanvas.FillRect(R);
+
+  { 2. Rodape escuro #0B1120 com linha superior #1E293B }
+  FooterR := Rect(1, AHeight - AFooterHeight, AWidth - 1, AHeight - 1);
+  ACanvas.Brush.Color := CLR_PAL_FOOTER;
+  ACanvas.FillRect(FooterR);
+
+  ACanvas.Pen.Style := psSolid;
+  ACanvas.Pen.Width := 1;
+  ACanvas.Pen.Color := CLR_PAL_SURFACE;
+  ACanvas.MoveTo(1, AHeight - AFooterHeight);
+  ACanvas.LineTo(AWidth - 1, AHeight - AFooterHeight);
+
+  { 3. Chip do icone no cabecalho (#1E293B / #334155 / #38BDF8) }
+  IconBox := Rect(18, 12, 52, 46);
+  DrawSmoothRoundRect(ACanvas, IconBox, 8, CLR_PAL_SURFACE, CLR_PAL_BORDER, 1);
+  IconInnerR := Rect(IconBox.Left + 8, IconBox.Top + 8, IconBox.Right - 8, IconBox.Bottom - 8);
+  DrawWebIcon(ACanvas, IconInnerR, AIcon, CLR_PAL_SKY, False, wisDuotone);
+
+  { 4. Pill clicavel [ESC] no canto direito do cabecalho }
+  AEscRect := Rect(AWidth - 54, 17, AWidth - 18, 41);
+  if AEscHot then
+  begin
+    EscFill := CLR_PAL_SURFACE_HOT;
+    EscBorder := CLR_PAL_SKY;
+    EscTxt := CLR_PAL_TXT_MAIN;
+  end
+  else
+  begin
+    EscFill := CLR_PAL_SURFACE;
+    EscBorder := CLR_PAL_BORDER;
+    EscTxt := CLR_PAL_TXT_MUTED;
+  end;
+  DrawSmoothRoundRect(ACanvas, AEscRect, 6, EscFill, EscBorder, 1);
+
+  SetBkMode(ACanvas.Handle, TRANSPARENT);
+  ACanvas.Font.Name := ObterNomeFonte;
+  ACanvas.Font.Size := 8;
+  ACanvas.Font.Style := [fsBold];
+  ACanvas.Font.Color := EscTxt;
+  DrawText(ACanvas.Handle, 'ESC', 3, AEscRect,
+    DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
+
+  RightBound := AEscRect.Left - 10;
+
+  { 5. Pill opcional de atalho (ex: Ctrl+F, Ctrl+G) }
+  if AShortcutHint <> '' then
+  begin
+    BadgeW := Min(110, Max(44, ACanvas.TextWidth(AShortcutHint) + 16));
+    ScRect := Rect(AEscRect.Left - 8 - BadgeW, 17, AEscRect.Left - 8, 41);
+    DrawSmoothRoundRect(ACanvas, ScRect, 6, CLR_PAL_SKY_BADGE_BG, CLR_PAL_SKY_BTN, 1);
+    ACanvas.Font.Color := CLR_PAL_SKY;
+    DrawText(ACanvas.Handle, PChar(AShortcutHint), -1, ScRect,
+      DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
+    RightBound := ScRect.Left - 10;
+  end;
+
+  { 6. Titulo e subtitulo do cabecalho }
+  ACanvas.Font.Name := ObterNomeFonte;
+  if ASubtitulo <> '' then
+  begin
+    ACanvas.Font.Size := 11;
+    ACanvas.Font.Style := [fsBold];
+    ACanvas.Font.Color := CLR_PAL_TXT_MAIN;
+    TextR := Rect(64, 10, RightBound, 30);
+    DrawText(ACanvas.Handle, PChar(ATitulo), -1, TextR,
+      DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+
+    ACanvas.Font.Size := 8;
+    ACanvas.Font.Style := [];
+    ACanvas.Font.Color := CLR_PAL_TXT_MUTED;
+    TextR := Rect(64, 30, RightBound, 46);
+    DrawText(ACanvas.Handle, PChar(ASubtitulo), -1, TextR,
+      DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+  end
+  else
+  begin
+    ACanvas.Font.Size := 11;
+    ACanvas.Font.Style := [fsBold];
+    ACanvas.Font.Color := CLR_PAL_TXT_MAIN;
+    TextR := Rect(64, 14, RightBound, AHeaderHeight - 14);
+    DrawText(ACanvas.Handle, PChar(ATitulo), -1, TextR,
+      DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+  end;
+
+  { 7. Divisoria sutil abaixo do cabecalho }
+  ACanvas.Pen.Color := CLR_PAL_SURFACE;
+  ACanvas.MoveTo(1, AHeaderHeight - 1);
+  ACanvas.LineTo(AWidth - 1, AHeaderHeight - 1);
+
+  { 8. Borda externa do shell Command Palette (#334155) }
+  DrawSmoothRoundRect(ACanvas, R, 12, clNone, CLR_PAL_BORDER, 1);
+end;
+
+procedure DesenharContainerInputPalette(ACanvas: TCanvas; const ARect: TRect;
+  AFocused: Boolean; AIcon: TWebIconKind);
+var
+  BorderCol, IconCol: TColor;
+  IconR: TRect;
+  CenterY: Integer;
+begin
+  if AFocused then
+  begin
+    BorderCol := CLR_PAL_SKY;
+    IconCol := CLR_PAL_SKY;
+  end
+  else
+  begin
+    BorderCol := CLR_PAL_BORDER;
+    IconCol := CLR_PAL_TXT_DIM;
+  end;
+
+  DrawSmoothRoundRect(ACanvas, ARect, 8, CLR_PAL_SURFACE, BorderCol, 1);
+
+  CenterY := (ARect.Top + ARect.Bottom) div 2;
+  IconR := Rect(ARect.Left + 11, CenterY - 8, ARect.Left + 27, CenterY + 8);
+  DrawWebIcon(ACanvas, IconR, AIcon, IconCol, False, wisLinear);
+end;
+
+{ TDarkPaletteEdit }
+
+constructor TDarkPaletteEdit.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  BorderStyle := bsNone;
+  Ctl3D := False;
+  ParentCtl3D := False;
+  Color := CLR_PAL_SURFACE;
+  Font.Name := ObterNomeFonte;
+  Font.Size := 10;
+  Font.Color := CLR_PAL_TXT_MAIN;
+end;
+
+procedure TDarkPaletteEdit.SetPlaceholder(const Value: string);
+begin
+  if FPlaceholder <> Value then
+  begin
+    FPlaceholder := Value;
+    Invalidate;
+  end;
+end;
+
+procedure TDarkPaletteEdit.Change;
+begin
+  inherited;
+  Invalidate;
+end;
+
+procedure TDarkPaletteEdit.KeyPress(var Key: Char);
+begin
+  if Key in [#13, #27] then
+    Key := #0;
+  inherited KeyPress(Key);
+end;
+
+procedure TDarkPaletteEdit.WMPaint(var Message: TWMPaint);
+var
+  DC: HDC;
+  R: TRect;
+  OldFont: HGDIOBJ;
+  OldMode: Integer;
+begin
+  inherited;
+  if (Text = '') and (FPlaceholder <> '') then
+  begin
+    DC := GetDC(Handle);
+    if DC <> 0 then
+    try
+      R := ClientRect;
+      Inc(R.Left, 2);
+      Dec(R.Right, 2);
+      OldFont := SelectObject(DC, Font.Handle);
+      SetTextColor(DC, ColorToRGB(CLR_PAL_TXT_DIM));
+      OldMode := SetBkMode(DC, TRANSPARENT);
+      DrawText(DC, PChar(FPlaceholder), -1, R,
+        DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX or DT_END_ELLIPSIS);
+      SetBkMode(DC, OldMode);
+      SelectObject(DC, OldFont);
+    finally
+      ReleaseDC(Handle, DC);
+    end;
+  end;
+end;
+
+{ TFormWebInputDialog }
+
+function WebInputQuery(const ATitulo, APrompt: string; var AValor: string;
+  AIcon: TWebIconKind; const AConfirmCaption, AShortcutHint,
+  APlaceholder: string): Boolean;
+var
+  Dlg: TFormWebInputDialog;
+  AguardeAtivo: Boolean;
+  TitAnt, SubAnt: string;
+begin
+  Result := False;
+  PausarAguardeSeAtivo(AguardeAtivo, TitAnt, SubAnt);
+  try
+    Dlg := TFormWebInputDialog.CreateNew(Application);
+    try
+      Dlg.MontarLayout(ATitulo, APrompt, AValor, AIcon,
+        AConfirmCaption, AShortcutHint, APlaceholder);
+      if Dlg.ShowModal = mrOk then
+      begin
+        AValor := Dlg.EditValor.Text;
+        Result := True;
+      end;
+    finally
+      Dlg.Free;
+    end;
+  finally
+    RestaurarAguardeSePausado(AguardeAtivo, TitAnt, SubAnt);
+  end;
+end;
+
+constructor TFormWebInputDialog.CreateNew(AOwner: TComponent; Dummy: Integer);
+begin
+  inherited CreateNew(AOwner, Dummy);
+  BorderStyle := bsNone;
+  Position := poScreenCenter;
+  KeyPreview := True;
+  DoubleBuffered := True;
+  Color := CLR_PAL_FOOTER;
+  Font.Name := ObterNomeFonte;
+  Font.Size := 9;
+  Width := 496;
+  Height := 224;
+  FHeaderHeight := 58;
+  FFooterHeight := 58;
+  FIcon := wikEdit;
+end;
+
+procedure TFormWebInputDialog.CreateParams(var Params: TCreateParams);
+begin
+  inherited CreateParams(Params);
+  Params.WindowClass.style := Params.WindowClass.style or CS_DROPSHADOW;
+end;
+
+procedure TFormWebInputDialog.BtnClickHandler(Sender: TObject);
+begin
+  if Sender is TWebButton then
+    ModalResult := TWebButton(Sender).ModalResult;
+end;
+
+procedure TFormWebInputDialog.EdtEnterHandler(Sender: TObject);
+begin
+  FInputFocused := True;
+  Invalidate;
+end;
+
+procedure TFormWebInputDialog.EdtExitHandler(Sender: TObject);
+begin
+  FInputFocused := False;
+  Invalidate;
+end;
+
+procedure TFormWebInputDialog.MontarLayout(const ATitulo, APrompt, AValorInicial: string;
+  AIcon: TWebIconKind; const AConfirmCaption, AShortcutHint, APlaceholder: string);
+var
+  CalcR: TRect;
+  PromptH, InputTop, BtnTop, WOk, WCancel: Integer;
+  EffConfirm, EffPlaceholder: string;
+begin
+  FTitulo := ATitulo;
+  FPrompt := Trim(APrompt);
+  FShortcutHint := Trim(AShortcutHint);
+  FIcon := AIcon;
+
+  EffConfirm := Trim(AConfirmCaption);
+  if EffConfirm = '' then
+    EffConfirm := 'Confirmar';
+
+  EffPlaceholder := Trim(APlaceholder);
+  if EffPlaceholder = '' then
+    EffPlaceholder := 'Digite o valor desejado...';
+
+  Width := 496;
+  FHeaderHeight := 58;
+  FFooterHeight := 58;
+
+  if FPrompt <> '' then
+  begin
+    Canvas.Font.Name := ObterNomeFonte;
+    Canvas.Font.Size := 9;
+    Canvas.Font.Style := [];
+    CalcR := Rect(0, 0, Width - 40, 0);
+    DrawText(Canvas.Handle, PChar(FPrompt), -1, CalcR,
+      DT_LEFT or DT_TOP or DT_WORDBREAK or DT_CALCRECT or DT_NOPREFIX);
+    PromptH := Max(18, CalcR.Bottom);
+    InputTop := FHeaderHeight + 16 + PromptH + 10;
+  end
+  else
+    InputTop := FHeaderHeight + 18;
+
+  FInputRect := Rect(20, InputTop, Width - 20, InputTop + 40);
+  Height := FInputRect.Bottom + 22 + FFooterHeight;
+
+  FEdtValor := TDarkPaletteEdit.Create(Self);
+  FEdtValor.Parent := Self;
+  FEdtValor.SetBounds(FInputRect.Left + 36, FInputRect.Top + 11,
+    (FInputRect.Right - FInputRect.Left) - 48, 18);
+  FEdtValor.Text := AValorInicial;
+  FEdtValor.Placeholder := EffPlaceholder;
+  FEdtValor.TabOrder := 0;
+  FEdtValor.OnEnter := EdtEnterHandler;
+  FEdtValor.OnExit := EdtExitHandler;
+
+  Canvas.Font.Name := ObterNomeFonte;
+  Canvas.Font.Size := 9;
+  Canvas.Font.Style := [fsBold];
+  WOk := Max(112, Canvas.TextWidth(EffConfirm) + 38);
+  WCancel := 96;
+  BtnTop := Height - FFooterHeight + 12;
+
+  FBtnOk := TWebButton.Create(Self);
+  FBtnOk.Parent := Self;
+  FBtnOk.Caption := EffConfirm;
+  FBtnOk.Width := WOk;
+  FBtnOk.Height := 34;
+  FBtnOk.Top := BtnTop;
+  FBtnOk.Left := Width - 18 - WOk;
+  FBtnOk.ButtonStyle := wbsSky;
+  FBtnOk.CornerRadius := 8;
+  FBtnOk.Default := True;
+  FBtnOk.ModalResult := mrOk;
+  FBtnOk.TabOrder := 1;
+  FBtnOk.OnClick := BtnClickHandler;
+
+  FBtnCancel := TWebButton.Create(Self);
+  FBtnCancel.Parent := Self;
+  FBtnCancel.Caption := 'Cancelar';
+  FBtnCancel.Width := WCancel;
+  FBtnCancel.Height := 34;
+  FBtnCancel.Top := BtnTop;
+  FBtnCancel.Left := FBtnOk.Left - 10 - WCancel;
+  FBtnCancel.ButtonStyle := wbsDarkSlate;
+  FBtnCancel.CornerRadius := 8;
+  FBtnCancel.Cancel := True;
+  FBtnCancel.ModalResult := mrCancel;
+  FBtnCancel.TabOrder := 2;
+  FBtnCancel.OnClick := BtnClickHandler;
+
+  FInputFocused := True;
+  AplicarRegiaoArredondadaForm(Self, 24);
+end;
+
+procedure TFormWebInputDialog.DoShow;
+begin
+  inherited;
+  AplicarRegiaoArredondadaForm(Self, 24);
+  if (FEdtValor <> nil) and FEdtValor.CanFocus then
+  begin
+    FEdtValor.SetFocus;
+    FEdtValor.SelectAll;
+  end;
+end;
+
+procedure TFormWebInputDialog.WMEraseBkgnd(var Message: TWMEraseBkgnd);
+begin
+  Message.Result := 1;
+end;
+
+procedure TFormWebInputDialog.CMMouseLeave(var Message: TMessage);
+begin
+  inherited;
+  if FEscHot then
+  begin
+    FEscHot := False;
+    Cursor := crDefault;
+    Invalidate;
+  end;
+end;
+
+procedure TFormWebInputDialog.MouseMove(Shift: TShiftState; X, Y: Integer);
+var
+  Hot: Boolean;
+begin
+  inherited;
+  Hot := PtInRect(FEscRect, Point(X, Y));
+  if Hot <> FEscHot then
+  begin
+    FEscHot := Hot;
+    if FEscHot then
+      Cursor := crHandPoint
+    else
+      Cursor := crDefault;
+    Invalidate;
+  end;
+end;
+
+procedure TFormWebInputDialog.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited;
+  if Button <> mbLeft then Exit;
+  if PtInRect(FEscRect, Point(X, Y)) then
+  begin
+    ModalResult := mrCancel;
+    Exit;
+  end;
+  if PtInRect(FInputRect, Point(X, Y)) then
+  begin
+    if (FEdtValor <> nil) and FEdtValor.CanFocus then
+      FEdtValor.SetFocus;
+    Exit;
+  end;
+  if Y < Height - FFooterHeight then
+  begin
+    ReleaseCapture;
+    Perform(WM_SYSCOMMAND, $F012, 0);
+  end;
+end;
+
+procedure TFormWebInputDialog.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  inherited;
+  if Key = VK_ESCAPE then
+  begin
+    Key := 0;
+    ModalResult := mrCancel;
+  end
+  else if Key = VK_RETURN then
+  begin
+    Key := 0;
+    ModalResult := mrOk;
+  end;
+end;
+
+procedure TFormWebInputDialog.Paint;
+var
+  PromptR, HintR: TRect;
+begin
+  DesenharMolduraPalette(Canvas, Width, Height, FHeaderHeight, FFooterHeight,
+    FTitulo, 'Entrada r'#225'pida', FShortcutHint, FIcon, FEscHot, FEscRect);
+
+  SetBkMode(Canvas.Handle, TRANSPARENT);
+  Canvas.Font.Name := ObterNomeFonte;
+
+  if FPrompt <> '' then
+  begin
+    Canvas.Font.Size := 9;
+    Canvas.Font.Style := [];
+    Canvas.Font.Color := CLR_PAL_TXT_BODY;
+    PromptR := Rect(20, FHeaderHeight + 16, Width - 20, FInputRect.Top - 8);
+    DrawText(Canvas.Handle, PChar(FPrompt), -1, PromptR,
+      DT_LEFT or DT_TOP or DT_WORDBREAK or DT_NOPREFIX);
+  end;
+
+  DesenharContainerInputPalette(Canvas, FInputRect, FInputFocused, FIcon);
+
+  { Dica de atalho no rodape esquerdo }
+  Canvas.Font.Size := 8;
+  Canvas.Font.Style := [];
+  Canvas.Font.Color := CLR_PAL_TXT_DIM;
+  HintR := Rect(20, Height - FFooterHeight, FBtnCancel.Left - 12, Height);
+  DrawText(Canvas.Handle, 'Enter confirmar  '#183'  Esc cancelar', -1, HintR,
+    DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+end;
+
+function PromptHookParaWebInput(const ATitulo, APrompt, APlaceholder,
+  AConfirmCaption, AShortcutHint: string; var AValor: string): Boolean;
+var
+  Icone: TWebIconKind;
+begin
+  if AShortcutHint = 'Ctrl+G' then
+    Icone := wikDocText
+  else
+    Icone := wikSearch;
+  Result := WebInputQuery(ATitulo, APrompt, AValor, Icone,
+    AConfirmCaption, AShortcutHint, APlaceholder);
+end;
+
+initialization
+  uWebInput.WebInputPromptHook := PromptHookParaWebInput;
+
+finalization
+  uWebInput.WebInputPromptHook := nil;
 
 end.

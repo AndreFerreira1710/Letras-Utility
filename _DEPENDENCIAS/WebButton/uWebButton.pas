@@ -62,7 +62,8 @@ type
     wbsOutline,
     wbsDarkSlate,
     wbsDarkDanger,
-    wbsAmber
+    wbsAmber,
+    wbsSky
   );
 
   TWebButton = class(TCustomControl)
@@ -309,7 +310,10 @@ procedure TWebButton.GetStyleColors(AStyle: TWebButtonStyle;
 begin
   if not Enabled then
   begin
-    if AStyle in [wbsDarkSlate, wbsDarkDanger] then
+    if (AStyle in [wbsDarkSlate, wbsDarkDanger]) or
+       ((AStyle = wbsSky) and (Parent <> nil) and
+        (((Parent is TWebPanel) and IsColorDark(TWebPanel(Parent).SurfaceColor)) or
+         ((not (Parent is TWebPanel)) and IsColorDark(TControlColorAccess(Parent).Color)))) then
     begin
       ABackColor := RGB(30, 41, 59);   { #1E293B }
       ABorderColor := RGB(51, 65, 85); { #334155 }
@@ -492,6 +496,26 @@ begin
           ABorderColor := RGB(180, 83, 9);  { #B45309 }
         end;
       end;
+
+    wbsSky:
+      begin
+        ATextColor := clWhite;
+        if FPressed then
+        begin
+          ABackColor := RGB(3, 105, 161);   { #0369A1 }
+          ABorderColor := RGB(7, 89, 133);  { #075985 }
+        end
+        else if FHot then
+        begin
+          ABackColor := RGB(2, 132, 199);   { #0284C7 }
+          ABorderColor := RGB(14, 165, 233);{ #0EA5E9 }
+        end
+        else
+        begin
+          ABackColor := RGB(2, 132, 199);   { #0284C7 }
+          ABorderColor := RGB(56, 189, 248);{ #38BDF8 }
+        end;
+      end;
   else
     { wbsSecondary - Botao branco clean estilo SaaS }
     if FPressed then
@@ -565,6 +589,21 @@ begin
         begin
           ATopColor := RGB(245, 158, 11); { #F59E0B }
           ABottomColor := RGB(217, 119, 6); { #D97706 }
+        end;
+      end;
+
+    wbsSky:
+      begin
+        Result := True;
+        if FHot then
+        begin
+          ATopColor := RGB(2, 132, 199);   { #0284C7 }
+          ABottomColor := RGB(3, 105, 161);{ #0369A1 }
+        end
+        else
+        begin
+          ATopColor := RGB(14, 165, 233);  { #0EA5E9 }
+          ABottomColor := RGB(2, 132, 199);{ #0284C7 }
         end;
       end;
   end;
@@ -652,6 +691,8 @@ begin
 
     if not DarkParent then
       DrawSmoothRoundRect(Canvas, R, FCornerRadius + 2, RGB(191, 219, 254), clNone, 0)
+    else if EffStyle = wbsSky then
+      DrawSmoothRoundRect(Canvas, R, FCornerRadius + 2, RGB(56, 189, 248), clNone, 0)
     else
       DrawSmoothRoundRect(Canvas, R, FCornerRadius + 2, RGB(59, 130, 246), clNone, 0);
 
@@ -735,7 +776,7 @@ begin
     if FPressed then
       OffsetRect(IconR, 0, 1);
 
-    OnSolid := Enabled and (EffStyle in [wbsPrimary, wbsSuccess, wbsDark, wbsDarkSlate, wbsDarkDanger, wbsAmber]);
+    OnSolid := Enabled and (EffStyle in [wbsPrimary, wbsSuccess, wbsDark, wbsDarkSlate, wbsDarkDanger, wbsAmber, wbsSky]);
     DrawWebIcon(Canvas, IconR, EffIcon, TextColor, OnSolid, EffIconStyle);
 
     if HasMultiLine then
