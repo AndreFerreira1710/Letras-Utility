@@ -113,6 +113,9 @@ type
     FBtnEditarSlide: TWebButton;
     FBtnRecarregar: TWebButton;
 
+    function TemFocoTeclado: Boolean;
+    function TratarTeclaApresentador(var KeyCode: Word; Shift: TShiftState): Boolean;
+    procedure CMChildKey(var Msg: TMessage); message CM_CHILDKEY;
     procedure CMDialogKey(var Msg: TCMDialogKey); message CM_DIALOGKEY;
     procedure CMMouseLeave(var Msg: TMessage); message CM_MOUSELEAVE;
     procedure ComboCloseUpFocar(Sender: TObject);
@@ -2139,26 +2142,76 @@ begin
     FocarParaAtalhos;
 end;
 
-procedure TFormApresentadorHino.CMDialogKey(var Msg: TCMDialogKey);
+function TFormApresentadorHino.TemFocoTeclado: Boolean;
 var
-  DummyShift: TShiftState;
+  FocoHwnd: HWND;
 begin
-  if not ((ActiveControl is TComboBox) and TComboBox(ActiveControl).DroppedDown) then
+  Result := False;
+  if (not Visible) or (not Showing) or (not Enabled) or (not HandleAllocated) then
+    Exit;
+  FocoHwnd := Windows.GetFocus;
+  Result := Focused or ((FocoHwnd <> 0) and Windows.IsChild(Handle, FocoHwnd));
+end;
+
+function TFormApresentadorHino.TratarTeclaApresentador(var KeyCode: Word;
+  Shift: TShiftState): Boolean;
+var
+  CtrlFoco: TWinControl;
+begin
+  Result := False;
+  if not TemFocoTeclado then
+    Exit;
+  if ssAlt in Shift then
+    Exit;
+
+  CtrlFoco := Screen.ActiveControl;
+  if (CtrlFoco is TComboBox) and TComboBox(CtrlFoco).DroppedDown then
+    Exit;
+
+  case KeyCode of
+    VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_SPACE, VK_RETURN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END:
+      begin
+        if CtrlFoco is TComboBox then
+          FocarParaAtalhos;
+        FormKeyDown(Self, KeyCode, Shift);
+        Result := (KeyCode = 0);
+      end;
+  end;
+end;
+
+procedure TFormApresentadorHino.CMChildKey(var Msg: TMessage);
+var
+  KeyCode: Word;
+  Shift: TShiftState;
+begin
+  if TemFocoTeclado then
   begin
-    case Msg.CharCode of
-      VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_SPACE, VK_RETURN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END:
-        begin
-          if ActiveControl is TComboBox then
-            FocarParaAtalhos;
-          DummyShift := KeyDataToShiftState(Msg.KeyData);
-          FormKeyDown(Self, Msg.CharCode, DummyShift);
-          if Msg.CharCode = 0 then
-          begin
-            Msg.Result := 1;
-            Exit;
-          end;
-        end;
+    KeyCode := Word(Msg.WParam);
+    Shift := [];
+    if GetKeyState(VK_SHIFT) < 0 then
+      Include(Shift, ssShift);
+    if GetKeyState(VK_CONTROL) < 0 then
+      Include(Shift, ssCtrl);
+    if GetKeyState(VK_MENU) < 0 then
+      Include(Shift, ssAlt);
+    if TratarTeclaApresentador(KeyCode, Shift) then
+    begin
+      Msg.Result := 1;
+      Exit;
     end;
+  end;
+  inherited;
+end;
+
+procedure TFormApresentadorHino.CMDialogKey(var Msg: TCMDialogKey);
+begin
+  { Abas ocultas/inativas do TPageControl ainda recebem Broadcast(CM_DIALOGKEY)
+    vindo do FormPrincipal; so capturar teclas quando este apresentador
+    estiver visivel, ativo na tela e detendo o foco de teclado. }
+  if TratarTeclaApresentador(Msg.CharCode, KeyDataToShiftState(Msg.KeyData)) then
+  begin
+    Msg.Result := 1;
+    Exit;
   end;
   inherited;
 end;
@@ -2167,8 +2220,16 @@ procedure TFormApresentadorHino.FormKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 var
   NumEstrofe, EstIdx: Integer;
+  CtrlFoco: TWinControl;
 begin
-  if (ActiveControl is TComboBox) and TComboBox(ActiveControl).DroppedDown then
+  if (FormExibicao = nil) or (Sender <> FormExibicao) then
+  begin
+    if not TemFocoTeclado then
+      Exit;
+  end;
+
+  CtrlFoco := Screen.ActiveControl;
+  if (CtrlFoco is TComboBox) and TComboBox(CtrlFoco).DroppedDown then
     Exit;
 
   case Key of
