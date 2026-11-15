@@ -317,7 +317,7 @@ begin
   FGridCacheValido := False;
   FGridCols := 3;
   FGridCellW := 240;
-  FGridCellH := 200;
+  FGridCellH := 164;
   FGridMargin := 14;
   FGridGap := 14;
   FHotSlideIdx := -1;
@@ -797,8 +797,8 @@ begin
     ThumbImgH := Round((FGridCellW - 16) * 0.36)
   else
     ThumbImgH := Round((FGridCellW - 16) * 9 / 16);
-  { 30px cabecalho interno + miniatura + 34px bloco de letra (2 linhas nitidas) }
-  FGridCellH := 30 + ThumbImgH + 34;
+  { 30px cabecalho interno + miniatura + 8px margem inferior }
+  FGridCellH := 30 + ThumbImgH + 8;
 
   if FPres.SlideCount > 0 then
     Rows := (FPres.SlideCount + FGridCols - 1) div FGridCols
@@ -907,12 +907,12 @@ procedure TFormApresentadorHino.RenderizarGridCache;
 var
   C: TCanvas;
   I, ImgW, ImgH: Integer;
-  CardR, HeadR, ImgR, BadgeR, LiveTagR, LyricsR: TRect;
+  CardR, HeadR, ImgR, BadgeR, LiveTagR: TRect;
   SlideObj: THinoDeckSlide;
   ThumbBmp: TBitmap;
   IsLiveCard, IsSelCard: Boolean;
   BorderCol, CardBg, TagBg, TagBorder, TagTxt, ImgBorderCol: TColor;
-  TagCap, LiveCap, Line1, Line2, PreviewTxt: string;
+  TagCap, LiveCap: string;
 begin
   if (pbThumbs.Width <= 0) or (pbThumbs.Height <= 0) then Exit;
 
@@ -1044,61 +1044,6 @@ begin
     if (I < FThumbBmps.Count) and (FThumbBmps[I] <> nil) then
       ThumbBmp := TBitmap(FThumbBmps[I]);
     DesenharBitmapComCantos(C, ImgR, ThumbBmp, FZoomLetra, 6, ImgBorderCol, CardBg);
-
-    { Bloco inferior com ate 2 linhas legiveis da letra }
-    LyricsR := Rect(CardR.Left + 10, ImgR.Bottom + 4, CardR.Right - 10, CardR.Bottom - 4);
-    Line1 := '';
-    Line2 := '';
-    if SlideObj <> nil then
-    begin
-      if SlideObj.Kind = hskCapa then
-      begin
-        Line1 := Trim(SlideObj.TituloCapa);
-        Line2 := Trim(SlideObj.AutorCapa);
-      end
-      else if SlideObj.Kind = hskBlankFinal then
-        Line1 := '(Slide final em branco - fundo limpo)'
-      else
-      begin
-        if SlideObj.Linhas.Count >= 1 then Line1 := Trim(SlideObj.Linhas[0]);
-        if SlideObj.Linhas.Count >= 2 then Line2 := Trim(SlideObj.Linhas[1]);
-        if (Line1 = '') and (Trim(SlideObj.TextoCorrido) <> '') then
-          Line1 := Trim(SlideObj.TextoCorrido);
-      end;
-    end;
-
-    PreviewTxt := Line1;
-    if Line2 <> '' then
-    begin
-      if PreviewTxt <> '' then
-        PreviewTxt := PreviewTxt + #13#10 + Line2
-      else
-        PreviewTxt := Line2;
-    end;
-
-    if PreviewTxt <> '' then
-    begin
-      C.Font.Name := ObterNomeFonte;
-      C.Font.Size := 8;
-      if (SlideObj <> nil) and (SlideObj.Kind = hskCoro) then
-      begin
-        C.Font.Style := [fsBold];
-        C.Font.Color := RGB(120, 53, 15);
-      end
-      else if (SlideObj <> nil) and (SlideObj.Kind = hskBlankFinal) then
-      begin
-        C.Font.Style := [fsItalic];
-        C.Font.Color := RGB(100, 116, 139);
-      end
-      else
-      begin
-        C.Font.Style := [fsBold];
-        C.Font.Color := RGB(30, 41, 59);
-      end;
-      C.Brush.Style := bsClear;
-      DrawText(C.Handle, PChar(PreviewTxt), Length(PreviewTxt), LyricsR,
-        DT_LEFT or DT_TOP or DT_NOPREFIX or DT_END_ELLIPSIS);
-    end;
   end;
 
   FGridCacheValido := True;
