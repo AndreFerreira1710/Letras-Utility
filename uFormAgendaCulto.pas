@@ -84,6 +84,42 @@ type
     procedure Recarregar;
   end;
 
+  TStringArray = array of string;
+
+  TPickerRegItem = record
+    Id: Integer;
+    Titulo: string;
+    Subtitulo: string;
+    Chave: string;
+    Display: string;
+    NormNumero: string;
+    NormTitulo: string;
+    NormCabecalho: string;
+    NormCompleto: string;
+  end;
+
+  TPickerModalController = class
+  private
+    FCacheCarregado: Boolean;
+    procedure AtualizarEstadoModal;
+  public
+    FRegistros: array of TPickerRegItem;
+    Frm: TForm;
+    EdtFiltro: TEdit;
+    LbLista: TListBox;
+    LblStatus: TLabel;
+    BtnOk: TButton;
+    TipoModulo: string;
+    procedure ResetarCache(ACarregado: Boolean = False);
+    procedure IndexarRegistro(AId: Integer; const ANum, ATit, ASub, AChv, ADisplay, AExtra, ALetra: string);
+    procedure CarregarRegistros;
+    procedure PopularLista(const ATermo: string);
+    procedure OnFiltroChange(Sender: TObject);
+    procedure OnListaClick(Sender: TObject);
+    procedure OnListaDblClick(Sender: TObject);
+    procedure OnEdtKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+  end;
+
 var
   FormAgendaCulto: TFormAgendaCulto;
 
@@ -362,42 +398,98 @@ begin
   end;
 end;
 
-{ Picker modal reutilizavel para Hinos, Mensagens WMB, Destaques e Materias }
-type
-  TPickerRegItem = class
-  public
-    Id: Integer;
-    Titulo: string;
-    Subtitulo: string;
-    Chave: string;
-  end;
+{ Picker modal: busca completa sem corte FIRST 250 }
 
-  TPickerModalController = class
-  public
-    Frm: TForm;
-    EdtFiltro: TEdit;
-    LbLista: TListBox;
-    TipoModulo: string;
-    procedure PopularLista(const ATermo: string);
-    procedure OnFiltroChange(Sender: TObject);
-    procedure OnListaDblClick(Sender: TObject);
-    procedure OnEdtKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+function ExtrairTokensBusca(const ATermoNorm: string): TStringArray;
+var
+  I, L, Ini, N: Integer;
+  Tok: string;
+begin
+  SetLength(Result, 0);
+  L := Length(ATermoNorm);
+  Ini := 0;
+  for I := 1 to L + 1 do
+  begin
+    if (I > L) or (ATermoNorm[I] <= ' ') then
+    begin
+      if Ini > 0 then
+      begin
+        Tok := Copy(ATermoNorm, Ini, I - Ini);
+        if (Tok <> '') and (Tok <> '-') and (Tok <> '/') and (Tok <> '|') then
+        begin
+          N := Length(Result);
+          SetLength(Result, N + 1);
+          Result[N] := Tok;
+        end;
+        Ini := 0;
+      end;
+    end
+    else if Ini = 0 then
+      Ini := I;
   end;
+end;
 
-procedure TPickerModalController.PopularLista(const ATermo: string);
+function ContemTodosTokens(const ATexto: string; const ATokens: TStringArray): Boolean;
 var
   I: Integer;
-  qr: TIB_Query;
-  TermoNorm, Tit, Sub, Chv, SQLTxt: string;
-  Item: TPickerRegItem;
 begin
-  if LbLista = nil then Exit;
-  for I := 0 to LbLista.Items.Count - 1 do
-    LbLista.Items.Objects[I].Free;
-  LbLista.Items.Clear;
+  Result := True;
+  for I := 0 to High(ATokens) do
+  begin
+    if Pos(ATokens[I], ATexto) = 0 then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
 
+procedure TPickerModalController.AtualizarEstadoModal;
+begin
+  if (BtnOk <> nil) and (LbLista <> nil) then
+    BtnOk.Enabled := (LbLista.ItemIndex >= 0);
+end;
+
+procedure TPickerModalController.ResetarCache(ACarregado: Boolean);
+begin
+  SetLength(FRegistros, 0);
+  FCacheCarregado := ACarregado;
+end;
+
+procedure TPickerModalController.IndexarRegistro(AId: Integer;
+  const ANum, ATit, ASub, AChv, ADisplay, AExtra, ALetra: string);
+var
+  N: Integer;
+  DisplayTxt: string;
+begin
+  DisplayTxt := ADisplay;
+  if ASub <> '' then
+    DisplayTxt := DisplayTxt + '   [' + ASub + ']';
+
+  N := Length(FRegistros);
+  SetLength(FRegistros, N + 1);
+  FRegistros[N].Id := AId;
+  FRegistros[N].Titulo := ATit;
+  FRegistros[N].Subtitulo := ASub;
+  FRegistros[N].Chave := AChv;
+  FRegistros[N].Display := DisplayTxt;
+  FRegistros[N].NormNumero := NormalizarBusca(ANum);
+  FRegistros[N].NormTitulo := NormalizarBusca(ATit);
+  FRegistros[N].NormCabecalho := NormalizarBusca(ANum + ' ' + ATit + ' ' + ASub + ' ' + AExtra);
+  if ALetra <> '' then
+    FRegistros[N].NormCompleto := FRegistros[N].NormCabecalho + ' ' + NormalizarBusca(ALetra)
+  else
+    FRegistros[N].NormCompleto := FRegistros[N].NormCabecalho;
+end;
+
+procedure TPickerModalController.CarregarRegistros;
+var
+  qr: TIB_Query;
+  Num, Tit, Aut, Pas, Extra, Letra, DisplayTxt, SQLTxt: string;
+  Sub, Chv: string;
+begin
+  ResetarCache(True);
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
-  TermoNorm := UpperCase(RemoverAcentos(Trim(ATermo)));
 
   qr := TIB_Query.Create(nil);
   try
@@ -405,73 +497,156 @@ begin
     qr.IB_Transaction := dmDados.IB_Transaction1;
 
     if TipoModulo = 'HINO' then
-      SQLTxt := 'SELECT FIRST 250 ID_HINO AS RID, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO FROM HINOS ORDER BY TITULO'
+      SQLTxt := 'SELECT ID_HINO AS RID, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS ORDER BY TITULO, NUMERO'
     else if TipoModulo = 'MENSAGEM' then
-      SQLTxt := 'SELECT FIRST 250 ID_MENSAGEM AS RID, CODIGO, TITULO, DATA_FORMATADA, LOCAL_SERMAO FROM WMB_MENSAGENS ORDER BY ANO, CODIGO'
+      SQLTxt := 'SELECT ID_MENSAGEM AS RID, CODIGO, TITULO, DATA_FORMATADA, LOCAL_SERMAO FROM WMB_MENSAGENS ORDER BY ANO, CODIGO, TITULO'
     else if TipoModulo = 'DESTAQUE' then
-      SQLTxt := 'SELECT FIRST 250 ID_DESTAQUE AS RID, TITULO, PREGADOR, DATA_MODIFICACAO FROM DESTAQUES ORDER BY ID_DESTAQUE DESC'
+      SQLTxt := 'SELECT ID_DESTAQUE AS RID, TITULO, PREGADOR, DATA_MODIFICACAO FROM DESTAQUES ORDER BY ID_DESTAQUE DESC'
     else
-      SQLTxt := 'SELECT FIRST 250 ID_MATERIA AS RID, TITULO, TIPO, CAMINHO_ARQUIVO FROM MATERIAS ORDER BY ORDEM, ID_MATERIA';
+      SQLTxt := 'SELECT ID_MATERIA AS RID, TITULO, TIPO, CAMINHO_ARQUIVO FROM MATERIAS ORDER BY ORDEM, ID_MATERIA';
 
     qr.SQL.Text := SQLTxt;
     qr.Open;
     while not qr.Eof do
     begin
+      Num := '';
+      Extra := '';
+      Letra := '';
+
       if TipoModulo = 'HINO' then
       begin
+        Num := Trim(qr.FieldByName('NUMERO').AsString);
         Tit := Trim(qr.FieldByName('TITULO').AsString);
-        Sub := Trim(qr.FieldByName('PASTA').AsString);
-        if Trim(qr.FieldByName('AUTOR').AsString) <> '' then
-          Sub := Sub + ' - ' + Trim(qr.FieldByName('AUTOR').AsString);
+        Pas := Trim(qr.FieldByName('PASTA').AsString);
+        Aut := Trim(qr.FieldByName('AUTOR').AsString);
+        Sub := Pas;
+        if Aut <> '' then
+          Sub := Sub + ' - ' + Aut;
         Chv := Trim(qr.FieldByName('CAMINHO_ARQUIVO').AsString);
+        Extra := ChangeFileExt(ExtractFileName(Chv), '');
+        Letra := Trim(qr.FieldByName('LETRA_TEXTO').AsString);
+
+        if (Num <> '') and (Num <> '000') and
+           (Pos(Num + ' ', Tit) <> 1) and (Pos(Num + '-', Tit) <> 1) then
+          DisplayTxt := Num + ' - ' + Tit
+        else
+          DisplayTxt := Tit;
       end
       else if TipoModulo = 'MENSAGEM' then
       begin
+        Num := Trim(qr.FieldByName('CODIGO').AsString);
         Tit := Trim(qr.FieldByName('TITULO').AsString);
-        Sub := Trim(qr.FieldByName('CODIGO').AsString) + ' - ' +
-               Trim(qr.FieldByName('DATA_FORMATADA').AsString);
+        Sub := Num + ' - ' + Trim(qr.FieldByName('DATA_FORMATADA').AsString);
+        Extra := Trim(qr.FieldByName('LOCAL_SERMAO').AsString);
         Chv := '1';
+        DisplayTxt := Tit;
       end
       else if TipoModulo = 'DESTAQUE' then
       begin
         Tit := Trim(qr.FieldByName('TITULO').AsString);
         Sub := Trim(qr.FieldByName('PREGADOR').AsString);
         Chv := '';
+        DisplayTxt := Tit;
       end
       else
       begin
         Tit := Trim(qr.FieldByName('TITULO').AsString);
         Sub := UpperCase(Trim(qr.FieldByName('TIPO').AsString));
         Chv := Trim(qr.FieldByName('CAMINHO_ARQUIVO').AsString);
+        Extra := ChangeFileExt(ExtractFileName(Chv), '');
+        DisplayTxt := Tit;
       end;
 
-      if (TermoNorm = '') or
-         (Pos(TermoNorm, UpperCase(RemoverAcentos(Tit + ' ' + Sub))) > 0) then
-      begin
-        Item := TPickerRegItem.Create;
-        Item.Id := qr.FieldByName('RID').AsInteger;
-        Item.Titulo := Tit;
-        Item.Subtitulo := Sub;
-        Item.Chave := Chv;
-        if Sub <> '' then
-          LbLista.Items.AddObject(Tit + '   [' + Sub + ']', Item)
-        else
-          LbLista.Items.AddObject(Tit, Item);
-      end;
+      IndexarRegistro(qr.FieldByName('RID').AsInteger, Num, Tit, Sub, Chv, DisplayTxt, Extra, Letra);
       qr.Next;
     end;
     qr.Close;
   finally
     qr.Free;
   end;
+end;
 
-  if LbLista.Items.Count > 0 then
-    LbLista.ItemIndex := 0;
+procedure TPickerModalController.PopularLista(const ATermo: string);
+var
+  I, R, TotalReg, TokenCount: Integer;
+  TermoNorm: string;
+  Tokens: TStringArray;
+  Ranks: array of Integer;
+begin
+  Tokens := nil;
+  Ranks := nil;
+  if LbLista = nil then Exit;
+  if not FCacheCarregado then
+    CarregarRegistros;
+
+  TermoNorm := NormalizarBusca(ATermo);
+  Tokens := ExtrairTokensBusca(TermoNorm);
+  TokenCount := Length(Tokens);
+  TotalReg := Length(FRegistros);
+
+  LbLista.Items.BeginUpdate;
+  try
+    LbLista.Items.Clear;
+
+    if TokenCount = 0 then
+    begin
+      for I := 0 to TotalReg - 1 do
+        LbLista.Items.AddObject(FRegistros[I].Display, TObject(I));
+    end
+    else
+    begin
+      SetLength(Ranks, TotalReg);
+      for I := 0 to TotalReg - 1 do
+      begin
+        Ranks[I] := -1;
+        if not ContemTodosTokens(FRegistros[I].NormCompleto, Tokens) then
+          Continue;
+
+        if (Pos(TermoNorm, FRegistros[I].NormTitulo) = 1) or
+           ((FRegistros[I].NormNumero <> '') and (FRegistros[I].NormNumero = TermoNorm)) then
+          Ranks[I] := 0
+        else if Pos(TermoNorm, FRegistros[I].NormCabecalho) > 0 then
+          Ranks[I] := 1
+        else if ContemTodosTokens(FRegistros[I].NormCabecalho, Tokens) then
+          Ranks[I] := 2
+        else if Pos(TermoNorm, FRegistros[I].NormCompleto) > 0 then
+          Ranks[I] := 3
+        else
+          Ranks[I] := 4;
+      end;
+
+      for R := 0 to 4 do
+        for I := 0 to TotalReg - 1 do
+          if Ranks[I] = R then
+            LbLista.Items.AddObject(FRegistros[I].Display, TObject(I));
+    end;
+
+    if LbLista.Items.Count > 0 then
+      LbLista.ItemIndex := 0;
+  finally
+    LbLista.Items.EndUpdate;
+  end;
+
+  if LblStatus <> nil then
+  begin
+    if TokenCount = 0 then
+      LblStatus.Caption := Format('%d registro(s) dispon'#237'vel(is)', [TotalReg])
+    else if LbLista.Items.Count = 0 then
+      LblStatus.Caption := Format('Nenhum resultado em %d registro(s)', [TotalReg])
+    else
+      LblStatus.Caption := Format('%d de %d registro(s) encontrado(s)', [LbLista.Items.Count, TotalReg]);
+  end;
+  AtualizarEstadoModal;
 end;
 
 procedure TPickerModalController.OnFiltroChange(Sender: TObject);
 begin
   PopularLista(EdtFiltro.Text);
+end;
+
+procedure TPickerModalController.OnListaClick(Sender: TObject);
+begin
+  AtualizarEstadoModal;
 end;
 
 procedure TPickerModalController.OnListaDblClick(Sender: TObject);
@@ -488,6 +663,7 @@ begin
     begin
       if LbLista.ItemIndex < LbLista.Items.Count - 1 then
         LbLista.ItemIndex := LbLista.ItemIndex + 1;
+      AtualizarEstadoModal;
       Key := 0;
     end;
   end
@@ -496,16 +672,33 @@ begin
     if LbLista.ItemIndex > 0 then
     begin
       LbLista.ItemIndex := LbLista.ItemIndex - 1;
+      AtualizarEstadoModal;
+      Key := 0;
+    end;
+  end
+  else if Key = VK_NEXT then
+  begin
+    if LbLista.Items.Count > 0 then
+    begin
+      LbLista.ItemIndex := Min(LbLista.Items.Count - 1, Max(0, LbLista.ItemIndex) + 10);
+      AtualizarEstadoModal;
+      Key := 0;
+    end;
+  end
+  else if Key = VK_PRIOR then
+  begin
+    if LbLista.Items.Count > 0 then
+    begin
+      LbLista.ItemIndex := Max(0, LbLista.ItemIndex - 10);
+      AtualizarEstadoModal;
       Key := 0;
     end;
   end
   else if Key = VK_RETURN then
   begin
+    Key := 0;
     if LbLista.ItemIndex >= 0 then
-    begin
-      Key := 0;
       Frm.ModalResult := mrOk;
-    end;
   end;
 end;
 
@@ -646,13 +839,12 @@ function TFormAgendaCulto.EscolherRegistroTabela(const ATituloDlg, APlaceholder,
   out ARetId: Integer; out ARetTitulo, ARetSub, ARetChave: string): Boolean;
 var
   Dlg: TForm;
-  Lbl: TLabel;
+  Lbl, LblSt: TLabel;
   Edt: TEdit;
   Lb: TListBox;
   BtnOk, BtnCan: TButton;
   Ctrl: TPickerModalController;
-  I: Integer;
-  Sel: TPickerRegItem;
+  Idx: Integer;
 begin
   Result := False;
   ARetId := 0;
@@ -689,7 +881,14 @@ begin
     Lb.Parent := Dlg;
     Lb.SetBounds(16, 68, 640, 326);
     Lb.ItemHeight := 22;
+    Lb.OnClick := Ctrl.OnListaClick;
     Lb.OnDblClick := Ctrl.OnListaDblClick;
+
+    LblSt := TLabel.Create(Dlg);
+    LblSt.Parent := Dlg;
+    LblSt.SetBounds(16, 412, 410, 18);
+    LblSt.Font.Size := 9;
+    LblSt.Font.Color := clGray;
 
     BtnOk := TButton.Create(Dlg);
     BtnOk.Parent := Dlg;
@@ -707,24 +906,23 @@ begin
 
     Ctrl.EdtFiltro := Edt;
     Ctrl.LbLista := Lb;
+    Ctrl.LblStatus := LblSt;
+    Ctrl.BtnOk := BtnOk;
     Ctrl.PopularLista('');
 
     Dlg.ActiveControl := Edt;
     if (Dlg.ShowModal = mrOk) and (Lb.ItemIndex >= 0) then
     begin
-      Sel := TPickerRegItem(Lb.Items.Objects[Lb.ItemIndex]);
-      if Sel <> nil then
+      Idx := Integer(Lb.Items.Objects[Lb.ItemIndex]);
+      if (Idx >= 0) and (Idx < Length(Ctrl.FRegistros)) then
       begin
-        ARetId := Sel.Id;
-        ARetTitulo := Sel.Titulo;
-        ARetSub := Sel.Subtitulo;
-        ARetChave := Sel.Chave;
+        ARetId := Ctrl.FRegistros[Idx].Id;
+        ARetTitulo := Ctrl.FRegistros[Idx].Titulo;
+        ARetSub := Ctrl.FRegistros[Idx].Subtitulo;
+        ARetChave := Ctrl.FRegistros[Idx].Chave;
         Result := True;
       end;
     end;
-
-    for I := 0 to Lb.Items.Count - 1 do
-      Lb.Items.Objects[I].Free;
   finally
     Dlg.Free;
     Ctrl.Free;
@@ -941,7 +1139,7 @@ var
   NovoId: Integer;
 begin
   if EscolherRegistroTabela('Adicionar Hino '#224' Agenda',
-     'Digite para filtrar por t'#237'tulo, autor ou hin'#225'rio:', 'HINO',
+     'Digite para filtrar por n'#250'mero, t'#237'tulo, letra, autor ou hin'#225'rio:', 'HINO',
      Id, Tit, Sub, Chv) then
   begin
     NovoId := AgendaAdicionarItem('HINO', Tit, Sub, Id, Chv);
