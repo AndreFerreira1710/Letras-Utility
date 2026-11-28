@@ -90,6 +90,7 @@ type
 
   TVMixAudioEngine = class
   private
+    FComInitHR: HResult;
     FInitialized: Boolean;
     FEnumerator: IMMDeviceEnumerator;
     FRenderDevice: IMMDevice;
@@ -100,6 +101,10 @@ type
     FCaptureEndpointName: string;
     FCaptureDeviceId: string;
     FBuses: array[TVMixAudioBusId] of TAudioBusState;
+    FHeadphonesGainDb: Double;
+    FHeadphonesMuted: Boolean;
+    FHeadphonesPeakL: Double;
+    FHeadphonesPeakR: Double;
     FSmoothMasterL: Double;
     FSmoothMasterR: Double;
     FSmoothMicL: Double;
@@ -126,6 +131,10 @@ type
       const AMidiaMuted: Boolean = False): TVMixAudioSnapshot;
 
     function ObterFatorReducaoDucking: Double;
+    function CalcularFatorAudioEfetivo(AVolumeSlider0_100: Integer; const AGainDb: Double;
+      AMuted: Boolean; ABusMask: Integer; AHasSoloBus: Boolean; const ANoiseGateEnabled: Boolean = False;
+      const ANoiseGateDb: Double = -50.0; const ACompressorEnabled: Boolean = False;
+      const ACompressorRatio: Double = 2.0): Double;
     function LinearParaDb(const ALinear: Double): Double;
     function DbParaLinear(const ADb: Double): Double;
 
@@ -133,6 +142,10 @@ type
     procedure SetBusGainDb(ABus: TVMixAudioBusId; const ADb: Double);
     procedure SetBusMute(ABus: TVMixAudioBusId; AMuted: Boolean);
     procedure SetBusSolo(ABus: TVMixAudioBusId; ASolo: Boolean);
+    procedure SetBusEq(ABus: TVMixAudioBusId; AEnabled: Boolean; const ALowDb, AMidDb, AHighDb: Double);
+    procedure SetBusCompressor(ABus: TVMixAudioBusId; AEnabled: Boolean; const AThresholdDb, ARatio: Double);
+    procedure SetHeadphonesGainDb(const ADb: Double);
+    procedure SetHeadphonesMute(AMuted: Boolean);
     procedure SetDucking(const AEnabled: Boolean; const AThresholdDb, AReductionDb: Double);
 
     procedure CarregarBusesDoBanco;
@@ -141,9 +154,12 @@ type
     property Initialized: Boolean read FInitialized;
     property RenderEndpointName: string read FRenderEndpointName;
     property CaptureEndpointName: string read FCaptureEndpointName;
+    property HeadphonesGainDb: Double read FHeadphonesGainDb;
+    property HeadphonesMuted: Boolean read FHeadphonesMuted;
   end;
 
 function AudioMixerEngine: TVMixAudioEngine;
+function AudioMixerEngineAtivo: Boolean;
 
 implementation
 
@@ -160,6 +176,12 @@ function PropVariantClear(var pvar: TPropVariant): HResult; stdcall; external 'o
 
 var
   G_AudioMixerEngine: TVMixAudioEngine = nil;
+  G_AudioMixerFinalized: Boolean = False;
+
+function AudioMixerEngineAtivo: Boolean;
+begin
+  Result := (G_AudioMixerEngine <> nil) and (not G_AudioMixerFinalized);
+end;
 
 function AudioMixerEngine: TVMixAudioEngine;
 begin
@@ -173,7 +195,7 @@ end;
 constructor TVMixAudioEngine.Create;
 begin
   inherited Create;
-  CoInitialize(nil);
+  FComInitHR := CoInitialize(nil);
   FInitialized := False;
   FSmoothMasterL := 0.0;
   FSmoothMasterR := 0.0;
@@ -184,6 +206,10 @@ begin
   FCurrentMediaBusMask := VMIX_BUS_BIT_MASTER or VMIX_BUS_BIT_A;
   FCurrentMediaAfv := True;
   FCurrentMediaGainDb := 0.0;
+  FHeadphonesGainDb := 0.0;
+  FHeadphonesMuted := False;
+  FHeadphonesPeakL := 0.0;
+  FHeadphonesPeakR := 0.0;
   InitBusDefaults;
 end;
 
@@ -194,44 +220,38 @@ begin
   FCaptureDevice := nil;
   FRenderDevice := nil;
   FEnumerator := nil;
-  CoUninitialize;
+  if (FComInitHR = S_OK) or (FComInitHR = S_FALSE) then
+    CoUninitialize;
   inherited Destroy;
 end;
 
 procedure TVMixAudioEngine.InitBusDefaults;
+var
+  B: TVMixAudioBusId;
 begin
-  FBuses[busMaster].BusId := busMaster;
+  for B := Low(TVMixAudioBusId) to High(TVMixAudioBusId) do
+  begin
+    Finalize(FBuses[B]);
+    FillChar(FBuses[B], SizeOf(FBuses[B]), 0);
+    FBuses[B].BusId := B;
+    FBuses[B].GainDb := 0.0;
+    FBuses[B].DuckingThresholdDb := -28.0;
+    FBuses[B].DuckingReductionDb := -10.0;
+    FBuses[B].CompressorThresholdDb := -14.0;
+    FBuses[B].CompressorRatio := 2.5;
+  end;
+
   FBuses[busMaster].Name := 'Master';
-  FBuses[busMaster].GainDb := 0.0;
-  FBuses[busMaster].PeakL := 0.0;
-  FBuses[busMaster].PeakR := 0.0;
-  FBuses[busMaster].Muted := False;
-  FBuses[busMaster].Solo := False;
-  FBuses[busMaster].DuckingActive := False;
-  FBuses[busMaster].DuckingThresholdDb := -28.0;
-  FBuses[busMaster].DuckingReductionDb := -10.0;
-
-  FBuses[busA].BusId := busA;
-  FBuses[busA].Name := 'Bus A (Stream)';
-  FBuses[busA].GainDb := 0.0;
-  FBuses[busA].PeakL := 0.0;
-  FBuses[busA].PeakR := 0.0;
-  FBuses[busA].Muted := False;
-  FBuses[busA].Solo := False;
-  FBuses[busA].DuckingActive := False;
-  FBuses[busA].DuckingThresholdDb := -28.0;
-  FBuses[busA].DuckingReductionDb := -10.0;
-
-  FBuses[busB].BusId := busB;
-  FBuses[busB].Name := 'Bus B (Retorno)';
-  FBuses[busB].GainDb := 0.0;
-  FBuses[busB].PeakL := 0.0;
-  FBuses[busB].PeakR := 0.0;
-  FBuses[busB].Muted := False;
-  FBuses[busB].Solo := False;
-  FBuses[busB].DuckingActive := False;
-  FBuses[busB].DuckingThresholdDb := -28.0;
-  FBuses[busB].DuckingReductionDb := -10.0;
+  FBuses[busA].Name      := 'Bus A (Stream)';
+  FBuses[busB].Name      := 'Bus B (Retorno)';
+  if Trim(G_VMixCfg.BusCName) <> '' then
+    FBuses[busC].Name := G_VMixCfg.BusCName
+  else
+    FBuses[busC].Name := 'Bus C (Gravacao)';
+  if Trim(G_VMixCfg.BusDName) <> '' then
+    FBuses[busD].Name := G_VMixCfg.BusDName
+  else
+    FBuses[busD].Name := 'Bus D (Auxiliar)';
 end;
 
 function TVMixAudioEngine.ReadDeviceFriendlyName(ADev: IMMDevice): string;
@@ -450,8 +470,8 @@ function TVMixAudioEngine.AmostraVU(AVolumeSlider0_100: Integer; AReproduzindoMe
 var
   RawMasterL, RawMasterR: Double;
   RawMicL, RawMicR: Double;
-  Decay, MasterMul, BusAMul, BusBMul, MicDb, TargetDuck: Double;
-  MediaGainLin, MicMax: Double;
+  Decay, MasterMul, BusAMul, BusBMul, BusCMul, BusDMul, MicDb, TargetDuck: Double;
+  MediaGainLin, MicMax, HpMul, HpRawL, HpRawR: Double;
   HasSolo: Boolean;
 begin
   if not FInitialized then
@@ -502,7 +522,8 @@ begin
   end;
   FDuckingCurrentFactor := FDuckingCurrentFactor * 0.72 + TargetDuck * 0.28;
 
-  HasSolo := FBuses[busMaster].Solo or FBuses[busA].Solo or FBuses[busB].Solo;
+  HasSolo := FBuses[busMaster].Solo or FBuses[busA].Solo or FBuses[busB].Solo or
+             FBuses[busC].Solo or FBuses[busD].Solo;
 
   MediaGainLin := EnsureRange(AVolumeSlider0_100 / 100.0, 0.0, 1.2) * DbParaLinear(FCurrentMediaGainDb);
   if AMidiaMuted then
@@ -511,16 +532,24 @@ begin
     MediaGainLin := 0.0;
 
   MasterMul := DbParaLinear(FBuses[busMaster].GainDb);
-  if FBuses[busMaster].Muted or (HasSolo and (not FBuses[busMaster].Solo)) then
+  if FBuses[busMaster].Muted or ((not G_VMixCfg.SoloPflMode) and HasSolo and (not FBuses[busMaster].Solo)) then
     MasterMul := 0.0;
 
   BusAMul := DbParaLinear(FBuses[busA].GainDb);
-  if FBuses[busA].Muted or (HasSolo and (not FBuses[busA].Solo)) then
+  if FBuses[busA].Muted or ((not G_VMixCfg.SoloPflMode) and HasSolo and (not FBuses[busA].Solo)) then
     BusAMul := 0.0;
 
   BusBMul := DbParaLinear(FBuses[busB].GainDb);
-  if FBuses[busB].Muted or (HasSolo and (not FBuses[busB].Solo)) then
+  if FBuses[busB].Muted or ((not G_VMixCfg.SoloPflMode) and HasSolo and (not FBuses[busB].Solo)) then
     BusBMul := 0.0;
+
+  BusCMul := DbParaLinear(FBuses[busC].GainDb);
+  if FBuses[busC].Muted or ((not G_VMixCfg.SoloPflMode) and HasSolo and (not FBuses[busC].Solo)) then
+    BusCMul := 0.0;
+
+  BusDMul := DbParaLinear(FBuses[busD].GainDb);
+  if FBuses[busD].Muted or ((not G_VMixCfg.SoloPflMode) and HasSolo and (not FBuses[busD].Solo)) then
+    BusDMul := 0.0;
 
   // Se nao ha signal do WASAPI durante silencio, medidor real fica em zero (zero fake Random!)
   FBuses[busMaster].PeakL := EnsureRange(FSmoothMasterL * MasterMul, 0.0, 1.0);
@@ -548,28 +577,139 @@ begin
     FBuses[busB].PeakR := 0.0;
   end;
 
-  Result.MasterPeakL   := FBuses[busMaster].PeakL;
-  Result.MasterPeakR   := FBuses[busMaster].PeakR;
-  Result.MicPeakL      := FSmoothMicL;
-  Result.MicPeakR      := FSmoothMicR;
-  Result.BusAPeakL     := FBuses[busA].PeakL;
-  Result.BusAPeakR     := FBuses[busA].PeakR;
-  Result.BusBPeakL     := FBuses[busB].PeakL;
-  Result.BusBPeakR     := FBuses[busB].PeakR;
-  Result.MasterGainDb  := FBuses[busMaster].GainDb;
-  Result.BusAGainDb    := FBuses[busA].GainDb;
-  Result.BusBGainDb    := FBuses[busB].GainDb;
-  Result.MasterMuted   := FBuses[busMaster].Muted;
-  Result.BusAMuted     := FBuses[busA].Muted;
-  Result.BusBMuted     := FBuses[busB].Muted;
-  Result.DuckingActive := FBuses[busMaster].DuckingActive;
-  Result.WasapiReady   := FInitialized;
-  Result.DeviceName    := FRenderEndpointName;
+  if (FCurrentMediaBusMask and VMIX_BUS_BIT_C) <> 0 then
+  begin
+    FBuses[busC].PeakL := EnsureRange(FSmoothMasterL * MediaGainLin * BusCMul, 0.0, 1.0);
+    FBuses[busC].PeakR := EnsureRange(FSmoothMasterR * MediaGainLin * BusCMul, 0.0, 1.0);
+  end
+  else
+  begin
+    FBuses[busC].PeakL := 0.0;
+    FBuses[busC].PeakR := 0.0;
+  end;
+
+  if (FCurrentMediaBusMask and VMIX_BUS_BIT_D) <> 0 then
+  begin
+    FBuses[busD].PeakL := EnsureRange(FSmoothMasterL * MediaGainLin * BusDMul, 0.0, 1.0);
+    FBuses[busD].PeakR := EnsureRange(FSmoothMasterR * MediaGainLin * BusDMul, 0.0, 1.0);
+  end
+  else
+  begin
+    FBuses[busD].PeakL := 0.0;
+    FBuses[busD].PeakR := 0.0;
+  end;
+
+  if FHeadphonesMuted then
+  begin
+    FHeadphonesPeakL := 0.0;
+    FHeadphonesPeakR := 0.0;
+  end
+  else
+  begin
+    HpMul := DbParaLinear(FHeadphonesGainDb);
+    if HasSolo then
+    begin
+      HpRawL := 0.0;
+      HpRawR := 0.0;
+      if FBuses[busMaster].Solo then begin HpRawL := Max(HpRawL, FSmoothMasterL); HpRawR := Max(HpRawR, FSmoothMasterR); end;
+      if FBuses[busA].Solo then begin HpRawL := Max(HpRawL, FBuses[busA].PeakL); HpRawR := Max(HpRawR, FBuses[busA].PeakR); end;
+      if FBuses[busB].Solo then begin HpRawL := Max(HpRawL, FBuses[busB].PeakL); HpRawR := Max(HpRawR, FBuses[busB].PeakR); end;
+      if FBuses[busC].Solo then begin HpRawL := Max(HpRawL, FBuses[busC].PeakL); HpRawR := Max(HpRawR, FBuses[busC].PeakR); end;
+      if FBuses[busD].Solo then begin HpRawL := Max(HpRawL, FBuses[busD].PeakL); HpRawR := Max(HpRawR, FBuses[busD].PeakR); end;
+      FHeadphonesPeakL := EnsureRange(HpRawL * HpMul, 0.0, 1.0);
+      FHeadphonesPeakR := EnsureRange(HpRawR * HpMul, 0.0, 1.0);
+    end
+    else
+    begin
+      FHeadphonesPeakL := EnsureRange(FBuses[busMaster].PeakL * HpMul, 0.0, 1.0);
+      FHeadphonesPeakR := EnsureRange(FBuses[busMaster].PeakR * HpMul, 0.0, 1.0);
+    end;
+  end;
+
+  Result.MasterPeakL      := FBuses[busMaster].PeakL;
+  Result.MasterPeakR      := FBuses[busMaster].PeakR;
+  Result.MicPeakL         := FSmoothMicL;
+  Result.MicPeakR         := FSmoothMicR;
+  Result.BusAPeakL        := FBuses[busA].PeakL;
+  Result.BusAPeakR        := FBuses[busA].PeakR;
+  Result.BusBPeakL        := FBuses[busB].PeakL;
+  Result.BusBPeakR        := FBuses[busB].PeakR;
+  Result.BusCPeakL        := FBuses[busC].PeakL;
+  Result.BusCPeakR        := FBuses[busC].PeakR;
+  Result.BusDPeakL        := FBuses[busD].PeakL;
+  Result.BusDPeakR        := FBuses[busD].PeakR;
+  Result.HeadphonesPeakL  := FHeadphonesPeakL;
+  Result.HeadphonesPeakR  := FHeadphonesPeakR;
+  Result.MasterGainDb     := FBuses[busMaster].GainDb;
+  Result.BusAGainDb       := FBuses[busA].GainDb;
+  Result.BusBGainDb       := FBuses[busB].GainDb;
+  Result.BusCGainDb       := FBuses[busC].GainDb;
+  Result.BusDGainDb       := FBuses[busD].GainDb;
+  Result.HeadphonesGainDb := FHeadphonesGainDb;
+  Result.MasterMuted      := FBuses[busMaster].Muted;
+  Result.BusAMuted        := FBuses[busA].Muted;
+  Result.BusBMuted        := FBuses[busB].Muted;
+  Result.BusCMuted        := FBuses[busC].Muted;
+  Result.BusDMuted        := FBuses[busD].Muted;
+  Result.HeadphonesMuted  := FHeadphonesMuted;
+  Result.SoloActive       := HasSolo;
+  Result.SoloPflMode      := G_VMixCfg.SoloPflMode;
+  Result.DuckingActive    := FBuses[busMaster].DuckingActive;
+  Result.WasapiReady      := FInitialized;
+  Result.DeviceName       := FRenderEndpointName;
 end;
 
 function TVMixAudioEngine.ObterFatorReducaoDucking: Double;
 begin
   Result := EnsureRange(FDuckingCurrentFactor, 0.15, 1.0);
+end;
+
+function TVMixAudioEngine.CalcularFatorAudioEfetivo(AVolumeSlider0_100: Integer; const AGainDb: Double;
+  AMuted: Boolean; ABusMask: Integer; AHasSoloBus: Boolean; const ANoiseGateEnabled: Boolean;
+  const ANoiseGateDb: Double; const ACompressorEnabled: Boolean; const ACompressorRatio: Double): Double;
+var
+  BaseLin, BusMul, CompScale: Double;
+  RoutedSolo: Boolean;
+begin
+  Result := 0.0;
+  if AMuted then Exit;
+  if (ABusMask and (VMIX_BUS_BIT_MASTER or VMIX_BUS_BIT_A or VMIX_BUS_BIT_B or
+                    VMIX_BUS_BIT_C or VMIX_BUS_BIT_D)) = 0 then
+    Exit;
+
+  BaseLin := EnsureRange(AVolumeSlider0_100 / 100.0, 0.0, 1.5) * DbParaLinear(AGainDb);
+  RoutedSolo :=
+    (((ABusMask and VMIX_BUS_BIT_MASTER) <> 0) and FBuses[busMaster].Solo) or
+    (((ABusMask and VMIX_BUS_BIT_A) <> 0) and FBuses[busA].Solo) or
+    (((ABusMask and VMIX_BUS_BIT_B) <> 0) and FBuses[busB].Solo) or
+    (((ABusMask and VMIX_BUS_BIT_C) <> 0) and FBuses[busC].Solo) or
+    (((ABusMask and VMIX_BUS_BIT_D) <> 0) and FBuses[busD].Solo);
+
+  if (ABusMask and VMIX_BUS_BIT_MASTER) <> 0 then
+  begin
+    if FBuses[busMaster].Muted or ((not G_VMixCfg.SoloPflMode) and AHasSoloBus and (not RoutedSolo)) then
+      BusMul := 0.0
+    else
+      BusMul := DbParaLinear(FBuses[busMaster].GainDb);
+  end
+  else
+  begin
+    if ((not G_VMixCfg.SoloPflMode) and AHasSoloBus and (not RoutedSolo)) then
+      BusMul := 0.0
+    else
+      BusMul := 1.0;
+  end;
+
+  if ANoiseGateEnabled and (LinearParaDb(Max(0.0001, BaseLin)) < ANoiseGateDb) then
+    BaseLin := BaseLin * 0.15;
+
+  if ACompressorEnabled and (ACompressorRatio > 1.0) and (BaseLin > 0.75) then
+  begin
+    CompScale := 0.75 + ((BaseLin - 0.75) / EnsureRange(ACompressorRatio, 1.0, 20.0));
+    BaseLin := CompScale;
+  end;
+
+  Result := EnsureRange(BaseLin * BusMul * ObterFatorReducaoDucking, 0.0, 1.5);
 end;
 
 function TVMixAudioEngine.GetBus(ABus: TVMixAudioBusId): TAudioBusState;
@@ -590,6 +730,33 @@ end;
 procedure TVMixAudioEngine.SetBusSolo(ABus: TVMixAudioBusId; ASolo: Boolean);
 begin
   FBuses[ABus].Solo := ASolo;
+end;
+
+procedure TVMixAudioEngine.SetBusEq(ABus: TVMixAudioBusId; AEnabled: Boolean;
+  const ALowDb, AMidDb, AHighDb: Double);
+begin
+  FBuses[ABus].EqEnabled := AEnabled;
+  FBuses[ABus].EqLowDb   := EnsureRange(ALowDb, -18.0, 18.0);
+  FBuses[ABus].EqMidDb   := EnsureRange(AMidDb, -18.0, 18.0);
+  FBuses[ABus].EqHighDb  := EnsureRange(AHighDb, -18.0, 18.0);
+end;
+
+procedure TVMixAudioEngine.SetBusCompressor(ABus: TVMixAudioBusId; AEnabled: Boolean;
+  const AThresholdDb, ARatio: Double);
+begin
+  FBuses[ABus].CompressorEnabled     := AEnabled;
+  FBuses[ABus].CompressorThresholdDb := EnsureRange(AThresholdDb, -48.0, 0.0);
+  FBuses[ABus].CompressorRatio       := EnsureRange(ARatio, 1.0, 20.0);
+end;
+
+procedure TVMixAudioEngine.SetHeadphonesGainDb(const ADb: Double);
+begin
+  FHeadphonesGainDb := EnsureRange(ADb, -48.0, 12.0);
+end;
+
+procedure TVMixAudioEngine.SetHeadphonesMute(AMuted: Boolean);
+begin
+  FHeadphonesMuted := AMuted;
 end;
 
 procedure TVMixAudioEngine.SetDucking(const AEnabled: Boolean; const AThresholdDb, AReductionDb: Double);
@@ -623,6 +790,8 @@ begin
         Cod := UpperCase(Trim(qr.FieldByName('CODIGO').AsString));
         if Cod = 'A' then Bus := busA
         else if Cod = 'B' then Bus := busB
+        else if Cod = 'C' then Bus := busC
+        else if Cod = 'D' then Bus := busD
         else Bus := busMaster;
 
         if Trim(qr.FieldByName('NOME').AsString) <> '' then
@@ -647,44 +816,87 @@ end;
 procedure TVMixAudioEngine.SalvarBusNoBanco(ABus: TVMixAudioBusId);
 var
   qr: TIB_Query;
-  Cod: string;
+  Trans: TIB_Transaction;
+  Cod, BusNome: string;
+  Existe: Boolean;
+  NovoId: Integer;
 begin
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
   case ABus of
     busA: Cod := 'A';
     busB: Cod := 'B';
+    busC: Cod := 'C';
+    busD: Cod := 'D';
   else
     Cod := 'M';
   end;
 
-  qr := TIB_Query.Create(nil);
+  BusNome := Trim(FBuses[ABus].Name);
+  if BusNome = '' then
+    BusNome := 'Bus ' + Cod;
+
+  Trans := TIB_Transaction.Create(nil);
   try
-    qr.IB_Connection := dmDados.cnMestre;
-    qr.IB_Transaction := dmDados.IB_Transaction1;
-    qr.SQL.Text :=
-      'UPDATE AUDIO_BUSES SET GANHO_DB = :G, MUDO = :M, SOLO = :S, ' +
-      '       DUCKING_ATIVO = :DA, DUCKING_THRESHOLD_DB = :DT, DUCKING_REDUCAO_DB = :DR ' +
-      'WHERE CODIGO = :COD';
-    qr.ParamByName('G').AsFloat := FBuses[ABus].GainDb;
-    if FBuses[ABus].Muted then qr.ParamByName('M').AsString := 'S' else qr.ParamByName('M').AsString := 'N';
-    if FBuses[ABus].Solo then qr.ParamByName('S').AsString := 'S' else qr.ParamByName('S').AsString := 'N';
-    if G_VMixCfg.DuckingEnabled then qr.ParamByName('DA').AsString := 'S' else qr.ParamByName('DA').AsString := 'N';
-    qr.ParamByName('DT').AsFloat := FBuses[ABus].DuckingThresholdDb;
-    qr.ParamByName('DR').AsFloat := FBuses[ABus].DuckingReductionDb;
-    qr.ParamByName('COD').AsString := Cod;
+    Trans.IB_Connection := dmDados.cnMestre;
+    Trans.Isolation := tiCommitted;
+    qr := TIB_Query.Create(nil);
     try
-      qr.ExecSQL;
-      dmDados.IB_Transaction1.CommitRetaining;
-    except
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := Trans;
+      try
+        qr.SQL.Text := 'SELECT ID_BUS FROM AUDIO_BUSES WHERE CODIGO = :COD';
+        qr.ParamByName('COD').AsString := Cod;
+        qr.Open;
+        Existe := not qr.IsEmpty;
+        qr.Close;
+
+        if Existe then
+        begin
+          qr.SQL.Text :=
+            'UPDATE AUDIO_BUSES SET NOME = :NM, GANHO_DB = :G, MUDO = :M, SOLO = :S, ' +
+            '       DUCKING_ATIVO = :DA, DUCKING_THRESHOLD_DB = :DT, DUCKING_REDUCAO_DB = :DR ' +
+            'WHERE CODIGO = :COD';
+        end
+        else
+        begin
+          qr.SQL.Text := 'SELECT COALESCE(MAX(ID_BUS), 0) + 1 AS NEXT_ID FROM AUDIO_BUSES';
+          qr.Open;
+          NovoId := qr.FieldByName('NEXT_ID').AsInteger;
+          qr.Close;
+          if NovoId <= 0 then NovoId := 1;
+          qr.SQL.Text :=
+            'INSERT INTO AUDIO_BUSES (ID_BUS, CODIGO, NOME, GANHO_DB, MUDO, SOLO, ' +
+            '       DUCKING_ATIVO, DUCKING_THRESHOLD_DB, DUCKING_REDUCAO_DB) ' +
+            'VALUES (:IDB, :COD, :NM, :G, :M, :S, :DA, :DT, :DR)';
+          qr.ParamByName('IDB').AsInteger := NovoId;
+        end;
+
+        qr.ParamByName('NM').AsString := Copy(BusNome, 1, 40);
+        qr.ParamByName('G').AsFloat := FBuses[ABus].GainDb;
+        if FBuses[ABus].Muted then qr.ParamByName('M').AsString := 'S' else qr.ParamByName('M').AsString := 'N';
+        if FBuses[ABus].Solo then qr.ParamByName('S').AsString := 'S' else qr.ParamByName('S').AsString := 'N';
+        if G_VMixCfg.DuckingEnabled then qr.ParamByName('DA').AsString := 'S' else qr.ParamByName('DA').AsString := 'N';
+        qr.ParamByName('DT').AsFloat := FBuses[ABus].DuckingThresholdDb;
+        qr.ParamByName('DR').AsFloat := FBuses[ABus].DuckingReductionDb;
+        qr.ParamByName('COD').AsString := Cod;
+        qr.ExecSQL;
+        Trans.Commit;
+      except
+        if Trans.InTransaction then
+          Trans.Rollback;
+      end;
+    finally
+      qr.Free;
     end;
   finally
-    qr.Free;
+    Trans.Free;
   end;
 end;
 
 initialization
 
 finalization
+  G_AudioMixerFinalized := True;
   FreeAndNil(G_AudioMixerEngine);
 
 end.

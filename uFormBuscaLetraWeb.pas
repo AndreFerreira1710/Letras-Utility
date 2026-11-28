@@ -216,7 +216,7 @@ end;
 function LimparTagsEEntidadesHTML(const S: string): string;
 var
   T, NumEnt: string;
-  I, P1, P2, CodeVal: Integer;
+  I, P1, P2, CodeVal, NextPos: Integer;
   InTag: Boolean;
 begin
   T := DecodificarUTF8Seguro(S);
@@ -297,9 +297,11 @@ begin
         Insert(ConverterCodePointParaAnsi(CodeVal), Result, P1);
       end;
     end;
-    P1 := Pos('&#', Copy(Result, P1 + 2, MaxInt));
-    if P1 > 0 then
-      Inc(P1, 1);
+    NextPos := Pos('&#', Copy(Result, P1 + 2, MaxInt));
+    if NextPos > 0 then
+      P1 := P1 + 1 + NextPos
+    else
+      P1 := 0;
   end;
 
   Result := DecodificarUTF8Seguro(Result);

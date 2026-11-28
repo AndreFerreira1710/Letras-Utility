@@ -11,7 +11,7 @@ interface
 
 uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
-  StdCtrls, ExtCtrls, Math,
+  StdCtrls, ExtCtrls, Menus, Math,
   uWebIcons, uWebButton, uWebLabel, uWebPanel, uWebInput,
   uVMixContracts, uHinoSlideEngine, uProjectionManager;
 
@@ -95,6 +95,9 @@ type
     FThumbBmps: TList;
     FBmpGridCache: TBitmap;
     FGridCacheValido: Boolean;
+    FCacheSelIdx: Integer;
+    FCacheLiveIdx: Integer;
+    FCacheNoAr: Boolean;
     FGridCols: Integer;
     FGridCellW: Integer;
     FGridCellH: Integer;
@@ -112,6 +115,12 @@ type
     FLetraFallbackSalva: string;
     FBtnEditarSlide: TWebButton;
     FBtnRecarregar: TWebButton;
+    FBtnMiniplayer: TWebButton;
+    FOverlayGcAtivo: Boolean;
+    FBtnOverlayGc: TWebButton;
+    FBtnAtemDsk: TWebButton;
+    FBtnAtemDskOnAir: TWebButton;
+    FPmnAtemDsk: TPopupMenu;
 
     function TemFocoTeclado: Boolean;
     function TratarTeclaApresentador(var KeyCode: Word; Shift: TShiftState): Boolean;
@@ -121,11 +130,14 @@ type
     procedure ComboCloseUpFocar(Sender: TObject);
     procedure btnEditarSlideClick(Sender: TObject);
     procedure btnRecarregarClick(Sender: TObject);
+    procedure btnMiniplayerClick(Sender: TObject);
     procedure ConfigIconesBotoes;
     procedure CarregarMonitores;
     procedure LimparThumbnails;
     procedure GerarThumbnails;
     procedure RecalcularLayoutGrade;
+    procedure DesenharCardSlideGrid(ACanvas: TCanvas; AIdx, AImgW, AImgH: Integer);
+    procedure RedesenharCardsSelecaoGrid(AOldSel, AOldLive: Integer; AOldNoAr: Boolean);
     procedure RenderizarGridCache;
     procedure AjustarLayoutResponsivo;
     procedure AtualizarTextosResponsivosHeader;
@@ -146,6 +158,13 @@ type
     procedure IrParaSlidePorModo(ASlideIdx: Integer; AComTransicao: Boolean = True);
     procedure EncerrarProjecaoTelao;
     procedure FocarParaAtalhos;
+    procedure btnOverlayGcClick(Sender: TObject);
+    function MontarPayloadGcSlide(ASlideIdx: Integer): TGtTitlePayload;
+    procedure PublicarOverlayGcSeAtivo;
+    procedure btnAtemDskClick(Sender: TObject);
+    procedure btnAtemDskOnAirClick(Sender: TObject);
+    procedure OnAtemEstadoAlterado(Sender: TObject);
+    procedure AtualizarBotoesAtemDsk;
   public
     procedure CarregarHino(AIdHino: Integer; const ACaminhoPPTX,
       ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string);
@@ -153,22 +172,70 @@ type
     procedure NotificarPerdaTelao;
     procedure EditarTextoSlideAtual;
     procedure RecarregarApresentacaoPPTX;
+
+    function SlideAtivoIndex: Integer;
+    function ObterThumbnailSlide(AIdx: Integer): TBitmap;
+    function OverlayGcAtivo: Boolean;
+    procedure MiniplayerIrParaSlide(AIdx: Integer; AForcarProjetarNoAr: Boolean);
+    procedure MiniplayerAvancarSlide;
+    procedure MiniplayerVoltarSlide;
+    procedure MiniplayerPularCoro;
+    procedure MiniplayerAlternarBlackout;
+    procedure MiniplayerAlternarSoFundo;
+    procedure MiniplayerAlternarFtb;
+    procedure MiniplayerPararTelao;
+    procedure ProximoSlideRemoto;
+    procedure SlideAnteriorRemoto;
+    procedure AlternarOverlayGcRemoto;
+
+    property Pres: THinoPresentation read FPres;
+    property Estilo: TEstiloSlideHino read FEstilo;
+    property SelSlideIdx: Integer read FSelSlideIdx;
+    property LiveSlideIdx: Integer read FLiveSlideIdx;
+    property EstaNoAr: Boolean read FEstaNoAr;
+    property BlackoutAtivo: Boolean read FBlackout;
+    property FundoLimpoAtivo: Boolean read FFundoLimpo;
+    property TransicaoAtiva: TVMixTransitionStyle read FTransicaoAtiva;
+    property DuracaoTransMs: Integer read FDuracaoTransMs;
   end;
 
 function AbrirApresentadorHinoEmAba(AIdHino: Integer; const ACaminhoPPTX,
   ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string;
   AReutilizarAba: Boolean = False): TFormApresentadorHino;
+function ObterApresentadorHinoAtivo: TFormApresentadorHino;
 
 implementation
 
 uses
-  udmDados, uAbas, uFormExibicao, uWebDialog, uFormEditorHino;
+  udmDados, uAbas, uFormExibicao, uWebDialog, uFormEditorHino, uFormMiniplayerHino,
+  uHistoricoCultoService, uGtTitler, uAtemSwitcher;
 
 {$R *.dfm}
 
 var
   G_ActiveHinoPresenter: TFormApresentadorHino = nil;
+  G_LastFocusedPresenter: TFormApresentadorHino = nil;
   G_PresentersAbertos: TList = nil;
+
+function ObterApresentadorHinoAtivo: TFormApresentadorHino;
+begin
+  if (G_ActiveHinoPresenter <> nil) and (G_PresentersAbertos <> nil) and
+     (G_PresentersAbertos.IndexOf(G_ActiveHinoPresenter) >= 0) then
+  begin
+    Result := G_ActiveHinoPresenter;
+    Exit;
+  end;
+  if (G_LastFocusedPresenter <> nil) and (G_PresentersAbertos <> nil) and
+     (G_PresentersAbertos.IndexOf(G_LastFocusedPresenter) >= 0) then
+  begin
+    Result := G_LastFocusedPresenter;
+    Exit;
+  end;
+  if (G_PresentersAbertos <> nil) and (G_PresentersAbertos.Count > 0) then
+    Result := TFormApresentadorHino(G_PresentersAbertos[G_PresentersAbertos.Count - 1])
+  else
+    Result := nil;
+end;
 
 function AbrirApresentadorHinoEmAba(AIdHino: Integer; const ACaminhoPPTX,
   ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string;
@@ -309,7 +376,10 @@ begin
   FCfgGeral := LerConfigApresentacaoHinos;
   FTransicaoAtiva := FCfgGeral.TransicaoPadrao;
   FDuracaoTransMs := FCfgGeral.TransicaoDuracaoMs;
-  if FDuracaoTransMs <= 0 then FDuracaoTransMs := 300;
+  if (FTransicaoAtiva = vtsFade) and (FDuracaoTransMs <= 0) then
+    FDuracaoTransMs := 500
+  else if (FTransicaoAtiva <> vtsCut) and (FDuracaoTransMs <= 0) then
+    FDuracaoTransMs := 350;
   FEstilo.AssignFrom(EstiloSlideHinoGlobal);
   FEstilo.TransicaoEstilo := FTransicaoAtiva;
   FEstilo.TransicaoDuracaoMs := FDuracaoTransMs;
@@ -318,6 +388,9 @@ begin
   FBmpGridCache := TBitmap.Create;
   FBmpGridCache.PixelFormat := pf24bit;
   FGridCacheValido := False;
+  FCacheSelIdx := -1;
+  FCacheLiveIdx := -1;
+  FCacheNoAr := False;
   FGridCols := 3;
   FGridCellW := 240;
   FGridCellH := 164;
@@ -335,14 +408,50 @@ begin
   ConfigIconesBotoes;
 
   cboTransicao.Items.Clear;
-  cboTransicao.Items.Add('Zoom 300ms');
-  cboTransicao.Items.Add('Fade 300ms');
+  cboTransicao.Items.Add('Forma 300ms (PPT)');
+  cboTransicao.Items.Add('Forma C'#237'rculo 300ms');
+  cboTransicao.Items.Add('Forma Losango 300ms');
+  cboTransicao.Items.Add('Forma Cruz 300ms');
+  cboTransicao.Items.Add('Fade 500ms');
+  cboTransicao.Items.Add('Fade 350ms');
+  cboTransicao.Items.Add('Zoom 350ms');
+  cboTransicao.Items.Add('Deslizar 350ms');
   cboTransicao.Items.Add('Corte Seco');
   case FTransicaoAtiva of
-    vtsFade: cboTransicao.ItemIndex := 1;
-    vtsCut:  cboTransicao.ItemIndex := 2;
+    vtsForma:
+      begin
+        cboTransicao.ItemIndex := 0;
+        if FDuracaoTransMs <= 0 then FDuracaoTransMs := 300;
+      end;
+    vtsFormaCirculo:
+      begin
+        cboTransicao.ItemIndex := 1;
+        if FDuracaoTransMs <= 0 then FDuracaoTransMs := 300;
+      end;
+    vtsFormaLosango:
+      begin
+        cboTransicao.ItemIndex := 2;
+        if FDuracaoTransMs <= 0 then FDuracaoTransMs := 300;
+      end;
+    vtsFormaCruz:
+      begin
+        cboTransicao.ItemIndex := 3;
+        if FDuracaoTransMs <= 0 then FDuracaoTransMs := 300;
+      end;
+    vtsCut:    cboTransicao.ItemIndex := 8;
+    vtsSlideH: cboTransicao.ItemIndex := 7;
+    vtsZoom:   cboTransicao.ItemIndex := 6;
   else
-    cboTransicao.ItemIndex := 0;
+    if (FDuracaoTransMs > 0) and (FDuracaoTransMs <= 400) then
+    begin
+      cboTransicao.ItemIndex := 5;
+      FDuracaoTransMs := 350;
+    end
+    else
+    begin
+      cboTransicao.ItemIndex := 4;
+      FDuracaoTransMs := 500;
+    end;
   end;
 
   CarregarMonitores;
@@ -403,8 +512,86 @@ begin
     FBtnRecarregar.Height := 30;
   end;
 
+  FBtnMiniplayer := TWebButton.Create(Self);
+  if pnlSlidesTop <> nil then
+    FBtnMiniplayer.Parent := pnlSlidesTop
+  else if btnEditarLayout <> nil then
+    FBtnMiniplayer.Parent := btnEditarLayout.Parent;
+  FBtnMiniplayer.ButtonStyle := wbsPrimary;
+  FBtnMiniplayer.Caption := 'Miniplayer [F9]';
+  FBtnMiniplayer.Hint := 'Abrir Miniplayer Flutuante Estilo Spotify sempre no topo (Atalho: F9)';
+  FBtnMiniplayer.ShowHint := True;
+  FBtnMiniplayer.IconKind := wikMonitorPlay;
+  FBtnMiniplayer.IconStyle := wisDuotone;
+  FBtnMiniplayer.Cursor := crHandPoint;
+  FBtnMiniplayer.TabStop := False;
+  FBtnMiniplayer.OnClick := btnMiniplayerClick;
+  if btnEditarLayout <> nil then
+  begin
+    FBtnMiniplayer.Top := btnEditarLayout.Top;
+    FBtnMiniplayer.Height := btnEditarLayout.Height;
+    FBtnMiniplayer.Font.Assign(btnEditarLayout.Font);
+  end
+  else
+  begin
+    FBtnMiniplayer.Top := 7;
+    FBtnMiniplayer.Height := 30;
+  end;
+
   if btnAbrirPPTExt <> nil then
     btnAbrirPPTExt.Visible := FCfgGeral.PermitirBotaoPPTExterno;
+
+  FOverlayGcAtivo := False;
+  FBtnOverlayGc := TWebButton.Create(Self);
+  if pnlControlesPalco <> nil then
+    FBtnOverlayGc.Parent := pnlControlesPalco
+  else
+    FBtnOverlayGc.Parent := Self;
+  FBtnOverlayGc.ButtonStyle := wbsAmber;
+  FBtnOverlayGc.Caption := 'GC Ovl 3 [G]';
+  FBtnOverlayGc.Hint := 'Alternar Lower-Third (Overlay 3) com a letra do slide atual (Atalho: G)';
+  FBtnOverlayGc.ShowHint := True;
+  FBtnOverlayGc.Cursor := crHandPoint;
+  FBtnOverlayGc.TabStop := False;
+  FBtnOverlayGc.OnClick := btnOverlayGcClick;
+  if btnPularCoro <> nil then
+    FBtnOverlayGc.Font.Assign(btnPularCoro.Font);
+
+  FPmnAtemDsk := CriarMenuPopupAtemDsk(Self, OnAtemEstadoAlterado);
+
+  FBtnAtemDsk := TWebButton.Create(Self);
+  if pnlControlesPalco <> nil then
+    FBtnAtemDsk.Parent := pnlControlesPalco
+  else
+    FBtnAtemDsk.Parent := Self;
+  FBtnAtemDsk.CornerRadius := 8;
+  FBtnAtemDsk.IconKind := wikLayers;
+  FBtnAtemDsk.IconStyle := wisDuotone;
+  FBtnAtemDsk.ShowHint := True;
+  FBtnAtemDsk.Cursor := crHandPoint;
+  FBtnAtemDsk.TabStop := False;
+  FBtnAtemDsk.PopupMenu := FPmnAtemDsk;
+  FBtnAtemDsk.OnClick := btnAtemDskClick;
+  if btnPularCoro <> nil then
+    FBtnAtemDsk.Font.Assign(btnPularCoro.Font);
+
+  FBtnAtemDskOnAir := TWebButton.Create(Self);
+  if pnlControlesPalco <> nil then
+    FBtnAtemDskOnAir.Parent := pnlControlesPalco
+  else
+    FBtnAtemDskOnAir.Parent := Self;
+  FBtnAtemDskOnAir.CornerRadius := 8;
+  FBtnAtemDskOnAir.ShowHint := True;
+  FBtnAtemDskOnAir.Cursor := crHandPoint;
+  FBtnAtemDskOnAir.TabStop := False;
+  FBtnAtemDskOnAir.PopupMenu := FPmnAtemDsk;
+  FBtnAtemDskOnAir.OnClick := btnAtemDskOnAirClick;
+  if btnPularCoro <> nil then
+    FBtnAtemDskOnAir.Font.Assign(btnPularCoro.Font);
+
+  AtemSwitcher.AdicionarListener(OnAtemEstadoAlterado);
+  AtemSwitcher.ConectarSeConfigurado;
+  AtualizarBotoesAtemDsk;
 
   if pnlHeader <> nil then pnlHeader.DoubleBuffered := True;
   if pnlSlidesTop <> nil then pnlSlidesTop.DoubleBuffered := True;
@@ -428,13 +615,19 @@ end;
 
 procedure TFormApresentadorHino.FormDestroy(Sender: TObject);
 begin
+  if AtemSwitcherAtivo then
+    AtemSwitcher.RemoverListener(OnAtemEstadoAlterado);
   if G_PresentersAbertos <> nil then
     G_PresentersAbertos.Remove(Self);
 
   if G_ActiveHinoPresenter = Self then
     G_ActiveHinoPresenter := nil;
-  if ProjectionManager.EstaNoArComo(poHino, Self) then
+  if G_LastFocusedPresenter = Self then
+    G_LastFocusedPresenter := nil;
+  if ProjectionManagerAtivo and ProjectionManager.EstaNoArComo(poHino, Self) then
     ProjectionManager.PararProgram(True);
+  if (not Application.Terminated) and (not MiniplayerHinoBloqueado) then
+    MiniplayerHinoSincronizar;
 
   LimparThumbnails;
   FreeAndNil(FThumbBmps);
@@ -445,9 +638,11 @@ end;
 
 procedure TFormApresentadorHino.FormShow(Sender: TObject);
 begin
+  G_LastFocusedPresenter := Self;
   AjustarLayoutResponsivo;
   RecalcularLayoutGrade;
   AtualizarCabecalhoEControles;
+  MiniplayerHinoSincronizar;
   FocarParaAtalhos;
 end;
 
@@ -525,13 +720,22 @@ end;
 procedure TFormApresentadorHino.cboTransicaoChange(Sender: TObject);
 begin
   case cboTransicao.ItemIndex of
-    1: begin FTransicaoAtiva := vtsFade; FDuracaoTransMs := 300; end;
-    2: begin FTransicaoAtiva := vtsCut;  FDuracaoTransMs := 0;   end;
+    0: begin FTransicaoAtiva := vtsForma;        FDuracaoTransMs := 300; end;
+    1: begin FTransicaoAtiva := vtsFormaCirculo; FDuracaoTransMs := 300; end;
+    2: begin FTransicaoAtiva := vtsFormaLosango; FDuracaoTransMs := 300; end;
+    3: begin FTransicaoAtiva := vtsFormaCruz;    FDuracaoTransMs := 300; end;
+    4: begin FTransicaoAtiva := vtsFade;         FDuracaoTransMs := 500; end;
+    5: begin FTransicaoAtiva := vtsFade;         FDuracaoTransMs := 350; end;
+    6: begin FTransicaoAtiva := vtsZoom;         FDuracaoTransMs := 350; end;
+    7: begin FTransicaoAtiva := vtsSlideH;       FDuracaoTransMs := 350; end;
+    8: begin FTransicaoAtiva := vtsCut;          FDuracaoTransMs := 0;   end;
   else
-    begin FTransicaoAtiva := vtsZoom; FDuracaoTransMs := 300; end;
+    begin FTransicaoAtiva := vtsForma; FDuracaoTransMs := 300; end;
   end;
   FCfgGeral.TransicaoPadrao := FTransicaoAtiva;
   FCfgGeral.TransicaoDuracaoMs := FDuracaoTransMs;
+  FEstilo.TransicaoEstilo := FTransicaoAtiva;
+  FEstilo.TransicaoDuracaoMs := FDuracaoTransMs;
   SalvarConfigApresentacaoHinos(FCfgGeral);
   FocarParaAtalhos;
 end;
@@ -546,11 +750,15 @@ begin
   FEstilo.TransicaoDuracaoMs := FDuracaoTransMs;
 
   FPres.Carregar(AIdHino, ACaminhoPPTX, ANumero, ATitulo, AAutor, AHinario, ALetraFallback);
-  FSelSlideIdx := 0;
-  FLiveSlideIdx := 0;
+  if FCfgGeral.PularParaSegundoSlideAoAbrir and (FPres.SlideCount >= 2) then
+    FSelSlideIdx := 1
+  else
+    FSelSlideIdx := 0;
+  FLiveSlideIdx := FSelSlideIdx;
   FHotSlideIdx := -1;
   FBlackout := False;
   FFundoLimpo := False;
+  FOverlayGcAtivo := ProjectionManagerAtivo and ProjectionManager.OverlayAtivo(3);
 
   GerarThumbnails;
   AjustarLayoutResponsivo;
@@ -595,7 +803,7 @@ procedure TFormApresentadorHino.AjustarLayoutResponsivo;
 var
   MargemDir, Espaco, TopB, AltB, Rx, MonW, TransW, TitAvailW: Integer;
   RightW, Pad, CardW, LiveFrameH, LiveCardH, NextCardH, CtrlCardH, AvailH,
-  NextMonH, MonAreaH, MaxFrameH, MaxNextH: Integer;
+  NextMonH, MonAreaH, MaxFrameH, MaxNextH, AtemAutoW: Integer;
 begin
   if pnlHeader <> nil then
   begin
@@ -713,6 +921,21 @@ begin
       FBtnRecarregar.Left := Rx - 6 - FBtnRecarregar.Width;
       Rx := FBtnRecarregar.Left;
     end;
+    if FBtnMiniplayer <> nil then
+    begin
+      if pnlSlidesTop.ClientWidth < 980 then
+      begin
+        FBtnMiniplayer.Width := 102;
+        FBtnMiniplayer.Caption := 'Mini [F9]';
+      end
+      else
+      begin
+        FBtnMiniplayer.Width := 124;
+        FBtnMiniplayer.Caption := 'Miniplayer [F9]';
+      end;
+      FBtnMiniplayer.Left := Rx - 6 - FBtnMiniplayer.Width;
+      Rx := FBtnMiniplayer.Left;
+    end;
     if (lblSlidesInfo <> nil) and (Rx - 20 > 80) then
       lblSlidesInfo.Width := Rx - 20;
   end;
@@ -742,7 +965,7 @@ begin
     CardW := Max(260, pnlPalcoRight.ClientWidth - (Pad * 2));
     AvailH := pnlPalcoRight.ClientHeight;
 
-    CtrlCardH := 152;
+    CtrlCardH := 194;
     MaxFrameH := Round((CardW - 20) * 9 / 16);
     { Divide altura util proporcionalmente entre Live (56%) e Proximo (44%) }
     MonAreaH := Max(170, AvailH - (Pad * 4) - CtrlCardH - 48 - 44);
@@ -768,8 +991,25 @@ begin
     btnSlideAnt.Width := (CardW - 32) div 2;
     btnSlideAnt.SetBounds(12, 10, btnSlideAnt.Width, 36);
     btnSlideProx.SetBounds(btnSlideAnt.Left + btnSlideAnt.Width + 8, 10, btnSlideAnt.Width, 36);
-    btnPularCoro.SetBounds(12, 52, CardW - 24, 34);
-    pbAtalhos.SetBounds(12, 92, CardW - 24, CtrlCardH - 100);
+    if FBtnOverlayGc <> nil then
+    begin
+      btnPularCoro.SetBounds(12, 52, (CardW - 32) div 2, 34);
+      FBtnOverlayGc.SetBounds(btnPularCoro.Left + btnPularCoro.Width + 8, 52,
+        (CardW - 24) - btnPularCoro.Width - 8, 34);
+    end
+    else
+      btnPularCoro.SetBounds(12, 52, CardW - 24, 34);
+
+    if (FBtnAtemDsk <> nil) and (FBtnAtemDskOnAir <> nil) then
+    begin
+      AtemAutoW := Round((CardW - 32) * 0.60);
+      FBtnAtemDsk.SetBounds(12, 92, AtemAutoW, 36);
+      FBtnAtemDskOnAir.SetBounds(12 + AtemAutoW + 8, 92, (CardW - 24) - AtemAutoW - 8, 36);
+      pbAtalhos.SetBounds(12, 134, CardW - 24, CtrlCardH - 142);
+    end
+    else
+      pbAtalhos.SetBounds(12, 92, CardW - 24, CtrlCardH - 100);
+    AtualizarBotoesAtemDsk;
   end;
 end;
 
@@ -906,16 +1146,198 @@ begin
   end;
 end;
 
-procedure TFormApresentadorHino.RenderizarGridCache;
+procedure TFormApresentadorHino.DesenharCardSlideGrid(ACanvas: TCanvas; AIdx, AImgW, AImgH: Integer);
 var
-  C: TCanvas;
-  I, ImgW, ImgH: Integer;
   CardR, HeadR, ImgR, BadgeR, LiveTagR: TRect;
   SlideObj: THinoDeckSlide;
   ThumbBmp: TBitmap;
   IsLiveCard, IsSelCard: Boolean;
   BorderCol, CardBg, TagBg, TagBorder, TagTxt, ImgBorderCol: TColor;
   TagCap, LiveCap: string;
+begin
+  if (AIdx < 0) or (AIdx >= FPres.SlideCount) then Exit;
+
+  CardR := RetanguloCardPorIndice(AIdx);
+  SlideObj := FPres.ObterSlide(AIdx);
+  IsLiveCard := FEstaNoAr and (G_ActiveHinoPresenter = Self) and (AIdx = FLiveSlideIdx);
+  IsSelCard := (AIdx = FSelSlideIdx);
+
+  if IsLiveCard then
+  begin
+    CardBg := RGB(254, 242, 242);
+    BorderCol := RGB(220, 38, 38);
+    ImgBorderCol := RGB(239, 68, 68);
+  end
+  else if IsSelCard then
+  begin
+    CardBg := RGB(239, 246, 255);
+    BorderCol := RGB(37, 99, 235);
+    ImgBorderCol := RGB(59, 130, 246);
+  end
+  else if (SlideObj <> nil) and (SlideObj.Kind = hskCoro) then
+  begin
+    CardBg := RGB(255, 252, 239);
+    BorderCol := RGB(245, 158, 11);
+    ImgBorderCol := RGB(217, 119, 6);
+  end
+  else
+  begin
+    CardBg := clWhite;
+    BorderCol := RGB(203, 213, 225);
+    ImgBorderCol := RGB(30, 41, 59);
+  end;
+
+  { Sombra suave inferior de card SaaS }
+  DrawSmoothRoundRect(ACanvas, Rect(CardR.Left, CardR.Top + 2, CardR.Right, CardR.Bottom + 2),
+    10, clNone, RGB(203, 213, 225), 1);
+  DrawSmoothRoundRect(ACanvas, CardR, 10, CardBg, BorderCol, IfThen(IsLiveCard or IsSelCard, 2, 1));
+
+  { Cabecalho interno do card (28px): badge do slide + pill de status }
+  HeadR := Rect(CardR.Left + 8, CardR.Top + 5, CardR.Right - 8, CardR.Top + 27);
+  TagCap := Format('#%d', [AIdx + 1]);
+  TagBg := RGB(241, 245, 249);
+  TagBorder := RGB(203, 213, 225);
+  TagTxt := RGB(51, 65, 85);
+
+  if SlideObj <> nil then
+  begin
+    case SlideObj.Kind of
+      hskCapa:
+        begin
+          TagCap := 'SLIDE 1  |  CAPA';
+          TagBg := RGB(224, 242, 254);
+          TagBorder := RGB(125, 211, 252);
+          TagTxt := RGB(3, 105, 161);
+        end;
+      hskCoro:
+        begin
+          TagCap := Format('#%d  * CORO', [AIdx + 1]);
+          TagBg := RGB(254, 243, 199);
+          TagBorder := RGB(245, 158, 11);
+          TagTxt := RGB(146, 64, 14);
+        end;
+      hskBlankFinal:
+        begin
+          TagCap := Format('#%d  FINAL VAZIO', [AIdx + 1]);
+          TagBg := RGB(241, 245, 249);
+          TagBorder := RGB(203, 213, 225);
+          TagTxt := RGB(71, 85, 105);
+        end;
+    else
+      if SlideObj.BlocoNumero > 0 then
+        TagCap := Format('#%d  %d'#170' ESTROFE', [AIdx + 1, SlideObj.BlocoNumero])
+      else
+        TagCap := Format('#%d  ESTROFE', [AIdx + 1]);
+      TagBg := RGB(239, 246, 255);
+      TagBorder := RGB(191, 219, 254);
+      TagTxt := RGB(29, 78, 216);
+    end;
+  end;
+
+  ACanvas.Font.Name := ObterNomeFonte;
+  ACanvas.Font.Size := 8;
+  ACanvas.Font.Style := [fsBold];
+  BadgeR := Rect(HeadR.Left, HeadR.Top,
+    Min(HeadR.Right, HeadR.Left + ACanvas.TextWidth(TagCap) + 14), HeadR.Bottom);
+  DrawSmoothRoundRect(ACanvas, BadgeR, 5, TagBg, TagBorder, 1);
+  ACanvas.Font.Color := TagTxt;
+  ACanvas.Brush.Style := bsClear;
+  DrawText(ACanvas.Handle, PChar(TagCap), Length(TagCap), BadgeR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+
+  if IsLiveCard then
+  begin
+    LiveCap := 'NO AR';
+    LiveTagR := Rect(HeadR.Right - ACanvas.TextWidth(LiveCap) - 16, HeadR.Top, HeadR.Right, HeadR.Bottom);
+    DrawSmoothRoundRect(ACanvas, LiveTagR, 5, RGB(220, 38, 38), RGB(185, 28, 28), 1);
+    ACanvas.Font.Color := clWhite;
+    ACanvas.Brush.Style := bsClear;
+    DrawText(ACanvas.Handle, PChar(LiveCap), Length(LiveCap), LiveTagR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+  end
+  else if IsSelCard then
+  begin
+    LiveCap := 'PREVIEW';
+    LiveTagR := Rect(HeadR.Right - ACanvas.TextWidth(LiveCap) - 16, HeadR.Top, HeadR.Right, HeadR.Bottom);
+    DrawSmoothRoundRect(ACanvas, LiveTagR, 5, RGB(22, 163, 74), RGB(21, 128, 61), 1);
+    ACanvas.Font.Color := clWhite;
+    ACanvas.Brush.Style := bsClear;
+    DrawText(ACanvas.Handle, PChar(LiveCap), Length(LiveCap), LiveTagR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+  end;
+
+  { Miniatura do slide com cantos arredondados e borda nitida }
+  ImgR := Rect(CardR.Left + 8, CardR.Top + 30, CardR.Left + 8 + AImgW, CardR.Top + 30 + AImgH);
+  ThumbBmp := nil;
+  if (AIdx < FThumbBmps.Count) and (FThumbBmps[AIdx] <> nil) then
+    ThumbBmp := TBitmap(FThumbBmps[AIdx]);
+  DesenharBitmapComCantos(ACanvas, ImgR, ThumbBmp, FZoomLetra, 6, ImgBorderCol, CardBg);
+end;
+
+procedure TFormApresentadorHino.RedesenharCardsSelecaoGrid(AOldSel, AOldLive: Integer; AOldNoAr: Boolean);
+var
+  C: TCanvas;
+  ImgW, ImgH, K, CurIdx, J: Integer;
+  Candidatos: array[0..3] of Integer;
+  CardR, ClearR: TRect;
+  JaDesenhado: Boolean;
+begin
+  if (not FGridCacheValido) or (pbThumbs.Width <> FBmpGridCache.Width) or
+     (pbThumbs.Height <> FBmpGridCache.Height) or (FPres = nil) then
+  begin
+    FGridCacheValido := False;
+    if pbThumbs <> nil then pbThumbs.Invalidate;
+    Exit;
+  end;
+
+  C := FBmpGridCache.Canvas;
+  ImgW := FGridCellW - 16;
+  if FZoomLetra then
+    ImgH := Round(ImgW * 0.36)
+  else
+    ImgH := Round(ImgW * 9 / 16);
+
+  Candidatos[0] := AOldSel;
+  if AOldNoAr then
+    Candidatos[1] := AOldLive
+  else
+    Candidatos[1] := -1;
+  Candidatos[2] := FSelSlideIdx;
+  if FEstaNoAr and (G_ActiveHinoPresenter = Self) then
+    Candidatos[3] := FLiveSlideIdx
+  else
+    Candidatos[3] := -1;
+
+  for K := 0 to 3 do
+  begin
+    CurIdx := Candidatos[K];
+    if (CurIdx < 0) or (CurIdx >= FPres.SlideCount) then Continue;
+    JaDesenhado := False;
+    for J := 0 to K - 1 do
+      if Candidatos[J] = CurIdx then
+      begin
+        JaDesenhado := True;
+        Break;
+      end;
+    if JaDesenhado then Continue;
+
+    CardR := RetanguloCardPorIndice(CurIdx);
+    ClearR := Rect(Max(0, CardR.Left - 3), Max(0, CardR.Top - 3),
+      Min(FBmpGridCache.Width, CardR.Right + 3), Min(FBmpGridCache.Height, CardR.Bottom + 4));
+    C.Brush.Color := RGB(232, 238, 245);
+    C.Brush.Style := bsSolid;
+    C.FillRect(ClearR);
+    DesenharCardSlideGrid(C, CurIdx, ImgW, ImgH);
+  end;
+
+  FCacheSelIdx := FSelSlideIdx;
+  FCacheLiveIdx := FLiveSlideIdx;
+  FCacheNoAr := FEstaNoAr and (G_ActiveHinoPresenter = Self);
+  if pbThumbs <> nil then
+    pbThumbs.Invalidate;
+end;
+
+procedure TFormApresentadorHino.RenderizarGridCache;
+var
+  C: TCanvas;
+  I, ImgW, ImgH: Integer;
 begin
   if (pbThumbs.Width <= 0) or (pbThumbs.Height <= 0) then Exit;
 
@@ -934,121 +1356,11 @@ begin
     ImgH := Round(ImgW * 9 / 16);
 
   for I := 0 to FPres.SlideCount - 1 do
-  begin
-    CardR := RetanguloCardPorIndice(I);
-    SlideObj := FPres.ObterSlide(I);
-    IsLiveCard := FEstaNoAr and (G_ActiveHinoPresenter = Self) and (I = FLiveSlideIdx);
-    IsSelCard := (I = FSelSlideIdx);
+    DesenharCardSlideGrid(C, I, ImgW, ImgH);
 
-    if IsLiveCard then
-    begin
-      CardBg := RGB(254, 242, 242);
-      BorderCol := RGB(220, 38, 38);
-      ImgBorderCol := RGB(239, 68, 68);
-    end
-    else if IsSelCard then
-    begin
-      CardBg := RGB(239, 246, 255);
-      BorderCol := RGB(37, 99, 235);
-      ImgBorderCol := RGB(59, 130, 246);
-    end
-    else if (SlideObj <> nil) and (SlideObj.Kind = hskCoro) then
-    begin
-      CardBg := RGB(255, 252, 239);
-      BorderCol := RGB(245, 158, 11);
-      ImgBorderCol := RGB(217, 119, 6);
-    end
-    else
-    begin
-      CardBg := clWhite;
-      BorderCol := RGB(203, 213, 225);
-      ImgBorderCol := RGB(30, 41, 59);
-    end;
-
-    { Sombra suave inferior de card SaaS }
-    DrawSmoothRoundRect(C, Rect(CardR.Left, CardR.Top + 2, CardR.Right, CardR.Bottom + 2),
-      10, clNone, RGB(203, 213, 225), 1);
-    DrawSmoothRoundRect(C, CardR, 10, CardBg, BorderCol, IfThen(IsLiveCard or IsSelCard, 2, 1));
-
-    { Cabecalho interno do card (28px): badge do slide + pill de status }
-    HeadR := Rect(CardR.Left + 8, CardR.Top + 5, CardR.Right - 8, CardR.Top + 27);
-    TagCap := Format('#%d', [I + 1]);
-    TagBg := RGB(241, 245, 249);
-    TagBorder := RGB(203, 213, 225);
-    TagTxt := RGB(51, 65, 85);
-
-    if SlideObj <> nil then
-    begin
-      case SlideObj.Kind of
-        hskCapa:
-          begin
-            TagCap := 'SLIDE 1  |  CAPA';
-            TagBg := RGB(224, 242, 254);
-            TagBorder := RGB(125, 211, 252);
-            TagTxt := RGB(3, 105, 161);
-          end;
-        hskCoro:
-          begin
-            TagCap := Format('#%d  * CORO', [I + 1]);
-            TagBg := RGB(254, 243, 199);
-            TagBorder := RGB(245, 158, 11);
-            TagTxt := RGB(146, 64, 14);
-          end;
-        hskBlankFinal:
-          begin
-            TagCap := Format('#%d  FINAL VAZIO', [I + 1]);
-            TagBg := RGB(241, 245, 249);
-            TagBorder := RGB(203, 213, 225);
-            TagTxt := RGB(71, 85, 105);
-          end;
-      else
-        if SlideObj.BlocoNumero > 0 then
-          TagCap := Format('#%d  %d'#170' ESTROFE', [I + 1, SlideObj.BlocoNumero])
-        else
-          TagCap := Format('#%d  ESTROFE', [I + 1]);
-        TagBg := RGB(239, 246, 255);
-        TagBorder := RGB(191, 219, 254);
-        TagTxt := RGB(29, 78, 216);
-      end;
-    end;
-
-    C.Font.Name := ObterNomeFonte;
-    C.Font.Size := 8;
-    C.Font.Style := [fsBold];
-    BadgeR := Rect(HeadR.Left, HeadR.Top,
-      Min(HeadR.Right, HeadR.Left + C.TextWidth(TagCap) + 14), HeadR.Bottom);
-    DrawSmoothRoundRect(C, BadgeR, 5, TagBg, TagBorder, 1);
-    C.Font.Color := TagTxt;
-    C.Brush.Style := bsClear;
-    DrawText(C.Handle, PChar(TagCap), Length(TagCap), BadgeR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
-
-    if IsLiveCard then
-    begin
-      LiveCap := 'NO AR';
-      LiveTagR := Rect(HeadR.Right - C.TextWidth(LiveCap) - 16, HeadR.Top, HeadR.Right, HeadR.Bottom);
-      DrawSmoothRoundRect(C, LiveTagR, 5, RGB(220, 38, 38), RGB(185, 28, 28), 1);
-      C.Font.Color := clWhite;
-      C.Brush.Style := bsClear;
-      DrawText(C.Handle, PChar(LiveCap), Length(LiveCap), LiveTagR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
-    end
-    else if IsSelCard then
-    begin
-      LiveCap := 'PREVIEW';
-      LiveTagR := Rect(HeadR.Right - C.TextWidth(LiveCap) - 16, HeadR.Top, HeadR.Right, HeadR.Bottom);
-      DrawSmoothRoundRect(C, LiveTagR, 5, RGB(22, 163, 74), RGB(21, 128, 61), 1);
-      C.Font.Color := clWhite;
-      C.Brush.Style := bsClear;
-      DrawText(C.Handle, PChar(LiveCap), Length(LiveCap), LiveTagR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
-    end;
-
-    { Miniatura do slide com cantos arredondados e borda nitida }
-    ImgR := Rect(CardR.Left + 8, CardR.Top + 30, CardR.Left + 8 + ImgW, CardR.Top + 30 + ImgH);
-    ThumbBmp := nil;
-    if (I < FThumbBmps.Count) and (FThumbBmps[I] <> nil) then
-      ThumbBmp := TBitmap(FThumbBmps[I]);
-    DesenharBitmapComCantos(C, ImgR, ThumbBmp, FZoomLetra, 6, ImgBorderCol, CardBg);
-  end;
-
+  FCacheSelIdx := FSelSlideIdx;
+  FCacheLiveIdx := FLiveSlideIdx;
+  FCacheNoAr := FEstaNoAr and (G_ActiveHinoPresenter = Self);
   FGridCacheValido := True;
 end;
 
@@ -1151,25 +1463,30 @@ end;
 procedure TFormApresentadorHino.pbThumbsMouseDown(Sender: TObject;
   Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
-  Idx: Integer;
+  Idx, OldSel, OldLive: Integer;
+  OldNoAr: Boolean;
 begin
   FocarParaAtalhos;
   if Button <> mbLeft then Exit;
   Idx := SlideIndexPorPonto(X, Y);
   if Idx < 0 then Exit;
 
+  if FEstaNoAr and (G_ActiveHinoPresenter = Self) then
+  begin
+    ProjetarSlideNoTelao(Idx, True);
+    Exit;
+  end;
+
+  OldSel := FSelSlideIdx;
+  OldLive := FLiveSlideIdx;
+  OldNoAr := FCacheNoAr;
   FSelSlideIdx := Idx;
-  FGridCacheValido := False;
-  pbThumbs.Invalidate;
+  RedesenharCardsSelecaoGrid(OldSel, OldLive, OldNoAr);
   pbLiveHeader.Invalidate;
   pbLiveMonitor.Invalidate;
   pbNextHeader.Invalidate;
   pbNextMonitor.Invalidate;
   AtualizarCabecalhoEControles;
-
-  { Quando esta aba ja esta No Ar no Telao, 1 clique avanca ao vivo como no PowerPoint }
-  if FEstaNoAr and (G_ActiveHinoPresenter = Self) then
-    ProjetarSlideNoTelao(Idx, True);
 end;
 
 procedure TFormApresentadorHino.pbThumbsDblClick(Sender: TObject);
@@ -1441,8 +1758,8 @@ end;
 
 procedure TFormApresentadorHino.pbAtalhosPaint(Sender: TObject);
 const
-  KEYS: array[0..7] of string = ('F5', 'F4', 'Espa'#231'o', 'Setas', '1-9', 'C', 'B', 'Esc');
-  DESCS: array[0..7] of string = ('Projetar', 'Layout', 'Pr'#243'ximo', 'Navegar', 'Estrofe', 'Coro', 'Blackout', 'Parar');
+  KEYS: array[0..8] of string = ('F5', 'F4', 'Espa'#231'o', 'Setas', '1-9', 'C', 'B', 'F8', 'Esc');
+  DESCS: array[0..8] of string = ('Projetar', 'Layout', 'Pr'#243'ximo', 'Navegar', 'Estrofe', 'Coro', 'Blackout', 'DSK ATEM', 'Parar');
 var
   C: TCanvas;
   R, KeyR, TxtR: TRect;
@@ -1534,11 +1851,18 @@ procedure TFormApresentadorHino.ProjetarSlideNoTelao(ASlideIdx: Integer;
   AComTransicao: Boolean);
 var
   BmpTelao: TBitmap;
-  TelaoJaVisivel: Boolean;
+  TelaoJaVisivel, OldNoAr: Boolean;
+  OldSel, OldLive: Integer;
+  SlideCur: THinoDeckSlide;
+  TitHino, DetHino, TxtHino: string;
 begin
   if FPres.SlideCount = 0 then Exit;
   if ASlideIdx < 0 then ASlideIdx := 0;
   if ASlideIdx >= FPres.SlideCount then ASlideIdx := FPres.SlideCount - 1;
+
+  OldSel := FSelSlideIdx;
+  OldLive := FLiveSlideIdx;
+  OldNoAr := FEstaNoAr and (G_ActiveHinoPresenter = Self);
 
   FSelSlideIdx := ASlideIdx;
   FLiveSlideIdx := ASlideIdx;
@@ -1558,12 +1882,7 @@ begin
       FormExibicao.MonitorWidth, FormExibicao.MonitorHeight, FBlackout, FFundoLimpo);
 
     if TelaoJaVisivel and AComTransicao and (FTransicaoAtiva <> vtsCut) and (FDuracaoTransMs > 0) then
-    begin
-      FormExibicao.CapturarCenaParaTransicao;
-      FormExibicao.ExibirBitmap(BmpTelao, False);
-      FormExibicao.Update;
-      FormExibicao.ExecutarTransicaoSuave(FTransicaoAtiva, FDuracaoTransMs);
-    end
+      FormExibicao.TransicionarParaBitmap(BmpTelao, FTransicaoAtiva, FDuracaoTransMs, False)
     else
     begin
       FormExibicao.ExibirBitmap(BmpTelao, False);
@@ -1573,19 +1892,41 @@ begin
     BmpTelao.Free;
   end;
 
-  FGridCacheValido := False;
-  pbThumbs.Invalidate;
+  RedesenharCardsSelecaoGrid(OldSel, OldLive, OldNoAr);
   pbLiveHeader.Invalidate;
   pbLiveMonitor.Invalidate;
   pbNextHeader.Invalidate;
   pbNextMonitor.Invalidate;
   ScrollParaSlide(FLiveSlideIdx);
   AtualizarCabecalhoEControles;
+
+  SlideCur := FPres.ObterSlide(FLiveSlideIdx);
+  if Trim(FPres.Numero) <> '' then
+    TitHino := 'Hino ' + Trim(FPres.Numero) + ' - ' + Trim(FPres.Titulo)
+  else
+    TitHino := Trim(FPres.Titulo);
+  if SlideCur <> nil then
+  begin
+    DetHino := Format('%s | Slide %d/%d (%s)', [FPres.Hinario, FLiveSlideIdx + 1, FPres.SlideCount, SlideCur.RotuloCurto]);
+    TxtHino := SlideCur.TextoCorrido;
+  end
+  else
+  begin
+    DetHino := Format('%s | Slide %d/%d', [FPres.Hinario, FLiveSlideIdx + 1, FPres.SlideCount]);
+    TxtHino := '';
+  end;
+  RegistrarHistoricoCulto('HINO', 'PROJETOU_HINO', TitHino, DetHino, TxtHino,
+    FPres.IdHino, FPres.CaminhoPPTXResolvido);
+
+  PublicarOverlayGcSeAtivo;
   FocarParaAtalhos;
 end;
 
 procedure TFormApresentadorHino.IrParaSlidePorModo(ASlideIdx: Integer;
   AComTransicao: Boolean);
+var
+  OldSel, OldLive: Integer;
+  OldNoAr: Boolean;
 begin
   if (FPres = nil) or (FPres.SlideCount = 0) then Exit;
   if ASlideIdx < 0 then ASlideIdx := 0;
@@ -1595,15 +1936,18 @@ begin
     ProjetarSlideNoTelao(ASlideIdx, AComTransicao)
   else
   begin
+    OldSel := FSelSlideIdx;
+    OldLive := FLiveSlideIdx;
+    OldNoAr := FCacheNoAr;
     FSelSlideIdx := ASlideIdx;
-    FGridCacheValido := False;
-    if pbThumbs <> nil then pbThumbs.Invalidate;
+    RedesenharCardsSelecaoGrid(OldSel, OldLive, OldNoAr);
     if pbLiveHeader <> nil then pbLiveHeader.Invalidate;
     if pbLiveMonitor <> nil then pbLiveMonitor.Invalidate;
     if pbNextHeader <> nil then pbNextHeader.Invalidate;
     if pbNextMonitor <> nil then pbNextMonitor.Invalidate;
     ScrollParaSlide(ASlideIdx);
     AtualizarCabecalhoEControles;
+    PublicarOverlayGcSeAtivo;
     FocarParaAtalhos;
   end;
 end;
@@ -1617,13 +1961,7 @@ begin
     G_ActiveHinoPresenter := nil;
 
   if ProjectionManager.EstaNoArComo(poHino, Self) then
-    ProjectionManager.PararProgram(True)
-  else if FormExibicao <> nil then
-  begin
-    FormExibicao.OnKeyDownExibicao := nil;
-    FormExibicao.PararExibicao(False);
-    FormExibicao.Hide;
-  end;
+    ProjectionManager.PararProgram(True);
 
   FGridCacheValido := False;
   pbThumbs.Invalidate;
@@ -1768,6 +2106,29 @@ begin
 
   if pbLiveHeader <> nil then pbLiveHeader.Invalidate;
   if pbNextHeader <> nil then pbNextHeader.Invalidate;
+  if FBtnMiniplayer <> nil then
+  begin
+    if MiniplayerHinoVisivel then
+      FBtnMiniplayer.ButtonStyle := wbsSuccess
+    else
+      FBtnMiniplayer.ButtonStyle := wbsPrimary;
+  end;
+  FOverlayGcAtivo := FOverlayGcAtivo and ProjectionManagerAtivo and ProjectionManager.OverlayAtivo(3);
+  if FBtnOverlayGc <> nil then
+  begin
+    if FOverlayGcAtivo then
+    begin
+      FBtnOverlayGc.Caption := 'GC NO AR [G]';
+      FBtnOverlayGc.ButtonStyle := wbsSuccess;
+    end
+    else
+    begin
+      FBtnOverlayGc.Caption := 'GC Ovl 3 [G]';
+      FBtnOverlayGc.ButtonStyle := wbsAmber;
+    end;
+  end;
+  AtualizarBotoesAtemDsk;
+  MiniplayerHinoSincronizar;
 end;
 
 procedure TFormApresentadorHino.btnEditarLayoutClick(Sender: TObject);
@@ -2072,12 +2433,22 @@ end;
 
 procedure TFormApresentadorHino.btnAbrirPPTExtClick(Sender: TObject);
 var
-  AlvoPPT: string;
+  AlvoPPT, TitRes: string;
 begin
   AlvoPPT := Trim(FPres.CaminhoPPTXResolvido);
   if AlvoPPT = '' then
     AlvoPPT := Trim(FPres.CaminhoPPTX);
-  if (AlvoPPT = '') or (not dmDados.AbrirArquivoPowerPoint(AlvoPPT)) then
+  if (AlvoPPT <> '') and dmDados.AbrirArquivoPowerPoint(AlvoPPT) then
+  begin
+    if Trim(FPres.Numero) <> '' then
+      TitRes := Trim(FPres.Numero + ' - ' + FPres.Titulo)
+    else
+      TitRes := Trim(FPres.Titulo);
+    RegistrarHistoricoCulto('HINO', 'ABRIU_PPT_HINO', TitRes,
+      'Apresentador de Hinos | PowerPoint Externo | ' + Trim(FPres.Hinario),
+      FLetraFallbackSalva, FPres.IdHino, AlvoPPT);
+  end
+  else
     WebAlerta('Arquivo .pptx n'#227'o encontrado para abrir no PowerPoint externo.' + #13#10 +
       'Voc'#234' pode continuar projetando normalmente pelo apresentador interno.',
       'Arquivo PPTX', wdkInfo);
@@ -2254,6 +2625,11 @@ begin
         Key := 0;
         btnProjetarClick(Self);
       end;
+    VK_F9:
+      begin
+        Key := 0;
+        btnMiniplayerClick(Self);
+      end;
     VK_RIGHT, VK_DOWN, VK_NEXT, VK_SPACE:
       begin
         Key := 0;
@@ -2308,24 +2684,62 @@ begin
       end;
     Ord('C'):
       begin
-        Key := 0;
-        btnSaltoCoroClick(Self);
+        if Shift = [] then
+        begin
+          Key := 0;
+          btnSaltoCoroClick(Self);
+        end;
+      end;
+    Ord('G'):
+      begin
+        if Shift = [] then
+        begin
+          Key := 0;
+          AlternarOverlayGcRemoto;
+        end;
+      end;
+    VK_F8:
+      begin
+        if Shift = [] then
+        begin
+          Key := 0;
+          btnAtemDskClick(Self);
+        end
+        else if Shift = [ssShift] then
+        begin
+          Key := 0;
+          btnAtemDskOnAirClick(Self);
+        end;
+      end;
+    Ord('T'):
+      begin
+        if Shift = [] then
+        begin
+          Key := 0;
+          MiniplayerAlternarFtb;
+        end;
       end;
     Ord('1')..Ord('9'):
       begin
-        NumEstrofe := Key - Ord('0');
-        Key := 0;
-        EstIdx := FPres.EncontrarInicioEstrofe(NumEstrofe);
-        if EstIdx >= 0 then
-          IrParaSlidePorModo(EstIdx, True);
+        if Shift = [] then
+        begin
+          NumEstrofe := Key - Ord('0');
+          Key := 0;
+          EstIdx := FPres.EncontrarInicioEstrofe(NumEstrofe);
+          if EstIdx >= 0 then
+            IrParaSlidePorModo(EstIdx, True);
+        end;
       end;
     VK_NUMPAD1..VK_NUMPAD9:
       begin
-        NumEstrofe := Key - VK_NUMPAD0;
-        Key := 0;
-        EstIdx := FPres.EncontrarInicioEstrofe(NumEstrofe);
-        if EstIdx >= 0 then
-          IrParaSlidePorModo(EstIdx, True);
+        if Shift = [] then
+        begin
+          NumEstrofe := Key - VK_NUMPAD0;
+          Key := 0;
+          EstIdx := FPres.EncontrarInicioEstrofe(NumEstrofe);
+          if EstIdx >= 0 then
+            IrParaSlidePorModo(EstIdx, True);
+        end;
       end;
   end;
 end;
@@ -2334,6 +2748,229 @@ procedure TFormApresentadorHino.OnTelaoKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
   FormKeyDown(Sender, Key, Shift);
+end;
+
+procedure TFormApresentadorHino.btnMiniplayerClick(Sender: TObject);
+begin
+  G_LastFocusedPresenter := Self;
+  MiniplayerHinoAlternar;
+  AtualizarCabecalhoEControles;
+  FocarParaAtalhos;
+end;
+
+function TFormApresentadorHino.SlideAtivoIndex: Integer;
+begin
+  if FEstaNoAr and (G_ActiveHinoPresenter = Self) then
+    Result := FLiveSlideIdx
+  else
+    Result := FSelSlideIdx;
+end;
+
+function TFormApresentadorHino.ObterThumbnailSlide(AIdx: Integer): TBitmap;
+begin
+  if (FThumbBmps <> nil) and (AIdx >= 0) and (AIdx < FThumbBmps.Count) then
+    Result := TBitmap(FThumbBmps[AIdx])
+  else
+    Result := nil;
+end;
+
+procedure TFormApresentadorHino.MiniplayerIrParaSlide(AIdx: Integer; AForcarProjetarNoAr: Boolean);
+begin
+  if (FPres = nil) or (FPres.SlideCount = 0) then Exit;
+  G_LastFocusedPresenter := Self;
+  if AForcarProjetarNoAr or (FEstaNoAr and (G_ActiveHinoPresenter = Self)) then
+    ProjetarSlideNoTelao(AIdx, True)
+  else
+    IrParaSlidePorModo(AIdx, True);
+end;
+
+procedure TFormApresentadorHino.MiniplayerAvancarSlide;
+var
+  Idx: Integer;
+begin
+  if (FPres = nil) or (FPres.SlideCount = 0) then Exit;
+  G_LastFocusedPresenter := Self;
+  Idx := SlideAtivoIndex;
+  if Idx + 1 < FPres.SlideCount then
+    IrParaSlidePorModo(Idx + 1, True);
+end;
+
+procedure TFormApresentadorHino.MiniplayerVoltarSlide;
+var
+  Idx: Integer;
+begin
+  if (FPres = nil) or (FPres.SlideCount = 0) then Exit;
+  G_LastFocusedPresenter := Self;
+  Idx := SlideAtivoIndex;
+  if Idx > 0 then
+    IrParaSlidePorModo(Idx - 1, True);
+end;
+
+procedure TFormApresentadorHino.MiniplayerPularCoro;
+var
+  CoroIdx: Integer;
+begin
+  if (FPres = nil) or (FPres.SlideCount = 0) then Exit;
+  G_LastFocusedPresenter := Self;
+  CoroIdx := FPres.EncontrarProximoCoro(SlideAtivoIndex);
+  if CoroIdx >= 0 then
+    IrParaSlidePorModo(CoroIdx, True);
+end;
+
+procedure TFormApresentadorHino.MiniplayerAlternarBlackout;
+begin
+  G_LastFocusedPresenter := Self;
+  if FEstaNoAr and (G_ActiveHinoPresenter = Self) then
+  begin
+    FBlackout := not FBlackout;
+    ProjetarSlideNoTelao(FLiveSlideIdx, False);
+  end;
+end;
+
+procedure TFormApresentadorHino.MiniplayerAlternarSoFundo;
+begin
+  G_LastFocusedPresenter := Self;
+  if FEstaNoAr and (G_ActiveHinoPresenter = Self) then
+  begin
+    FFundoLimpo := not FFundoLimpo;
+    ProjetarSlideNoTelao(FLiveSlideIdx, True);
+  end;
+end;
+
+procedure TFormApresentadorHino.MiniplayerAlternarFtb;
+begin
+  G_LastFocusedPresenter := Self;
+  if ProjectionManagerAtivo then
+    ProjectionManager.AlternarFadeToBlack(400);
+  AtualizarCabecalhoEControles;
+  MiniplayerHinoSincronizar;
+end;
+
+procedure TFormApresentadorHino.MiniplayerPararTelao;
+begin
+  G_LastFocusedPresenter := Self;
+  EncerrarProjecaoTelao;
+  MiniplayerHinoSincronizar;
+end;
+
+function TFormApresentadorHino.MontarPayloadGcSlide(ASlideIdx: Integer): TGtTitlePayload;
+var
+  SlideCur: THinoDeckSlide;
+  I: Integer;
+  LinhasTxt: string;
+begin
+  Result := DefaultGtTitlePayload(gtkHinoLetra);
+  if (FPres <> nil) and (Trim(FPres.Numero) <> '') then
+    Result.Headline := 'Hino ' + Trim(FPres.Numero) + ' - ' + Trim(FPres.Titulo)
+  else if FPres <> nil then
+    Result.Headline := Trim(FPres.Titulo);
+
+  LinhasTxt := '';
+  if FPres <> nil then
+  begin
+    SlideCur := FPres.ObterSlide(ASlideIdx);
+    if SlideCur <> nil then
+    begin
+      for I := 0 to SlideCur.Linhas.Count - 1 do
+      begin
+        if Trim(SlideCur.Linhas[I]) <> '' then
+        begin
+          if LinhasTxt <> '' then LinhasTxt := LinhasTxt + ' / ';
+          LinhasTxt := LinhasTxt + Trim(SlideCur.Linhas[I]);
+        end;
+      end;
+      if LinhasTxt = '' then
+      begin
+        if SlideCur.Kind = hskBlankFinal then
+          LinhasTxt := Trim(FPres.Hinario)
+        else
+          LinhasTxt := SlideCur.RotuloCurto;
+      end;
+    end;
+  end;
+  Result.Subhead := LinhasTxt;
+end;
+
+procedure TFormApresentadorHino.PublicarOverlayGcSeAtivo;
+var
+  Payload: TGtTitlePayload;
+begin
+  if (not FOverlayGcAtivo) or (FPres = nil) then Exit;
+  Payload := MontarPayloadGcSlide(SlideAtivoIndex);
+  ProjectionManager.ExibirTituloOverlayGT(3, Payload, ObterMonitorAlvo);
+end;
+
+procedure TFormApresentadorHino.btnOverlayGcClick(Sender: TObject);
+begin
+  AlternarOverlayGcRemoto;
+  FocarParaAtalhos;
+end;
+
+function TFormApresentadorHino.OverlayGcAtivo: Boolean;
+begin
+  Result := FOverlayGcAtivo and ProjectionManagerAtivo and ProjectionManager.OverlayAtivo(3);
+end;
+
+procedure TFormApresentadorHino.ProximoSlideRemoto;
+begin
+  MiniplayerAvancarSlide;
+end;
+
+procedure TFormApresentadorHino.SlideAnteriorRemoto;
+begin
+  MiniplayerVoltarSlide;
+end;
+
+procedure TFormApresentadorHino.AlternarOverlayGcRemoto;
+var
+  Payload: TGtTitlePayload;
+begin
+  if (FPres = nil) or (FPres.SlideCount = 0) then Exit;
+  G_LastFocusedPresenter := Self;
+  if FOverlayGcAtivo and ProjectionManagerAtivo and ProjectionManager.OverlayAtivo(3) then
+  begin
+    FOverlayGcAtivo := False;
+    ProjectionManager.DesativarOverlay(3);
+  end
+  else
+  begin
+    Payload := MontarPayloadGcSlide(SlideAtivoIndex);
+    FOverlayGcAtivo := True;
+    ProjectionManager.ExibirTituloOverlayGT(3, Payload, ObterMonitorAlvo);
+    RegistrarHistoricoCulto('HINO', 'PROJETOU_HINO', Payload.Headline,
+      Trim('GC Ovl 3 Ao Vivo | Slide ' + IntToStr(SlideAtivoIndex + 1) + '/' + IntToStr(FPres.SlideCount)),
+      Payload.Subhead, FPres.IdHino, FPres.CaminhoPPTXResolvido);
+  end;
+  AtualizarCabecalhoEControles;
+end;
+
+procedure TFormApresentadorHino.AtualizarBotoesAtemDsk;
+begin
+  AplicarEstadoVisualBotaoAtemDsk(FBtnAtemDsk, FBtnAtemDskOnAir,
+    (pnlControlesPalco <> nil) and (pnlControlesPalco.ClientWidth < 340), 'F8');
+end;
+
+procedure TFormApresentadorHino.OnAtemEstadoAlterado(Sender: TObject);
+begin
+  if csDestroying in ComponentState then Exit;
+  AtualizarBotoesAtemDsk;
+end;
+
+procedure TFormApresentadorHino.btnAtemDskClick(Sender: TObject);
+begin
+  AtemSwitcher.ExecutarBotaoPrincipal(Self);
+  AtualizarBotoesAtemDsk;
+  FocarParaAtalhos;
+end;
+
+procedure TFormApresentadorHino.btnAtemDskOnAirClick(Sender: TObject);
+begin
+  if AtemSwitcher.EstaConectado then
+    AtemSwitcher.AlternarDSKOnAir
+  else
+    EditarConfigAtemModal(Self);
+  AtualizarBotoesAtemDsk;
+  FocarParaAtalhos;
 end;
 
 initialization

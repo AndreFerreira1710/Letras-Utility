@@ -1796,7 +1796,22 @@ var
   L: TCamadaBiblia;
   Passo: Double;
 begin
-  if ActiveControl is TCustomEdit then Exit;
+  if Key = VK_ESCAPE then
+  begin
+    Key := 0;
+    ModalResult := mrCancel;
+    Exit;
+  end;
+  if (ssCtrl in Shift) and (Key = Ord('S')) then
+  begin
+    Key := 0;
+    btnSalvarAplicarClick(nil);
+    Exit;
+  end;
+
+  if (ActiveControl is TCustomEdit) or (ActiveControl is TCustomComboBox) or
+     (ActiveControl is TCustomListBox) then
+    Exit;
 
   L := CamadaSelecionada;
   if (L = nil) or L.Bloqueada then Exit;

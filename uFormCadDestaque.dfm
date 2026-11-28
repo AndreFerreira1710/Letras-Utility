@@ -5,9 +5,9 @@ object FormCadDestaque: TFormCadDestaque
   Caption = 'Anota'#231#245'es dos Destaques do Culto'
   ClientHeight = 762
   ClientWidth = 1247
-  Color = 16579320
+  Color = 2892321
   Font.Charset = DEFAULT_CHARSET
-  Font.Color = clWindowText
+  Font.Color = 15923448
   Font.Height = -12
   Font.Name = 'Inter'
   Font.Style = []
@@ -25,9 +25,9 @@ object FormCadDestaque: TFormCadDestaque
     Width = 1247
     Height = 65
     Align = alTop
-    Color = 15984080
+    Color = 2694942
     Font.Charset = DEFAULT_CHARSET
-    Font.Color = clWindowText
+    Font.Color = 15923448
     Font.Height = -12
     Font.Name = 'Segoe UI'
     Font.Style = []
@@ -45,11 +45,12 @@ object FormCadDestaque: TFormCadDestaque
       Height = 21
       Caption = 'ANOTA'#199#213'ES DO CULTO (DESTAQUES)'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = 2758415
+      Font.Color = 16356285
       Font.Height = -16
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      LabelStyle = wlsCustom
     end
     object lblSubTitulo: TWebLabel
       Left = 24
@@ -60,11 +61,12 @@ object FormCadDestaque: TFormCadDestaque
         'Selecione um snippet de culto ou anote livremente os principais ' +
         'destaques do culto atual.'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = 9139300
+      Font.Color = 13207672
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
+      LabelStyle = wlsCustom
     end
     object btnGerenciarSnippets: TWebButton
       Left = 1043
@@ -72,10 +74,10 @@ object FormCadDestaque: TFormCadDestaque
       Width = 180
       Height = 40
       Anchors = [akTop, akRight]
-      ButtonStyle = wbsGhostBlue
+      ButtonStyle = wbsDarkSlate
       Caption = 'Gerenciar Snippets...'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 15923448
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
@@ -90,9 +92,9 @@ object FormCadDestaque: TFormCadDestaque
     Width = 1247
     Height = 637
     Align = alClient
-    Color = clWhite
+    Color = 2892321
     Font.Charset = DEFAULT_CHARSET
-    Font.Color = clWindowText
+    Font.Color = 15923448
     Font.Height = -12
     Font.Name = 'Segoe UI'
     Font.Style = []
@@ -110,11 +112,12 @@ object FormCadDestaque: TFormCadDestaque
       Height = 15
       Caption = 'Snippets de Cultos:'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 15923448
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      LabelStyle = wlsCustom
     end
     object lblSubSnippet: TWebLabel
       Left = 456
@@ -125,11 +128,12 @@ object FormCadDestaque: TFormCadDestaque
         '(Selecione um modelo para preencher os destaques automaticamente' +
         ')'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = 9139300
+      Font.Color = 13207672
       Font.Height = -11
       Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
+      LabelStyle = wlsCustom
     end
     object lblCampoTitulo: TWebLabel
       Left = 24
@@ -138,11 +142,12 @@ object FormCadDestaque: TFormCadDestaque
       Height = 15
       Caption = 'T'#237'tulo do Culto:'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = 2758415
+      Font.Color = 16640395
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      LabelStyle = wlsCustom
     end
     object lblCampoPregador: TWebLabel
       Left = 440
@@ -151,11 +156,12 @@ object FormCadDestaque: TFormCadDestaque
       Height = 15
       Caption = 'Pregador / Obreiro:'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 16356285
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      LabelStyle = wlsCustom
     end
     object lblCampoDestaques: TWebLabel
       Left = 24
@@ -164,11 +170,12 @@ object FormCadDestaque: TFormCadDestaque
       Height = 15
       Caption = 'Destaques e Anota'#231#245'es:'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 16640395
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      LabelStyle = wlsCustom
     end
     object lblAtalhosVSCode: TWebLabel
       Left = 175
@@ -182,11 +189,12 @@ object FormCadDestaque: TFormCadDestaque
         '[Shift+Alt+Seta] Duplicar  |  [Ctrl+B] Negrito  |  [Ctrl+F] Localizar' +
         '  |  [Clique aqui p/ ver todos]'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = 8947848
+      Font.Color = 16640395
       Font.Height = -11
       Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
+      LabelStyle = wlsCustom
       OnClick = lblAtalhosVSCodeClick
     end
     object WebLabel1: TWebLabel
@@ -196,11 +204,12 @@ object FormCadDestaque: TFormCadDestaque
       Height = 15
       Caption = 'Tam. Fonte:'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 15923448
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      LabelStyle = wlsCustom
     end
     object cboSnippets: TWebComboBox
       Left = 148
@@ -208,10 +217,10 @@ object FormCadDestaque: TFormCadDestaque
       Width = 296
       Height = 23
       Style = csDropDownList
-      Color = clWhite
+      Color = 3549736
       Ctl3D = False
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 15923448
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = []
@@ -228,9 +237,9 @@ object FormCadDestaque: TFormCadDestaque
       Height = 25
       DataField = 'TITULO'
       DataSource = dsDestaque
-      Color = clWhite
+      Color = 3549736
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 15923448
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = []
@@ -246,9 +255,9 @@ object FormCadDestaque: TFormCadDestaque
       DataField = 'PREGADOR'
       DataSource = dsDestaque
       Anchors = [akLeft, akTop, akRight]
-      Color = clWhite
+      Color = 3549736
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 15923448
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = []
@@ -264,9 +273,9 @@ object FormCadDestaque: TFormCadDestaque
       DataField = 'DESCRICAO'
       DataSource = dsDestaque
       Anchors = [akLeft, akTop, akRight, akBottom]
-      Color = clWhite
+      Color = 3549736
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 15923448
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = []
@@ -281,10 +290,10 @@ object FormCadDestaque: TFormCadDestaque
       Top = 19
       Width = 97
       Height = 21
-      Color = clWhite
+      Color = 3549736
       Ctl3D = False
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 15923448
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = []
@@ -301,9 +310,9 @@ object FormCadDestaque: TFormCadDestaque
     Width = 1247
     Height = 60
     Align = alBottom
-    Color = 15984080
+    Color = 2694942
     Font.Charset = DEFAULT_CHARSET
-    Font.Color = clWindowText
+    Font.Color = 15923448
     Font.Height = -12
     Font.Name = 'Segoe UI'
     Font.Style = []
@@ -321,11 +330,12 @@ object FormCadDestaque: TFormCadDestaque
       Height = 15
       Caption = 'Pronto para edi'#231#227'o dos destaques.'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = 5395026
+      Font.Color = 13207672
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
+      LabelStyle = wlsCustom
     end
     object btnSalvar: TWebButton
       Left = 923
@@ -350,11 +360,11 @@ object FormCadDestaque: TFormCadDestaque
       Width = 140
       Height = 36
       Anchors = [akTop, akRight]
-      ButtonStyle = wbsSecondary
+      ButtonStyle = wbsDarkSlate
       Cancel = True
       Caption = 'Fechar Aba'
       Font.Charset = DEFAULT_CHARSET
-      Font.Color = clWindowText
+      Font.Color = 15923448
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]

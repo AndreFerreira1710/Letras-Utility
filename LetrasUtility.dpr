@@ -1,6 +1,7 @@
 program LetrasUtility;
 
 {$APPTYPE GUI}
+{$SetPEFlags $20} // IMAGE_FILE_LARGE_ADDRESS_AWARE (libera 4 GB VA no Windows 64-bit)
 
 uses
   Windows,
@@ -8,6 +9,7 @@ uses
   Forms,
   Controls,
   uCriptografia in 'uCriptografia.pas',
+  uMediaNetCache in 'uMediaNetCache.pas',
   uDirectShowPlayer in 'uDirectShowPlayer.pas',
   udmDados in 'udmDados.pas' {dmDados: TDataModule},
   uFormLogin in 'uFormLogin.pas' {FormLogin},
@@ -20,6 +22,8 @@ uses
   uFormMaterias in 'uFormMaterias.pas' {FormMaterias},
   uFormExibicao in 'uFormExibicao.pas' {FormExibicao},
   uFormDestaques in 'uFormDestaques.pas' {FormDestaques},
+  uVSCodeThemeConfig in 'uVSCodeThemeConfig.pas',
+  uVSCodeEditorWidgets in 'uVSCodeEditorWidgets.pas',
   uFormCadDestaque in 'uFormCadDestaque.pas' {FormCadDestaque},
   uFormSnippetsCultos in 'uFormSnippetsCultos.pas' {FormSnippetsCultos},
   uFormConfiguracoes in 'uFormConfiguracoes.pas' {FormConfiguracoes},
@@ -59,11 +63,20 @@ uses
   uShortcutsMidi in 'uShortcutsMidi.pas',
   uPtzControl in 'uPtzControl.pas',
   uVMixDialogs in 'uVMixDialogs.pas',
+  uWebBrowserEngine in 'uWebBrowserEngine.pas',
   uProjectionManager in 'uProjectionManager.pas',
   uTextoUtils in 'uTextoUtils.pas',
   uDtSearchEngine in 'uDtSearchEngine.pas',
   uHinoParser in 'uHinoParser.pas',
-  uFormAgendaCulto in 'uFormAgendaCulto.pas' {FormAgendaCulto};
+  uFormAgendaCulto in 'uFormAgendaCulto.pas' {FormAgendaCulto},
+  uImagemAssociacaoIPC in 'uImagemAssociacaoIPC.pas',
+  uFormVisualizadorImagens in 'uFormVisualizadorImagens.pas' {FormVisualizadorImagens},
+  uFormMiniplayerHino in 'uFormMiniplayerHino.pas',
+  uHistoricoCultoService in 'uHistoricoCultoService.pas',
+  uFormHistoricoCulto in 'uFormHistoricoCulto.pas',
+  uApiMobileService in 'uApiMobileService.pas',
+  uFormStatusApiMobile in 'uFormStatusApiMobile.pas',
+  uAtemSwitcher in 'uAtemSwitcher.pas';
 
 {$R *.res}
 

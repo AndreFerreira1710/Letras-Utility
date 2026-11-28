@@ -40,6 +40,7 @@ type
   TCaptureDeviceArray = array of TCaptureDeviceInfo;
 
 function ListarCamerasDirectShow(out ADevices: TCaptureDeviceArray): Integer;
+function ListarMicrofonesDirectShow(out ADevices: TCaptureDeviceArray): Integer;
 function CriarFiltroCameraDirectShow(const ADeviceSpec: string; out AFilter: IUnknown): Boolean;
 function ListarJanelasVisiveis(out AWindows: TCaptureDeviceArray; const AExcludeHwnd: HWND = 0): Integer;
 function ListarMonitoresDisponiveis(out AMonitors: TCaptureDeviceArray): Integer;
@@ -77,7 +78,8 @@ begin
   Result := Assigned(G_PrintWindow);
 end;
 
-function ListarCamerasDirectShow(out ADevices: TCaptureDeviceArray): Integer;
+function ListarDispositivosDirectShowPorCategoria(const ACategory: TGUID;
+  const APrefix: string; out ADevices: TCaptureDeviceArray): Integer;
 var
   DevEnum: ICreateDevEnum;
   EnumMon: IEnumMoniker;
@@ -97,7 +99,7 @@ begin
       IID_ICreateDevEnum, DevEnum)) or (DevEnum = nil) then
       Exit;
 
-    if DevEnum.CreateClassEnumerator(CLSID_VideoInputDeviceCategory, EnumMon, 0) <> S_OK then
+    if DevEnum.CreateClassEnumerator(ACategory, EnumMon, 0) <> S_OK then
       Exit;
 
     if EnumMon = nil then Exit;
@@ -136,7 +138,7 @@ begin
         end;
 
         if FN = '' then
-          FN := Format('Camera %d', [Result + 1]);
+          FN := Format('%s %d', [APrefix, Result + 1]);
 
         SetLength(ADevices, Result + 1);
         ADevices[Result].FriendlyName := FN;
@@ -152,6 +154,16 @@ begin
   except
     // Hardware de captura pode estar bloqueado por outro processo
   end;
+end;
+
+function ListarCamerasDirectShow(out ADevices: TCaptureDeviceArray): Integer;
+begin
+  Result := ListarDispositivosDirectShowPorCategoria(CLSID_VideoInputDeviceCategory, 'Camera', ADevices);
+end;
+
+function ListarMicrofonesDirectShow(out ADevices: TCaptureDeviceArray): Integer;
+begin
+  Result := ListarDispositivosDirectShowPorCategoria(CLSID_AudioInputDeviceCategory, 'Microfone', ADevices);
 end;
 
 function CriarFiltroCameraDirectShow(const ADeviceSpec: string; out AFilter: IUnknown): Boolean;
@@ -348,6 +360,8 @@ begin
   S := Trim(ASpec);
   if SameText(Copy(S, 1, 9), 'JANELA://') then
     S := Trim(Copy(S, 10, MaxInt));
+  if SameText(Copy(S, 1, 5), 'HWND:') or SameText(Copy(S, 1, 5), 'HWND=') then
+    S := Trim(Copy(S, 6, MaxInt));
   if S = '' then Exit;
 
   if TryStrToInt64(S, Num) then
@@ -446,7 +460,10 @@ begin
   S := Trim(ASpec);
   if SameText(Copy(S, 1, 7), 'TELA://') then
   begin
-    MonIdx := StrToIntDef(Copy(S, 8, MaxInt), 0);
+    S := Trim(Copy(S, 8, MaxInt));
+    if SameText(Copy(S, 1, 8), 'MONITOR:') then
+      S := Trim(Copy(S, 9, MaxInt));
+    MonIdx := StrToIntDef(S, 0);
     Result := CapturarMonitorParaBitmap(MonIdx, ABmp);
   end
   else if SameText(Copy(S, 1, 9), 'JANELA://') then

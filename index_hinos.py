@@ -18,6 +18,8 @@ def resolve_firebird_config():
     fb_pass = os.environ.get("FB_PASSWORD") or os.environ.get("ISC_PASSWORD") or cfg.get("FIREBIRD", "Senha", fallback="").strip()
     if not fb_user or not fb_pass:
         raise RuntimeError("Configure FB_USER/FB_PASSWORD ou a secao [FIREBIRD] em LetrasConfig.ini antes de executar.")
+    if fb_pass.startswith(("DPAPI:", "ENC:")):
+        raise RuntimeError("Senha Firebird em LetrasConfig.ini esta protegida (DPAPI/ENC). Defina FB_PASSWORD no ambiente antes de executar.")
 
     isql_exe = (
         os.environ.get("ISQL_EXE")
@@ -104,9 +106,8 @@ def main():
     print(f"Total de arquivos encontrados: {len(all_files)}")
 
     sql_lines = [
-        f"CONNECT '{db_target}';",
-        "DELETE FROM HINOS;",
-        "COMMIT;"
+        "SET NAMES UTF8;",
+        f"CONNECT '{db_target}';"
     ]
 
     count = 0
@@ -148,9 +149,10 @@ def main():
             creator = "Desconhecido"
             
         sql_lines.append(
-            f"INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) "
+            f"UPDATE OR INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) "
             f"VALUES ('{clean_sql(numero[:10])}', '{clean_sql(titulo[:150])}', '{clean_sql(creator[:150])}', "
-            f"'{clean_sql(rel_folder[:150])}', '{clean_sql(rel_path[:300])}', '{clean_sql(lyrics)}');"
+            f"'{clean_sql(rel_folder[:150])}', '{clean_sql(rel_path[:300])}', '{clean_sql(lyrics)}') "
+            f"MATCHING (CAMINHO_ARQUIVO);"
         )
         count += 1
         

@@ -14,7 +14,7 @@ uses
   uVMixContracts, uGtTitler;
 
 type
-  TProgramOwner = (poNone, poHino, poBiblia, poMensagem, poMateria);
+  TProgramOwner = (poNone, poHino, poBiblia, poMensagem, poMateria, poImagem);
 
   TExibicaoEncerradaEvent = procedure(Sender: TObject; ANovoDono: TProgramOwner) of object;
   TStudioActionHandler = procedure(const AAcao, AParam: string) of object;
@@ -54,6 +54,8 @@ type
     { Overlays 1..4 (independentes do dono de Program) }
     function OverlayAtivo(ACanal: Integer): Boolean;
     function TituloOverlay(ACanal: Integer): string;
+    procedure ExibirTituloOverlayGT(ACanal: Integer; const APayload: TGtTitlePayload;
+      AMonitorPreferido: Integer = -1);
     function AlternarTituloOverlayGT(ACanal: Integer; const APayload: TGtTitlePayload;
       AMonitorPreferido: Integer = -1): Boolean;
     procedure DesativarOverlay(ACanal: Integer);
@@ -71,6 +73,7 @@ type
   end;
 
 function ProjectionManager: TProjectionManager;
+function ProjectionManagerAtivo: Boolean;
 
 implementation
 
@@ -79,6 +82,12 @@ uses
 
 var
   G_ProjectionManager: TProjectionManager = nil;
+  G_ProjectionFinalized: Boolean = False;
+
+function ProjectionManagerAtivo: Boolean;
+begin
+  Result := (G_ProjectionManager <> nil) and (not G_ProjectionFinalized);
+end;
 
 function ProjectionManager: TProjectionManager;
 begin
@@ -204,7 +213,7 @@ begin
     begin
       FormExibicao.OnKeyDownExibicao := nil;
       FormExibicao.PararExibicao(not AManterOverlays);
-      if FormExibicao.Visible then
+      if (not (csDestroying in FormExibicao.ComponentState)) and FormExibicao.Visible then
         FormExibicao.Hide;
     end;
   finally
@@ -284,19 +293,11 @@ begin
     Result := '';
 end;
 
-function TProjectionManager.AlternarTituloOverlayGT(ACanal: Integer;
-  const APayload: TGtTitlePayload; AMonitorPreferido: Integer): Boolean;
+procedure TProjectionManager.ExibirTituloOverlayGT(ACanal: Integer;
+  const APayload: TGtTitlePayload; AMonitorPreferido: Integer);
 var
   MonAlvo: Integer;
 begin
-  Result := False;
-  if (FormExibicao <> nil) and FormExibicao.OverlayCanalAtivo(ACanal) and
-     SameText(FormExibicao.TituloOverlayCanal(ACanal), APayload.Headline) then
-  begin
-    FormExibicao.DesativarOverlayCanal(ACanal);
-    Exit;
-  end;
-
   if FormExibicao = nil then
     Application.CreateForm(TFormExibicao, FormExibicao);
 
@@ -311,6 +312,20 @@ begin
   end;
 
   FormExibicao.ExibirTituloOverlayGT(ACanal, APayload);
+end;
+
+function TProjectionManager.AlternarTituloOverlayGT(ACanal: Integer;
+  const APayload: TGtTitlePayload; AMonitorPreferido: Integer): Boolean;
+begin
+  Result := False;
+  if (FormExibicao <> nil) and FormExibicao.OverlayCanalAtivo(ACanal) and
+     SameText(FormExibicao.TituloOverlayCanal(ACanal), APayload.Headline) then
+  begin
+    FormExibicao.DesativarOverlayCanal(ACanal);
+    Exit;
+  end;
+
+  ExibirTituloOverlayGT(ACanal, APayload, AMonitorPreferido);
   Result := True;
 end;
 
@@ -333,7 +348,9 @@ end;
 
 procedure TProjectionManager.UnregisterStudioHandler(AHandler: TStudioActionHandler);
 begin
-  if (@AHandler = nil) or (@FStudioActionHandler = @AHandler) then
+  if (TMethod(AHandler).Code = nil) or
+     ((TMethod(FStudioActionHandler).Code = TMethod(AHandler).Code) and
+      (TMethod(FStudioActionHandler).Data = TMethod(AHandler).Data)) then
     FStudioActionHandler := nil;
 end;
 
@@ -359,7 +376,7 @@ begin
   end
   else if Acao = 'REC_TOGGLE' then
   begin
-    if StreamRecorderEngine.EstaAtivo then
+    if StreamRecorderAtivo and StreamRecorderEngine.EstaAtivo then
       StreamRecorderEngine.Parar;
   end;
 end;
@@ -367,6 +384,7 @@ end;
 initialization
 
 finalization
+  G_ProjectionFinalized := True;
   FreeAndNil(G_ProjectionManager);
 
 end.

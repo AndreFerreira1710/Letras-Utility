@@ -463,6 +463,7 @@ type
     dsVersiculos: TIB_DataSource;
 
     dlgSalvarEstudo: TSaveDialog;
+    btnEscondeProjetor: TWebButton;
 
     procedure FormCreate(Sender: TObject);
 
@@ -520,6 +521,7 @@ type
 
     procedure btnFixarFilaClick(Sender: TObject);
     procedure btnLowerThirdOvl3Click(Sender: TObject);
+    procedure btnAddAgendaClick(Sender: TObject);
 
     procedure btnLimparRoteiroClick(Sender: TObject);
 
@@ -533,7 +535,8 @@ type
 
       Shift: TShiftState);
 
-    procedure grdLivrosCellClick(Sender: TObject; ACol, ARow: Integer);
+    procedure grdLivrosCellClick(Sender: TObject; ACol, ARow: Longint;
+               AButton: TMouseButton; AShift: TShiftState);
 
     procedure grdLivrosKeyDown(Sender: TObject; var Key: Word;
 
@@ -681,6 +684,7 @@ type
     procedure btnEstudoExportarRTFClick(Sender: TObject);
 
     procedure btnEstudoProjetarItemClick(Sender: TObject);
+    procedure btnEscondeProjetorClick(Sender: TObject);
 
   private
 
@@ -721,7 +725,9 @@ type
     FPreviewVersiculo: Integer;
 
     FPreviewTexto: string;
+    FPreviewMsgId: Integer;
     FBtnLowerThirdOvl3: TWebButton;
+    FBtnAddAgenda: TWebButton;
 
 
 
@@ -742,6 +748,7 @@ type
     FProgVersiculo: Integer;
 
     FProgTexto: string;
+    FProgMsgId: Integer;
 
 
 
@@ -872,6 +879,8 @@ type
 
     function CalcularAlturaItemIA(const ATexto: string): Integer;
     procedure RecalcularAlturasResultadosIA;
+    procedure ProjetarBitmapTelaoSuave(ABitmap: TBitmap; AAtivarJanelaTelao: Boolean);
+    procedure AjustarSwitcherStudio;
 
   public
 
@@ -879,7 +888,7 @@ type
 
     procedure DefinirItemPreview(const ARef, ATest, ALivro: string;
 
-      ACap, AVers: Integer; const ATexto: string);
+      ACap, AVers: Integer; const ATexto: string; AMsgId: Integer = 0);
 
     procedure ProjetarPreviewAtual(AAtivarJanelaTelao: Boolean = False);
 
@@ -889,9 +898,9 @@ type
 
       const AParFoco: Integer; const AResumo: string = '');
 
-    procedure AbrirEstudoPorID(AIdEstudo: Integer);
+    procedure AbrirEstudoPorID(AIdEstudo: Integer; AProjetar: Boolean = False);
     procedure AbrirReferenciaBiblia(const ARef: string; AProjetar: Boolean = False);
-    procedure AbrirMensagemWmbPorID(AIdMsg: Integer; AParFoco: Integer = 1);
+    procedure AbrirMensagemWmbPorID(AIdMsg: Integer; AParFoco: Integer = 1; AProjetar: Boolean = False);
 
   end;
 
@@ -911,7 +920,8 @@ uses
 
   Math, udmDados, uFormExibicao, uFormEditorBiblia, uWebDialog, uAtualizaRelease, uFormSelecaoParagrafosMsg,
 
-  uFormAguarde, uImportadorMensagens, uVMixContracts, uGtTitler, uTextoUtils;
+  uFormAguarde, uImportadorMensagens, uVMixContracts, uGtTitler, uTextoUtils, uTransicao,
+  uHistoricoCultoService, uFormAgendaCulto;
 
 type
   TWmbIAResultPayload = class
@@ -947,8 +957,8 @@ end;
 
 procedure TBuscaWmbIAThread.Execute;
 var
-  TmpDir, QueryFile, OutJson, CmdLine: string;
-  SLQuery, SLOut: TStringList;
+  TmpDir, QueryFile, OutJson, KeyFile, CmdLine: string;
+  SLQuery, SLOut, SLKey: TStringList;
   SI: TStartupInfo;
   PI: TProcessInformation;
   WaitRes, ElapsedMs: DWORD;
@@ -961,6 +971,7 @@ begin
   TmpDir := IncludeTrailingPathDelimiter(TmpDir);
   QueryFile := TmpDir + Format('ia_wmb_q_%d_%d.txt', [GetCurrentProcessId, GetTickCount]);
   OutJson := TmpDir + Format('ia_wmb_r_%d_%d.json', [GetCurrentProcessId, GetTickCount]);
+  KeyFile := '';
 
   try
     try
@@ -973,6 +984,18 @@ begin
       end;
 
       CmdLine := Format('python.exe "%s" -q "%s" -o "%s"', [FPyScript, QueryFile, OutJson]);
+      if Trim(udmDados.G_GeminiApiKey) <> '' then
+      begin
+        KeyFile := TmpDir + Format('ia_wmb_k_%d_%d.key', [GetCurrentProcessId, GetTickCount]);
+        SLKey := TStringList.Create;
+        try
+          SLKey.Text := Trim(udmDados.G_GeminiApiKey);
+          SLKey.SaveToFile(KeyFile);
+        finally
+          SLKey.Free;
+        end;
+        CmdLine := CmdLine + Format(' --key-file "%s"', [KeyFile]);
+      end;
       FillChar(SI, SizeOf(SI), 0);
       SI.cb := SizeOf(SI);
       SI.dwFlags := STARTF_USESHOWWINDOW;
@@ -1040,6 +1063,8 @@ begin
       SysUtils.DeleteFile(QueryFile);
     if FileExists(OutJson) then
       SysUtils.DeleteFile(OutJson);
+    if (KeyFile <> '') and FileExists(KeyFile) then
+      SysUtils.DeleteFile(KeyFile);
   end;
 
   if IsWindow(FOwnerWnd) then
@@ -1584,22 +1609,31 @@ begin
 
   lbItensEstudo.DoubleBuffered := True;
   lbResultadosIA.DoubleBuffered := True;
-  if pnlStudioDeck <> nil then
-    pnlStudioDeck.Height := 244;
   if (pnlCenterSwitcher <> nil) and (FBtnLowerThirdOvl3 = nil) then
   begin
     FBtnLowerThirdOvl3 := TWebButton.Create(Self);
+    FBtnLowerThirdOvl3.Name := 'btnLowerThirdOvl3';
     FBtnLowerThirdOvl3.Parent := pnlCenterSwitcher;
-    FBtnLowerThirdOvl3.Left := 12;
-    FBtnLowerThirdOvl3.Top := 180;
-    FBtnLowerThirdOvl3.Width := 172;
-    FBtnLowerThirdOvl3.Height := 28;
     FBtnLowerThirdOvl3.ButtonStyle := wbsAmber;
     FBtnLowerThirdOvl3.Caption := 'Lower-Third Ovl 3';
+    FBtnLowerThirdOvl3.Hint := 'Exibe ou alterna o verso/citaï¿½ï¿½o atual em Lower-Third no Overlay 3 (vMix)';
+    FBtnLowerThirdOvl3.ShowHint := True;
     FBtnLowerThirdOvl3.OnClick := btnLowerThirdOvl3Click;
-    if lblAtalhosHint <> nil then
-      lblAtalhosHint.Top := 212;
+    if chkSincronizarTelao <> nil then
+      FBtnLowerThirdOvl3.TabOrder := chkSincronizarTelao.TabOrder + 1;
   end;
+  if (pnlCenterSwitcher <> nil) and (FBtnAddAgenda = nil) then
+  begin
+    FBtnAddAgenda := TWebButton.Create(Self);
+    FBtnAddAgenda.Name := 'btnAddAgenda';
+    FBtnAddAgenda.Parent := pnlCenterSwitcher;
+    FBtnAddAgenda.ButtonStyle := wbsGhostBlue;
+    FBtnAddAgenda.Caption := '+ Agenda';
+    FBtnAddAgenda.Hint := 'Adiciona o vers'#237'culo, par'#225'grafo ou estudo atual '#224' Agenda do Culto';
+    FBtnAddAgenda.ShowHint := True;
+    FBtnAddAgenda.OnClick := btnAddAgendaClick;
+  end;
+  AjustarSwitcherStudio;
 
 end;
 
@@ -1613,8 +1647,9 @@ begin
   if FTimerFiltroMsg <> nil then FTimerFiltroMsg.Enabled := False;
   if FTimerFiltroIntMsg <> nil then FTimerFiltroIntMsg.Enabled := False;
 
-  if ProjectionManager.EstaNoArComo(poBiblia, Self) or
-     ProjectionManager.EstaNoArComo(poMensagem, Self) then
+  if ProjectionManagerAtivo and
+     (ProjectionManager.EstaNoArComo(poBiblia, Self) or
+      ProjectionManager.EstaNoArComo(poMensagem, Self)) then
     ProjectionManager.PararProgram(True)
   else if FormExibicao <> nil then
     FormExibicao.OnKeyDownExibicao := nil;
@@ -2058,7 +2093,7 @@ end;
 
 procedure TFormBibliaMens.DefinirItemPreview(const ARef, ATest, ALivro: string;
 
-  ACap, AVers: Integer; const ATexto: string);
+  ACap, AVers: Integer; const ATexto: string; AMsgId: Integer);
 
 begin
 
@@ -2073,6 +2108,7 @@ begin
   FPreviewVersiculo := AVers;
 
   FPreviewTexto := ATexto;
+  FPreviewMsgId := AMsgId;
 
   AtualizarMonitorPreview;
 
@@ -2277,6 +2313,76 @@ end;
 
 
 
+procedure TFormBibliaMens.AjustarSwitcherStudio;
+var
+  PadX, BtnW, BtnH, GapY, NextTop, NeededDeckH: Integer;
+begin
+  if pnlCenterSwitcher = nil then Exit;
+
+  // Usa a geometria ja escalada pela VCL (DPI) dos botoes do DFM para evitar sobreposicao e corte.
+  if btnProjetar <> nil then
+  begin
+    PadX := btnProjetar.Left;
+    BtnW := btnProjetar.Width;
+  end
+  else
+  begin
+    PadX := MulDiv(12, Screen.PixelsPerInch, 96);
+    BtnW := MulDiv(172, Screen.PixelsPerInch, 96);
+  end;
+  if PadX < 8 then PadX := 8;
+  GapY := Max(4, MulDiv(5, Screen.PixelsPerInch, 96));
+
+  if chkSincronizarTelao <> nil then
+  begin
+    chkSincronizarTelao.Left := PadX + 2;
+    chkSincronizarTelao.Width := Max(80, BtnW - 4);
+    NextTop := chkSincronizarTelao.Top + chkSincronizarTelao.Height + GapY;
+  end
+  else if btnFixarFila <> nil then
+    NextTop := btnFixarFila.Top + btnFixarFila.Height + GapY
+  else
+    NextTop := MulDiv(180, Screen.PixelsPerInch, 96);
+
+  if FBtnLowerThirdOvl3 <> nil then
+  begin
+    BtnH := MulDiv(28, Screen.PixelsPerInch, 96);
+    if (btnFixarFila <> nil) and (btnFixarFila.Height > BtnH) then
+      BtnH := btnFixarFila.Height;
+    FBtnLowerThirdOvl3.SetBounds(PadX, NextTop, BtnW, BtnH);
+    if btnFixarFila <> nil then
+      FBtnLowerThirdOvl3.Font.Assign(btnFixarFila.Font);
+    NextTop := FBtnLowerThirdOvl3.Top + FBtnLowerThirdOvl3.Height + GapY;
+  end;
+
+  if FBtnAddAgenda <> nil then
+  begin
+    BtnH := MulDiv(28, Screen.PixelsPerInch, 96);
+    if (btnFixarFila <> nil) and (btnFixarFila.Height > BtnH) then
+      BtnH := btnFixarFila.Height;
+    FBtnAddAgenda.SetBounds(PadX, NextTop, BtnW, BtnH);
+    if btnFixarFila <> nil then
+      FBtnAddAgenda.Font.Assign(btnFixarFila.Font);
+    NextTop := FBtnAddAgenda.Top + FBtnAddAgenda.Height + GapY;
+  end;
+
+  if lblAtalhosHint <> nil then
+  begin
+    lblAtalhosHint.Left := PadX;
+    lblAtalhosHint.Width := BtnW;
+    lblAtalhosHint.Top := NextTop;
+    NextTop := lblAtalhosHint.Top + lblAtalhosHint.Height + Max(6, MulDiv(8, Screen.PixelsPerInch, 96));
+  end
+  else
+    NextTop := NextTop + Max(6, MulDiv(8, Screen.PixelsPerInch, 96));
+
+  pnlCenterSwitcher.Width := PadX * 2 + BtnW;
+
+  NeededDeckH := NextTop + 12;
+  if (pnlStudioDeck <> nil) and pnlStudioDeck.Visible and (pnlStudioDeck.Height <> NeededDeckH) then
+    pnlStudioDeck.Height := NeededDeckH;
+end;
+
 procedure TFormBibliaMens.AjustarLayoutStudio;
 
 var
@@ -2389,7 +2495,8 @@ begin
 
   begin
 
-    SwitcherW := 196;
+    AjustarSwitcherStudio;
+    SwitcherW := pnlCenterSwitcher.Width;
 
     DeckH := pnlStudioDeck.ClientHeight - 12;
 
@@ -2794,14 +2901,11 @@ end;
 
 
 
-procedure TFormBibliaMens.grdLivrosCellClick(Sender: TObject; ACol, ARow: Integer);
-
+procedure TFormBibliaMens.grdLivrosCellClick(Sender: TObject; ACol, ARow: Longint;
+  AButton: TMouseButton; AShift: TShiftState);
 begin
-
   if not qrLivros.IsEmpty then
-
     qrLivrosAfterScroll(qrLivros);
-
 end;
 
 
@@ -3265,6 +3369,21 @@ begin
   AtualizarMonitorProgram;
 end;
 
+procedure TFormBibliaMens.ProjetarBitmapTelaoSuave(ABitmap: TBitmap;
+  AAtivarJanelaTelao: Boolean);
+var
+  Estilo: TVMixTransitionStyle;
+  DurMs: Integer;
+begin
+  if (ABitmap = nil) or (FormExibicao = nil) then Exit;
+  LerTransicaoModuloINI('BIBLIA_APRESENTACAO', vtsFade, 350, Estilo, DurMs);
+  if FormExibicao.Visible and (not FormExibicao.VideoAberto) and
+     (not AAtivarJanelaTelao) and (Estilo <> vtsCut) and (DurMs > 0) then
+    FormExibicao.TransicionarParaBitmap(ABitmap, Estilo, DurMs, False)
+  else
+    FormExibicao.ExibirBitmap(ABitmap, AAtivarJanelaTelao);
+end;
+
 procedure TFormBibliaMens.ProjetarPreviewAtual(AAtivarJanelaTelao: Boolean);
 var
   BmpTelao: TBitmap;
@@ -3279,11 +3398,13 @@ begin
   FProgCapitulo := FPreviewCapitulo;
   FProgVersiculo := FPreviewVersiculo;
   FProgTexto := FPreviewTexto;
+  FProgMsgId := FPreviewMsgId;
 
-  if (pgcBibliaMens <> nil) and
-     ((pgcBibliaMens.ActivePage = tsMensagens) or
-      (pgcBibliaMens.ActivePage = tsBuscaMensagens) or
-      (pgcBibliaMens.ActivePage = tsEstudo)) then
+  if (Pos('WMB', UpperCase(FProgTestamento)) > 0) or
+     ((pgcBibliaMens <> nil) and
+      ((pgcBibliaMens.ActivePage = tsMensagens) or
+       (pgcBibliaMens.ActivePage = tsBuscaMensagens) or
+       (pgcBibliaMens.ActivePage = tsEstudo))) then
     Dono := poMensagem
   else
     Dono := poBiblia;
@@ -3308,7 +3429,7 @@ begin
 
       FProgTexto, False, False);
 
-    FormExibicao.ExibirBitmap(BmpTelao, AAtivarJanelaTelao);
+    ProjetarBitmapTelaoSuave(BmpTelao, AAtivarJanelaTelao);
 
   finally
 
@@ -3319,6 +3440,15 @@ begin
 
 
   AtualizarMonitorProgram;
+
+  if Dono = poBiblia then
+    RegistrarHistoricoCulto('BIBLIA', 'PROJETOU_BIBLIA', FProgRef,
+      Format('Livro: %s | Cap %d:%d (%s)', [FProgNomeLivro, FProgCapitulo, FProgVersiculo, FProgTestamento]),
+      FProgTexto, 0, FProgRef)
+  else
+    RegistrarHistoricoCulto('MENSAGEM', 'PROJETOU_MENSAGEM', FProgRef,
+      Format('Serm'#227'o: %s | Par'#225'grafo #%d (%s)', [FProgNomeLivro, FProgVersiculo, FProgTestamento]),
+      FProgTexto, FProgMsgId, IntToStr(FProgVersiculo));
 
 end;
 
@@ -3560,7 +3690,7 @@ begin
 
         FProgTexto, FBlackoutAtivo, False);
 
-      FormExibicao.ExibirBitmap(BmpTelao, False);
+      ProjetarBitmapTelaoSuave(BmpTelao, False);
 
     finally
 
@@ -3622,7 +3752,7 @@ begin
 
             FProgTexto, FBlackoutAtivo, False);
 
-          FormExibicao.ExibirBitmap(BmpTelao, False);
+          ProjetarBitmapTelaoSuave(BmpTelao, False);
 
         finally
 
@@ -3650,12 +3780,7 @@ begin
   FBlackoutAtivo := False;
   if ProjectionManager.EstaNoArComo(poBiblia, Self) or
      ProjectionManager.EstaNoArComo(poMensagem, Self) then
-    ProjectionManager.PararProgram(True)
-  else if (FormExibicao <> nil) and FormExibicao.Visible then
-  begin
-    FormExibicao.PararExibicao(False);
-    FormExibicao.Hide;
-  end;
+    ProjectionManager.PararProgram(True);
   AtualizarMonitorProgram;
 end;
 
@@ -3689,7 +3814,7 @@ begin
 
       end;
 
-    Ord('B'), Ord('b'):
+    Ord('B'):
 
       begin
 
@@ -3721,7 +3846,7 @@ procedure TFormBibliaMens.FormKeyDown(Sender: TObject; var Key: Word;
 
 begin
 
-  if Key = VK_F4 then
+  if (Key = VK_F4) and (not (ssAlt in Shift)) and (not (ssCtrl in Shift)) then
 
   begin
 
@@ -3757,7 +3882,7 @@ begin
 
   end
 
-  else if (Key in [Ord('B'), Ord('b')]) and (not (ActiveControl is TCustomEdit)) then
+  else if (Key = Ord('B')) and (Shift = []) and (not (ActiveControl is TCustomEdit)) then
 
   begin
 
@@ -5073,11 +5198,11 @@ begin
 
       WebSucesso(Format('Acervo importado com sucesso!'#13#10#13#10 +
 
-        'Total de Sermões gravados: %d'#13#10 +
+        'Total de Sermï¿½es gravados: %d'#13#10 +
 
-        'Total de Parágrafos gravados: %d', [TotalM, TotalP]),
+        'Total de Parï¿½grafos gravados: %d', [TotalM, TotalP]),
 
-        'Importação Concluída');
+        'Importaï¿½ï¿½o Concluï¿½da');
 
       CarregarCatalogoMensagens;
 
@@ -5568,6 +5693,7 @@ begin
     Item.NumParagrafo,
 
     Item.Texto);
+  FPreviewMsgId := Item.IDMensagem;
 
 
 
@@ -5811,7 +5937,27 @@ begin
 
   else if FModoBuscaMsgIdx = 1 then
 
-    SQLStr := SQLStr + ' AND P.TEXTO CONTAINING ' + QuotedStr(Termo);
+    SQLStr := SQLStr + ' AND P.TEXTO CONTAINING ' + QuotedStr(Termo)
+
+  else if (FModoBuscaMsgIdx = 2) and (FPalavrasBuscaMsg.Count > 0) then
+
+  begin
+
+    SQLStr := SQLStr + ' AND (';
+
+    for I := 0 to FPalavrasBuscaMsg.Count - 1 do
+
+    begin
+
+      if I > 0 then SQLStr := SQLStr + ' OR ';
+
+      SQLStr := SQLStr + 'P.TEXTO CONTAINING ' + QuotedStr(FPalavrasBuscaMsg[I]);
+
+    end;
+
+    SQLStr := SQLStr + ')';
+
+  end;
 
 
 
@@ -6098,6 +6244,7 @@ begin
     Item.NumParagrafo,
 
     Item.Texto);
+  FPreviewMsgId := Item.IDMensagem;
 
 
 
@@ -7624,6 +7771,7 @@ begin
     Item.NumParagrafo,
     Item.NumParagrafo,
     Item.Texto);
+  FPreviewMsgId := Item.IDMensagem;
 
   if chkSincronizarTelao.Checked and FTelaoAtivo then
     ProjetarPreviewAtual(False);
@@ -7828,12 +7976,56 @@ begin
     Payload.Headline := Trim(FPreviewNomeLivro);
   Payload.Subhead := StringReplace(Trim(FPreviewTexto), #13#10, ' ', [rfReplaceAll]);
 
-    MonIdx := cboMonitores.ItemIndex;
+  MonIdx := cboMonitores.ItemIndex;
   if MonIdx < 0 then MonIdx := ProjectionManager.ObterMonitorProgram;
-  ProjectionManager.AlternarTituloOverlayGT(3, Payload, MonIdx);
+  if ProjectionManager.AlternarTituloOverlayGT(3, Payload, MonIdx) then
+  begin
+    if Kind = gtkWmbCitacao then
+      RegistrarHistoricoCulto('MENSAGEM', 'PROJETOU_MENSAGEM', Payload.Headline,
+        Format('Lower-Third Ovl 3 | Serm'#227'o: %s | Par'#225'grafo #%d', [FPreviewNomeLivro, FPreviewVersiculo]),
+        FPreviewTexto, FPreviewMsgId, IntToStr(FPreviewVersiculo))
+    else
+      RegistrarHistoricoCulto('BIBLIA', 'PROJETOU_BIBLIA', Payload.Headline,
+        Format('Lower-Third Ovl 3 | %s %d:%d', [FPreviewNomeLivro, FPreviewCapitulo, FPreviewVersiculo]),
+        FPreviewTexto, 0, FPreviewRef);
+  end;
 end;
 
-procedure TFormBibliaMens.AbrirEstudoPorID(AIdEstudo: Integer);
+procedure TFormBibliaMens.btnAddAgendaClick(Sender: TObject);
+var
+  ParNum: Integer;
+begin
+  if (pgcBibliaMens <> nil) and (pgcBibliaMens.ActivePage = tsEstudo) and (FEstudoAtivoID > 0) then
+  begin
+    if AgendaAdicionarItem('MENSAGEM', Trim(FEstudoAtivoTitulo), 'Estudo / Roteiro',
+         FEstudoAtivoID, 'ESTUDO:' + IntToStr(FEstudoAtivoID)) > 0 then
+      WebSucesso('Estudo "' + Trim(FEstudoAtivoTitulo) + '" adicionado '#224' Agenda do Culto!');
+    Exit;
+  end;
+
+  if Trim(FPreviewTexto) = '' then
+  begin
+    WebAlerta('Selecione um vers'#237'culo, cita'#231#227'o ou estudo no Preview antes de adicionar '#224' Agenda do Culto.',
+      'Preview Vazio', wdkInfo);
+    Exit;
+  end;
+
+  if Pos('WMB', UpperCase(FPreviewTestamento)) > 0 then
+  begin
+    ParNum := Max(1, FPreviewVersiculo);
+    if AgendaAdicionarItem('MENSAGEM', Trim(FPreviewNomeLivro),
+         Trim(FPreviewRef) + ' ('#167 + IntToStr(ParNum) + ')',
+         FPreviewMsgId, IntToStr(ParNum)) > 0 then
+      WebSucesso('Par'#225'grafo WMB adicionado '#224' Agenda do Culto!');
+  end
+  else
+  begin
+    if AgendaAdicionarItem('BIBLIA', Trim(FPreviewRef), 'B'#237'blia Sagrada (ARC)', 0, Trim(FPreviewRef)) > 0 then
+      WebSucesso('Refer'#234'ncia "' + Trim(FPreviewRef) + '" adicionada '#224' Agenda do Culto!');
+  end;
+end;
+
+procedure TFormBibliaMens.AbrirEstudoPorID(AIdEstudo: Integer; AProjetar: Boolean);
 var
   I: Integer;
   Item: TItemEstudoCab;
@@ -7853,6 +8045,14 @@ begin
     begin
       lbEstudos.ItemIndex := I;
       lbEstudosClick(Self);
+      if (lbItensEstudo <> nil) and (lbItensEstudo.Items.Count > 0) then
+      begin
+        if lbItensEstudo.ItemIndex < 0 then
+          lbItensEstudo.ItemIndex := 0;
+        SincronizarPreviewDaAbaAtiva;
+        if AProjetar and (Trim(FPreviewTexto) <> '') then
+          ProjetarPreviewAtual(False);
+      end;
       Break;
     end;
   end;
@@ -7873,18 +8073,20 @@ begin
   end;
 end;
 
-procedure TFormBibliaMens.AbrirMensagemWmbPorID(AIdMsg: Integer; AParFoco: Integer);
+procedure TFormBibliaMens.AbrirMensagemWmbPorID(AIdMsg: Integer; AParFoco: Integer; AProjetar: Boolean);
 var
   qrMsg: TIB_Query;
-  Cod, Tit, DataF, Loc: string;
+  Cod, Tit, DataF, Loc, TextoPar: string;
+  AnoMsg, ParAlvo: Integer;
 begin
   if (AIdMsg <= 0) or (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+  ParAlvo := Max(1, AParFoco);
   qrMsg := TIB_Query.Create(nil);
   try
     qrMsg.IB_Connection := dmDados.cnMestre;
     qrMsg.IB_Transaction := dmDados.IB_Transaction1;
     qrMsg.SQL.Text := Format(
-      'SELECT CODIGO, TITULO, DATA_FORMATADA, LOCAL_SERMAO FROM WMB_MENSAGENS WHERE ID_MENSAGEM = %d',
+      'SELECT CODIGO, TITULO, DATA_FORMATADA, LOCAL_SERMAO, ANO FROM WMB_MENSAGENS WHERE ID_MENSAGEM = %d',
       [AIdMsg]);
     qrMsg.Open;
     if qrMsg.IsEmpty then Exit;
@@ -7892,10 +8094,54 @@ begin
     Tit := Trim(qrMsg.FieldByName('TITULO').AsString);
     DataF := Trim(qrMsg.FieldByName('DATA_FORMATADA').AsString);
     Loc := Trim(qrMsg.FieldByName('LOCAL_SERMAO').AsString);
+    AnoMsg := qrMsg.FieldByName('ANO').AsInteger;
+    if AnoMsg <= 0 then
+      AnoMsg := StrToIntDef(Copy(DataF, 1, 4), 0);
     qrMsg.Close;
+
+    if AProjetar then
+    begin
+      qrMsg.SQL.Text := Format(
+        'SELECT FIRST 1 TEXTO FROM WMB_PARAGRAFOS WHERE ID_MENSAGEM = %d AND NUM_PARAGRAFO = %d',
+        [AIdMsg, ParAlvo]);
+      qrMsg.Open;
+      if not qrMsg.IsEmpty then
+      begin
+        TextoPar := Trim(qrMsg.FieldByName('TEXTO').AsString);
+        qrMsg.Close;
+        DefinirItemPreview(
+          Format('%s (%s) - '#167'%d', [Tit, DataF, ParAlvo]),
+          'WMB ' + #149 + ' ' + Cod,
+          Tit,
+          AnoMsg,
+          ParAlvo,
+          TextoPar,
+          AIdMsg);
+        ProjetarPreviewAtual(False);
+        Exit;
+      end;
+      qrMsg.Close;
+    end;
   finally
     qrMsg.Free;
   end;
-  AbrirFormSelecaoParagrafos(AIdMsg, Cod, Tit, DataF, Loc, Max(1, AParFoco));
+  AbrirFormSelecaoParagrafos(AIdMsg, Cod, Tit, DataF, Loc, ParAlvo);
 end;
+procedure TFormBibliaMens.btnEscondeProjetorClick(Sender: TObject);
+begin
+  if pos('ESCONDER', UpperCase(btnEscondeProjetor.Caption)) > 0 then
+  begin
+    pnlStudioDeck.Hide;
+    btnEscondeProjetor.Caption := 'Mostrar Projetor';
+    btnEscondeProjetor.IconKind := wikArrowDown;
+  end
+  else
+  begin
+    pnlStudioDeck.Show;
+    btnEscondeProjetor.Caption := 'Esconder Projetor';
+    btnEscondeProjetor.IconKind := wikArrowUp;
+    AjustarLayoutStudio;
+  end;
+end;
+
 end.

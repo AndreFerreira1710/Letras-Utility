@@ -103,6 +103,7 @@ begin
     DecStream := TDecompressionStream.Create(InMem);
     try
       SetLength(ASaida, AUncompSize);
+      FillChar(ASaida[1], AUncompSize, 0);
       Lidos := 0;
       try
         Lidos := DecStream.Read(ASaida[1], AUncompSize);
@@ -114,14 +115,25 @@ begin
         else
           ASaida := '';
       except
-        { Ignora erro de checksum Adler-32 no final se bytes ja foram lidos }
+        { Ignora erro de checksum Adler-32 no final somente se bytes reais foram lidos }
         if Lidos > 0 then
         begin
           SetLength(ASaida, Lidos);
           Result := True;
         end
-        else if Length(ASaida) > 0 then
-          Result := True;
+        else
+        begin
+          Lidos := AUncompSize;
+          while (Lidos > 0) and (ASaida[Lidos] = #0) do
+            Dec(Lidos);
+          if Lidos > 0 then
+          begin
+            SetLength(ASaida, Lidos);
+            Result := True;
+          end
+          else
+            ASaida := '';
+        end;
       end;
     finally
       DecStream.Free;

@@ -12,11 +12,15 @@ type
   TStreamReaderThread = class(TThread)
   private
     FPipeRead: THandle;
+    FOwnerLock: TCriticalSection;
     FOwner: TObject;
+    procedure EmitirLinha(const ALine: string);
   protected
     procedure Execute; override;
   public
     constructor Create(APipeRead: THandle; AOwner: TObject);
+    destructor Destroy; override;
+    procedure DesvincularOwner;
   end;
 
   TVMixStreamRecorder = class
@@ -29,6 +33,16 @@ type
     FStartTick: Cardinal;
     FTelemetry: TStreamTelemetry;
     FEncoderCache: string;
+    FActiveProfile: TStreamProfileInfo;
+    FLastMonitorIdx: Integer;
+    FLastAudioDev: string;
+    FLastDualRec: Boolean;
+    FLastRecordingFile: string;
+    FUserStopped: Boolean;
+    FReconnectCount: Integer;
+    FLastReconnectTick: Cardinal;
+    FCustomRectValid: Boolean;
+    FCustomRect: TRect;
     procedure ParseStderrLine(const ALine: string);
     procedure LimparHandlesProcesso;
     function BuildFFmpegArgs(const AProfile: TStreamProfileInfo;
@@ -41,10 +55,12 @@ type
     function DetectarHardwareEncoders: string;
     function IniciarGravacaoOuStream(const AProfile: TStreamProfileInfo;
       AMonitorIdx: Integer; const ADShowAudioDev: string = '';
-      AGravacaoLocalSimultanea: Boolean = False): Boolean;
+      AGravacaoLocalSimultanea: Boolean = False;
+      ACustomCaptureRect: PRect = nil): Boolean;
     function Parar: Boolean;
     function ObterTelemetria: TStreamTelemetry;
     function EstaAtivo: Boolean;
+    property LastRecordingFile: string read FLastRecordingFile;
 
     procedure ListarPerfisDoBanco(out APerfis: TStreamProfileArray);
     function SalvarPerfilNoBanco(var APerfil: TStreamProfileInfo): Boolean;
@@ -52,14 +68,21 @@ type
   end;
 
 function StreamRecorderEngine: TVMixStreamRecorder;
+function StreamRecorderAtivo: Boolean;
 
 implementation
 
 uses
-  IB_Components, IB_Access, udmDados;
+  IB_Components, IB_Access, udmDados, uCriptografia;
 
 var
   G_StreamRecorder: TVMixStreamRecorder = nil;
+  G_StreamRecorderFinalized: Boolean = False;
+
+function StreamRecorderAtivo: Boolean;
+begin
+  Result := (G_StreamRecorder <> nil) and (not G_StreamRecorderFinalized);
+end;
 
 function StreamRecorderEngine: TVMixStreamRecorder;
 begin
@@ -74,9 +97,44 @@ constructor TStreamReaderThread.Create(APipeRead: THandle; AOwner: TObject);
 begin
   inherited Create(True);
   FreeOnTerminate := False;
+  FOwnerLock := TCriticalSection.Create;
   FPipeRead := APipeRead;
   FOwner := AOwner;
   Resume;
+end;
+
+destructor TStreamReaderThread.Destroy;
+begin
+  DesvincularOwner;
+  FreeAndNil(FOwnerLock);
+  inherited Destroy;
+end;
+
+procedure TStreamReaderThread.DesvincularOwner;
+begin
+  if FOwnerLock <> nil then
+  begin
+    FOwnerLock.Enter;
+    try
+      FOwner := nil;
+    finally
+      FOwnerLock.Leave;
+    end;
+  end
+  else
+    FOwner := nil;
+end;
+
+procedure TStreamReaderThread.EmitirLinha(const ALine: string);
+begin
+  if (ALine = '') or Terminated or (FOwnerLock = nil) then Exit;
+  FOwnerLock.Enter;
+  try
+    if (not Terminated) and (FOwner <> nil) then
+      TVMixStreamRecorder(FOwner).ParseStderrLine(ALine);
+  finally
+    FOwnerLock.Leave;
+  end;
 end;
 
 procedure TStreamReaderThread.Execute;
@@ -136,8 +194,8 @@ begin
         Inc(NextStart);
       ReadStart := NextStart;
 
-      if (Line <> '') and (FOwner <> nil) then
-        TVMixStreamRecorder(FOwner).ParseStderrLine(Line);
+      if Line <> '' then
+        EmitirLinha(Line);
     end;
 
     if ReadStart > WriteEnd then
@@ -147,12 +205,12 @@ begin
     end;
   end;
 
-  if (ReadStart <= WriteEnd) and (FOwner <> nil) then
+  if ReadStart <= WriteEnd then
   begin
     SetString(Line, PChar(@RawBuf[ReadStart]), WriteEnd - ReadStart + 1);
     Line := Trim(Line);
     if Line <> '' then
-      TVMixStreamRecorder(FOwner).ParseStderrLine(Line);
+      EmitirLinha(Line);
   end;
 end;
 
@@ -166,6 +224,7 @@ begin
   FPipeStdinWrite := 0;
   FPipeStderrRead := 0;
   FReaderThread := nil;
+  Finalize(FTelemetry);
   FillChar(FTelemetry, SizeOf(FTelemetry), 0);
 end;
 
@@ -177,24 +236,35 @@ begin
 end;
 
 procedure TVMixStreamRecorder.LimparHandlesProcesso;
+var
+  WaitRes: DWORD;
 begin
+  if FPipeStdinWrite <> 0 then
+  begin
+    CloseHandle(FPipeStdinWrite);
+    FPipeStdinWrite := 0;
+  end;
+
   if FReaderThread <> nil then
   begin
+    FReaderThread.DesvincularOwner;
     FReaderThread.Terminate;
     if FPipeStderrRead <> 0 then
     begin
       CloseHandle(FPipeStderrRead);
       FPipeStderrRead := 0;
     end;
-    FReaderThread.WaitFor;
-    FreeAndNil(FReaderThread);
+    WaitRes := WaitForSingleObject(FReaderThread.Handle, 1200);
+    if WaitRes = WAIT_OBJECT_0 then
+      FreeAndNil(FReaderThread)
+    else
+    begin
+      // Evita travamento ou UAF caso o pipe do FFmpeg demore a liberar
+      FReaderThread.FreeOnTerminate := True;
+      FReaderThread := nil;
+    end;
   end;
 
-  if FPipeStdinWrite <> 0 then
-  begin
-    CloseHandle(FPipeStdinWrite);
-    FPipeStdinWrite := 0;
-  end;
   if FPipeStderrRead <> 0 then
   begin
     CloseHandle(FPipeStderrRead);
@@ -268,6 +338,57 @@ begin
   end;
 end;
 
+function SanitizarArgFFmpeg(const S: string): string;
+var
+  I: Integer;
+  Ch: Char;
+begin
+  Result := '';
+  for I := 1 to Length(S) do
+  begin
+    Ch := S[I];
+    if (Ord(Ch) >= 32) and not (Ch in ['"', '`', ';', '|', '&', '$', '<', '>']) then
+      Result := Result + Ch;
+  end;
+  Result := Trim(Result);
+end;
+
+function TestarEncoderDisponivel(const AFFExe, ACodec: string): Boolean;
+var
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  Cmd: string;
+  ExitCode: DWORD;
+begin
+  Result := False;
+  if (Trim(AFFExe) = '') or (Trim(ACodec) = '') then Exit;
+
+  FillChar(SI, SizeOf(SI), 0);
+  SI.cb := SizeOf(SI);
+  SI.dwFlags := STARTF_USESHOWWINDOW;
+  SI.wShowWindow := SW_HIDE;
+
+  Cmd := Format('"%s" -hide_banner -loglevel error -f lavfi -i color=c=black:s=128x128:d=0.1 -frames:v 1 -c:v %s -f null -',
+    [AFFExe, ACodec]);
+  UniqueString(Cmd);
+  FillChar(PI, SizeOf(PI), 0);
+  if CreateProcess(nil, PChar(Cmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, SI, PI) then
+  begin
+    try
+      if WaitForSingleObject(PI.hProcess, 2500) = WAIT_TIMEOUT then
+      begin
+        TerminateProcess(PI.hProcess, 1);
+        Result := False;
+      end
+      else if GetExitCodeProcess(PI.hProcess, ExitCode) then
+        Result := (ExitCode = 0);
+    finally
+      CloseHandle(PI.hProcess);
+      CloseHandle(PI.hThread);
+    end;
+  end;
+end;
+
 function TVMixStreamRecorder.DetectarHardwareEncoders: string;
 var
   FFExe, Cmd, OutStr, Chunk: string;
@@ -335,9 +456,12 @@ begin
       CloseHandle(PI.hThread);
 
       Result := '';
-      if Pos('h264_nvenc', OutStr) > 0 then Result := Result + 'h264_nvenc ';
-      if Pos('h264_qsv', OutStr) > 0 then Result := Result + 'h264_qsv ';
-      if Pos('h264_amf', OutStr) > 0 then Result := Result + 'h264_amf ';
+      if (Pos('h264_nvenc', OutStr) > 0) and TestarEncoderDisponivel(FFExe, 'h264_nvenc') then
+        Result := Result + 'h264_nvenc ';
+      if (Pos('h264_qsv', OutStr) > 0) and TestarEncoderDisponivel(FFExe, 'h264_qsv') then
+        Result := Result + 'h264_qsv ';
+      if (Pos('h264_amf', OutStr) > 0) and TestarEncoderDisponivel(FFExe, 'h264_amf') then
+        Result := Result + 'h264_amf ';
       Result := Trim(Result + 'libx264');
       FEncoderCache := Result;
     end;
@@ -352,7 +476,7 @@ function TVMixStreamRecorder.BuildFFmpegArgs(const AProfile: TStreamProfileInfo;
   const ADualRecordFile: string; out AOutputDesc: string): string;
 var
   W, H, CapW, CapH, Fps, VKbps, AKbps: Integer;
-  VCodec, Preset, Proto, UrlFull, RecFile, RecDir, Ext, TeeEscRec: string;
+  VCodec, Preset, Proto, UrlFull, StreamKeyClean, AudioDevClean, RecFile, RecDir, Ext, TeeEscRec: string;
   AudioIn: string;
 begin
   Fps := EnsureRange(AProfile.Fps, 15, 60);
@@ -371,15 +495,24 @@ begin
   if CapW < 64 then CapW := 1280;
   if CapH < 64 then CapH := 720;
 
-  VCodec := Trim(G_VMixCfg.StreamHwEncoder);
+  VCodec := SanitizarArgFFmpeg(AProfile.HwEncoder);
+  if VCodec = '' then
+    VCodec := SanitizarArgFFmpeg(G_VMixCfg.StreamHwEncoder);
   if (VCodec = '') or SameText(VCodec, 'auto') then
-    VCodec := 'libx264';
+  begin
+    Preset := DetectarHardwareEncoders;
+    if Pos('h264_nvenc', Preset) > 0 then VCodec := 'h264_nvenc'
+    else if Pos('h264_qsv', Preset) > 0 then VCodec := 'h264_qsv'
+    else if Pos('h264_amf', Preset) > 0 then VCodec := 'h264_amf'
+    else VCodec := 'libx264';
+  end;
 
-  Preset := Trim(AProfile.PresetEncoder);
+  Preset := SanitizarArgFFmpeg(AProfile.PresetEncoder);
   if Preset = '' then Preset := 'veryfast';
 
-  if Trim(ADShowAudioDev) <> '' then
-    AudioIn := Format('-f dshow -i audio="%s"', [ADShowAudioDev])
+  AudioDevClean := SanitizarArgFFmpeg(ADShowAudioDev);
+  if AudioDevClean <> '' then
+    AudioIn := Format('-f dshow -i audio="%s"', [AudioDevClean])
   else
     AudioIn := '-f lavfi -i anullsrc=channel_layout=stereo:sample_rate=44100';
 
@@ -404,22 +537,24 @@ begin
   Proto := UpperCase(Trim(AProfile.Protocolo));
   if (Proto = 'RTMP') or (Proto = 'RTMPS') or (Proto = 'SRT') then
   begin
-    UrlFull := Trim(AProfile.ServerUrl);
-    if (Trim(AProfile.StreamKey) <> '') and (Pos(AProfile.StreamKey, UrlFull) = 0) then
+    UrlFull := SanitizarArgFFmpeg(AProfile.ServerUrl);
+    StreamKeyClean := SanitizarArgFFmpeg(AProfile.StreamKey);
+    if (StreamKeyClean <> '') and (Pos(StreamKeyClean, UrlFull) = 0) then
     begin
       if (Length(UrlFull) > 0) and (UrlFull[Length(UrlFull)] <> '/') then
         UrlFull := UrlFull + '/';
-      UrlFull := UrlFull + Trim(AProfile.StreamKey);
+      UrlFull := UrlFull + StreamKeyClean;
     end;
 
     if ADualRecordFile <> '' then
     begin
+      FLastRecordingFile := ADualRecordFile;
       TeeEscRec := StringReplace(ADualRecordFile, '\', '/', [rfReplaceAll]);
       TeeEscRec := StringReplace(TeeEscRec, ':', '\:', [rfReplaceAll]);
       if Proto = 'SRT' then
-        Result := Result + Format('-flags +global_header -f tee "[f=mpegts]%s|[f=mp4]%s"', [UrlFull, TeeEscRec])
+        Result := Result + Format('-flags +global_header -f tee "[f=mpegts]%s|[f=mp4:movflags=+frag_keyframe+empty_moov]%s"', [UrlFull, TeeEscRec])
       else
-        Result := Result + Format('-flags +global_header -f tee "[f=flv]%s|[f=mp4]%s"', [UrlFull, TeeEscRec]);
+        Result := Result + Format('-flags +global_header -f tee "[f=flv:flvflags=no_duration_filesize]%s|[f=mp4:movflags=+frag_keyframe+empty_moov]%s"', [UrlFull, TeeEscRec]);
       AOutputDesc := AProfile.ServerUrl + ' + ' + ExtractFileName(ADualRecordFile);
     end
     else
@@ -427,7 +562,7 @@ begin
       if Proto = 'SRT' then
         Result := Result + Format('-f mpegts "%s"', [UrlFull])
       else
-        Result := Result + Format('-f flv "%s"', [UrlFull]);
+        Result := Result + Format('-flvflags no_duration_filesize -rw_timeout 5000000 -f flv "%s"', [UrlFull]);
       AOutputDesc := AProfile.ServerUrl;
     end;
   end
@@ -441,10 +576,11 @@ begin
     ForceDirectories(RecDir);
 
     Ext := LowerCase(Trim(AProfile.RecordFormat));
-    if (Ext <> 'mp4') and (Ext <> 'mkv') then Ext := 'mp4';
+    if (Ext <> 'mp4') and (Ext <> 'mkv') then Ext := 'mkv';
 
     RecFile := IncludeTrailingPathDelimiter(RecDir) +
       'Culto_' + FormatDateTime('yyyymmdd_hhnnss', Now) + '.' + Ext;
+    FLastRecordingFile := RecFile;
 
     if Ext = 'mp4' then
       Result := Result + Format('-movflags +frag_keyframe+empty_moov "%s"', [RecFile])
@@ -456,7 +592,7 @@ end;
 
 function TVMixStreamRecorder.IniciarGravacaoOuStream(const AProfile: TStreamProfileInfo;
   AMonitorIdx: Integer; const ADShowAudioDev: string;
-  AGravacaoLocalSimultanea: Boolean): Boolean;
+  AGravacaoLocalSimultanea: Boolean; ACustomCaptureRect: PRect): Boolean;
 var
   FFExe, Args, Cmd, OutDesc, DualFile, RecDir: string;
   Mon: TMonitor;
@@ -470,6 +606,19 @@ begin
   if EstaAtivo then Parar;
   if dmDados = nil then Exit;
 
+  FUserStopped := False;
+  FActiveProfile := AProfile;
+  FLastMonitorIdx := AMonitorIdx;
+  FLastAudioDev := ADShowAudioDev;
+  FLastDualRec := AGravacaoLocalSimultanea;
+  if ACustomCaptureRect <> nil then
+  begin
+    FCustomRectValid := True;
+    FCustomRect := ACustomCaptureRect^;
+  end
+  else
+    FCustomRectValid := False;
+
   FFExe := dmDados.ResolverCaminhoFFmpeg;
   if (ExtractFilePath(FFExe) <> '') and (not FileExists(FFExe)) then
   begin
@@ -482,11 +631,17 @@ begin
     Exit;
   end;
 
-  if (AMonitorIdx >= 0) and (AMonitorIdx < Screen.MonitorCount) then
-    Mon := Screen.Monitors[AMonitorIdx]
+  if FCustomRectValid and ((FCustomRect.Right - FCustomRect.Left) >= 128) and
+     ((FCustomRect.Bottom - FCustomRect.Top) >= 96) then
+    Rct := FCustomRect
   else
-    Mon := Screen.Monitors[0];
-  Rct := Rect(Mon.Left, Mon.Top, Mon.Left + Mon.Width, Mon.Top + Mon.Height);
+  begin
+    if (AMonitorIdx >= 0) and (AMonitorIdx < Screen.MonitorCount) then
+      Mon := Screen.Monitors[AMonitorIdx]
+    else
+      Mon := Screen.Monitors[0];
+    Rct := Rect(Mon.Left, Mon.Top, Mon.Left + Mon.Width, Mon.Top + Mon.Height);
+  end;
 
   DualFile := '';
   if AGravacaoLocalSimultanea and (UpperCase(Trim(AProfile.Protocolo)) <> 'FILE') then
@@ -577,6 +732,8 @@ var
   Written: DWORD;
 begin
   Result := True;
+  FUserStopped := True;
+  FReconnectCount := 0;
   if FProcessHandle <> 0 then
   begin
     // Envia comando 'q' no stdin para FFmpeg finalizar o atomo moov do MP4/MKV corretamente
@@ -587,8 +744,11 @@ begin
       FlushFileBuffers(FPipeStdinWrite);
     end;
 
-    if WaitForSingleObject(FProcessHandle, 4500) = WAIT_TIMEOUT then
+    if WaitForSingleObject(FProcessHandle, 2500) = WAIT_TIMEOUT then
+    begin
       TerminateProcess(FProcessHandle, 0);
+      WaitForSingleObject(FProcessHandle, 500);
+    end;
   end;
 
   LimparHandlesProcesso;
@@ -629,8 +789,32 @@ end;
 function TVMixStreamRecorder.ObterTelemetria: TStreamTelemetry;
 var
   IsRun: Boolean;
+  ModeUp: string;
+  PRectArg: PRect;
 begin
   IsRun := EstaAtivo;
+  if (not IsRun) and (not FUserStopped) and (FReconnectCount < 5) then
+  begin
+    ModeUp := UpperCase(Trim(FActiveProfile.Protocolo));
+    if ((ModeUp = 'RTMP') or (ModeUp = 'RTMPS') or (ModeUp = 'SRT')) and
+       ((GetTickCount - FLastReconnectTick) >= 3000) then
+    begin
+      Inc(FReconnectCount);
+      FLastReconnectTick := GetTickCount;
+      if FCustomRectValid then PRectArg := @FCustomRect else PRectArg := nil;
+      if IniciarGravacaoOuStream(FActiveProfile, FLastMonitorIdx, FLastAudioDev, FLastDualRec, PRectArg) then
+      begin
+        IsRun := True;
+        FLock.Enter;
+        try
+          FTelemetry.LastError := Format('Reconectado automaticamente (#%d)', [FReconnectCount]);
+        finally
+          FLock.Leave;
+        end;
+      end;
+    end;
+  end;
+
   FLock.Enter;
   try
     FTelemetry.Active := IsRun;
@@ -642,23 +826,57 @@ begin
   end;
 end;
 
-procedure TVMixStreamRecorder.ListarPerfisDoBanco(out APerfis: TStreamProfileArray);
+function TemColunaHwEncoderStreamPerfis: Boolean;
 var
   qr: TIB_Query;
-  Cnt: Integer;
 begin
-  SetLength(APerfis, 0);
+  Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
-
   qr := TIB_Query.Create(nil);
   try
     qr.IB_Connection := dmDados.cnMestre;
     qr.IB_Transaction := dmDados.IB_Transaction1;
     qr.SQL.Text :=
-      'SELECT ID_PERFIL, NOME, PROTOCOLO, SERVIDOR_URL, CHAVE_STREAM, VIDEO_KBPS, ' +
-      '       AUDIO_KBPS, FPS, LARGURA, ALTURA, ENCODER_PRESET, PASTA_GRAVACAO, ' +
-      '       FORMATO_GRAVACAO, ATIVO ' +
-      'FROM STREAM_PERFIS ORDER BY ID_PERFIL';
+      'SELECT COUNT(*) FROM RDB$RELATION_FIELDS ' +
+      'WHERE RDB$RELATION_NAME = ''STREAM_PERFIS'' AND RDB$FIELD_NAME = ''HW_ENCODER''';
+    try
+      qr.Open;
+      Result := qr.Fields[0].AsInteger > 0;
+      qr.Close;
+    except
+      Result := False;
+    end;
+  finally
+    qr.Free;
+  end;
+end;
+
+procedure TVMixStreamRecorder.ListarPerfisDoBanco(out APerfis: TStreamProfileArray);
+var
+  qr: TIB_Query;
+  Cnt: Integer;
+  HasHwCol: Boolean;
+begin
+  SetLength(APerfis, 0);
+  if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+
+  HasHwCol := TemColunaHwEncoderStreamPerfis;
+  qr := TIB_Query.Create(nil);
+  try
+    qr.IB_Connection := dmDados.cnMestre;
+    qr.IB_Transaction := dmDados.IB_Transaction1;
+    if HasHwCol then
+      qr.SQL.Text :=
+        'SELECT ID_PERFIL, NOME, PROTOCOLO, SERVIDOR_URL, CHAVE_STREAM, VIDEO_KBPS, ' +
+        '       AUDIO_KBPS, FPS, LARGURA, ALTURA, ENCODER_PRESET, HW_ENCODER, ' +
+        '       PASTA_GRAVACAO, FORMATO_GRAVACAO, ATIVO ' +
+        'FROM STREAM_PERFIS ORDER BY ID_PERFIL'
+    else
+      qr.SQL.Text :=
+        'SELECT ID_PERFIL, NOME, PROTOCOLO, SERVIDOR_URL, CHAVE_STREAM, VIDEO_KBPS, ' +
+        '       AUDIO_KBPS, FPS, LARGURA, ALTURA, ENCODER_PRESET, PASTA_GRAVACAO, ' +
+        '       FORMATO_GRAVACAO, ATIVO ' +
+        'FROM STREAM_PERFIS ORDER BY ID_PERFIL';
     try
       qr.Open;
       Cnt := 0;
@@ -669,13 +887,17 @@ begin
         APerfis[Cnt].Nome := qr.FieldByName('NOME').AsString;
         APerfis[Cnt].Protocolo := qr.FieldByName('PROTOCOLO').AsString;
         APerfis[Cnt].ServerUrl := qr.FieldByName('SERVIDOR_URL').AsString;
-        APerfis[Cnt].StreamKey := qr.FieldByName('CHAVE_STREAM').AsString;
+        APerfis[Cnt].StreamKey := DesprotegerSegredo(qr.FieldByName('CHAVE_STREAM').AsString, 'LETRAS_STREAM_SEC_2026');
         APerfis[Cnt].VideoKbps := qr.FieldByName('VIDEO_KBPS').AsInteger;
         APerfis[Cnt].AudioKbps := qr.FieldByName('AUDIO_KBPS').AsInteger;
         APerfis[Cnt].Fps := qr.FieldByName('FPS').AsInteger;
         APerfis[Cnt].Largura := qr.FieldByName('LARGURA').AsInteger;
         APerfis[Cnt].Altura := qr.FieldByName('ALTURA').AsInteger;
         APerfis[Cnt].PresetEncoder := qr.FieldByName('ENCODER_PRESET').AsString;
+        if HasHwCol and (qr.FindField('HW_ENCODER') <> nil) then
+          APerfis[Cnt].HwEncoder := qr.FieldByName('HW_ENCODER').AsString
+        else
+          APerfis[Cnt].HwEncoder := '';
         APerfis[Cnt].RecordFolder := qr.FieldByName('PASTA_GRAVACAO').AsString;
         APerfis[Cnt].RecordFormat := qr.FieldByName('FORMATO_GRAVACAO').AsString;
         APerfis[Cnt].Ativo := UpperCase(Trim(qr.FieldByName('ATIVO').AsString)) = 'S';
@@ -693,80 +915,120 @@ end;
 function TVMixStreamRecorder.SalvarPerfilNoBanco(var APerfil: TStreamProfileInfo): Boolean;
 var
   qr: TIB_Query;
+  Trans: TIB_Transaction;
+  HasHwCol: Boolean;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
 
-  qr := TIB_Query.Create(nil);
+  HasHwCol := TemColunaHwEncoderStreamPerfis;
+  Trans := TIB_Transaction.Create(nil);
   try
-    qr.IB_Connection := dmDados.cnMestre;
-    qr.IB_Transaction := dmDados.IB_Transaction1;
+    Trans.IB_Connection := dmDados.cnMestre;
+    Trans.Isolation := tiCommitted;
+    qr := TIB_Query.Create(nil);
     try
-      if APerfil.IdPerfil <= 0 then
-      begin
-        APerfil.IdPerfil := dmDados.ObterProximoID('GEN_STREAM_PERFIS_ID');
-        qr.SQL.Text :=
-          'INSERT INTO STREAM_PERFIS (ID_PERFIL, NOME, PROTOCOLO, SERVIDOR_URL, CHAVE_STREAM, ' +
-          '  VIDEO_KBPS, AUDIO_KBPS, FPS, LARGURA, ALTURA, ENCODER_PRESET, PASTA_GRAVACAO, FORMATO_GRAVACAO, ATIVO) ' +
-          'VALUES (:ID, :N, :P, :U, :K, :VK, :AK, :FPS, :W, :H, :PR, :PG, :FG, ''S'')';
-      end
-      else
-      begin
-        qr.SQL.Text :=
-          'UPDATE STREAM_PERFIS SET NOME = :N, PROTOCOLO = :P, SERVIDOR_URL = :U, ' +
-          '  CHAVE_STREAM = :K, VIDEO_KBPS = :VK, AUDIO_KBPS = :AK, FPS = :FPS, ' +
-          '  LARGURA = :W, ALTURA = :H, ENCODER_PRESET = :PR, PASTA_GRAVACAO = :PG, FORMATO_GRAVACAO = :FG ' +
-          'WHERE ID_PERFIL = :ID';
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := Trans;
+      try
+        if APerfil.IdPerfil <= 0 then
+        begin
+          APerfil.IdPerfil := dmDados.ObterProximoID('GEN_STREAM_PERFIS_ID');
+          if HasHwCol then
+            qr.SQL.Text :=
+              'INSERT INTO STREAM_PERFIS (ID_PERFIL, NOME, PROTOCOLO, SERVIDOR_URL, CHAVE_STREAM, ' +
+              '  VIDEO_KBPS, AUDIO_KBPS, FPS, LARGURA, ALTURA, ENCODER_PRESET, HW_ENCODER, ' +
+              '  PASTA_GRAVACAO, FORMATO_GRAVACAO, ATIVO) ' +
+              'VALUES (:ID, :N, :P, :U, :K, :VK, :AK, :FPS, :W, :H, :PR, :HW, :PG, :FG, ''S'')'
+          else
+            qr.SQL.Text :=
+              'INSERT INTO STREAM_PERFIS (ID_PERFIL, NOME, PROTOCOLO, SERVIDOR_URL, CHAVE_STREAM, ' +
+              '  VIDEO_KBPS, AUDIO_KBPS, FPS, LARGURA, ALTURA, ENCODER_PRESET, PASTA_GRAVACAO, FORMATO_GRAVACAO, ATIVO) ' +
+              'VALUES (:ID, :N, :P, :U, :K, :VK, :AK, :FPS, :W, :H, :PR, :PG, :FG, ''S'')';
+        end
+        else
+        begin
+          if HasHwCol then
+            qr.SQL.Text :=
+              'UPDATE STREAM_PERFIS SET NOME = :N, PROTOCOLO = :P, SERVIDOR_URL = :U, ' +
+              '  CHAVE_STREAM = :K, VIDEO_KBPS = :VK, AUDIO_KBPS = :AK, FPS = :FPS, ' +
+              '  LARGURA = :W, ALTURA = :H, ENCODER_PRESET = :PR, HW_ENCODER = :HW, ' +
+              '  PASTA_GRAVACAO = :PG, FORMATO_GRAVACAO = :FG ' +
+              'WHERE ID_PERFIL = :ID'
+          else
+            qr.SQL.Text :=
+              'UPDATE STREAM_PERFIS SET NOME = :N, PROTOCOLO = :P, SERVIDOR_URL = :U, ' +
+              '  CHAVE_STREAM = :K, VIDEO_KBPS = :VK, AUDIO_KBPS = :AK, FPS = :FPS, ' +
+              '  LARGURA = :W, ALTURA = :H, ENCODER_PRESET = :PR, PASTA_GRAVACAO = :PG, FORMATO_GRAVACAO = :FG ' +
+              'WHERE ID_PERFIL = :ID';
+        end;
+        qr.ParamByName('ID').AsInteger := APerfil.IdPerfil;
+        qr.ParamByName('N').AsString := Copy(Trim(APerfil.Nome), 1, 80);
+        qr.ParamByName('P').AsString := Copy(UpperCase(Trim(APerfil.Protocolo)), 1, 15);
+        qr.ParamByName('U').AsString := Copy(Trim(APerfil.ServerUrl), 1, 300);
+        qr.ParamByName('K').AsString := ProtegerSegredoCompacto(APerfil.StreamKey, 'LETRAS_STREAM_SEC_2026', 300);
+        qr.ParamByName('VK').AsInteger := EnsureRange(APerfil.VideoKbps, 300, 50000);
+        qr.ParamByName('AK').AsInteger := EnsureRange(APerfil.AudioKbps, 64, 320);
+        qr.ParamByName('FPS').AsInteger := EnsureRange(APerfil.Fps, 15, 60);
+        qr.ParamByName('W').AsInteger := EnsureRange(APerfil.Largura, 320, 3840);
+        qr.ParamByName('H').AsInteger := EnsureRange(APerfil.Altura, 240, 2160);
+        qr.ParamByName('PR').AsString := Copy(Trim(APerfil.PresetEncoder), 1, 30);
+        if HasHwCol then
+          qr.ParamByName('HW').AsString := Copy(Trim(APerfil.HwEncoder), 1, 30);
+        qr.ParamByName('PG').AsString := Copy(Trim(APerfil.RecordFolder), 1, 300);
+        qr.ParamByName('FG').AsString := Copy(LowerCase(Trim(APerfil.RecordFormat)), 1, 10);
+        qr.ExecSQL;
+        Trans.Commit;
+        Result := True;
+      except
+        if Trans.InTransaction then
+          Trans.Rollback;
       end;
-      qr.ParamByName('ID').AsInteger := APerfil.IdPerfil;
-      qr.ParamByName('N').AsString := Copy(Trim(APerfil.Nome), 1, 80);
-      qr.ParamByName('P').AsString := Copy(UpperCase(Trim(APerfil.Protocolo)), 1, 15);
-      qr.ParamByName('U').AsString := Copy(Trim(APerfil.ServerUrl), 1, 300);
-      qr.ParamByName('K').AsString := Copy(Trim(APerfil.StreamKey), 1, 300);
-      qr.ParamByName('VK').AsInteger := EnsureRange(APerfil.VideoKbps, 300, 50000);
-      qr.ParamByName('AK').AsInteger := EnsureRange(APerfil.AudioKbps, 64, 320);
-      qr.ParamByName('FPS').AsInteger := EnsureRange(APerfil.Fps, 15, 60);
-      qr.ParamByName('W').AsInteger := EnsureRange(APerfil.Largura, 320, 3840);
-      qr.ParamByName('H').AsInteger := EnsureRange(APerfil.Altura, 240, 2160);
-      qr.ParamByName('PR').AsString := Copy(Trim(APerfil.PresetEncoder), 1, 30);
-      qr.ParamByName('PG').AsString := Copy(Trim(APerfil.RecordFolder), 1, 300);
-      qr.ParamByName('FG').AsString := Copy(LowerCase(Trim(APerfil.RecordFormat)), 1, 10);
-      qr.ExecSQL;
-      dmDados.IB_Transaction1.CommitRetaining;
-      Result := True;
-    except
+    finally
+      qr.Free;
     end;
   finally
-    qr.Free;
+    Trans.Free;
   end;
 end;
 
 function TVMixStreamRecorder.ExcluirPerfilNoBanco(AIdPerfil: Integer): Boolean;
 var
   qr: TIB_Query;
+  Trans: TIB_Transaction;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) or (AIdPerfil <= 0) then Exit;
-  qr := TIB_Query.Create(nil);
+  Trans := TIB_Transaction.Create(nil);
   try
-    qr.IB_Connection := dmDados.cnMestre;
-    qr.IB_Transaction := dmDados.IB_Transaction1;
-    qr.SQL.Text := 'DELETE FROM STREAM_PERFIS WHERE ID_PERFIL = :ID';
-    qr.ParamByName('ID').AsInteger := AIdPerfil;
+    Trans.IB_Connection := dmDados.cnMestre;
+    Trans.Isolation := tiCommitted;
+    qr := TIB_Query.Create(nil);
     try
-      qr.ExecSQL;
-      dmDados.IB_Transaction1.CommitRetaining;
-      Result := True;
-    except
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := Trans;
+      qr.SQL.Text := 'DELETE FROM STREAM_PERFIS WHERE ID_PERFIL = :ID';
+      qr.ParamByName('ID').AsInteger := AIdPerfil;
+      try
+        qr.ExecSQL;
+        Trans.Commit;
+        Result := True;
+      except
+        if Trans.InTransaction then
+          Trans.Rollback;
+      end;
+    finally
+      qr.Free;
     end;
   finally
-    qr.Free;
+    Trans.Free;
   end;
 end;
 
 initialization
 
 finalization
+  G_StreamRecorderFinalized := True;
   FreeAndNil(G_StreamRecorder);
 
 end.

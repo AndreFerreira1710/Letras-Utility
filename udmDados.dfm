@@ -4,7 +4,7 @@ object dmDados: TdmDados
   OnDestroy = DataModuleDestroy
   Left = 240
   Top = 180
-  Height = 350
+  Height = 373
   Width = 520
   object cnMestre: TIB_Connection
     SQLDialect = 3
@@ -51,8 +51,40 @@ object dmDados: TdmDados
         '_CADASTRO'
       'FROM OPERADORES'
       'ORDER BY NOME')
+    DeleteSQL.Strings = (
+      'DELETE FROM OPERADORES OPERADORES'
+      'WHERE'
+      '   ID_OPERADOR = :OLD_ID_OPERADOR')
+    EditSQL.Strings = (
+      'UPDATE OPERADORES OPERADORES SET'
+      '   OPERADORES.ID_OPERADOR = :ID_OPERADOR, /*PK*/'
+      '   OPERADORES.NOME = :NOME,'
+      '   OPERADORES.USUARIO = :USUARIO,'
+      '   OPERADORES.SENHA = :SENHA,'
+      '   OPERADORES.PERMISSAO = :PERMISSAO,'
+      '   OPERADORES.ATIVO = :ATIVO,'
+      '   OPERADORES.DATA_CADASTRO = :DATA_CADASTRO'
+      'WHERE'
+      '   ID_OPERADOR = :OLD_ID_OPERADOR')
     GeneratorLinks.Strings = (
       'OPERADORES.ID_OPERADOR=GEN_OPERADORES_ID')
+    InsertSQL.Strings = (
+      'INSERT INTO OPERADORES('
+      '   ID_OPERADOR, /*PK*/'
+      '   NOME,'
+      '   USUARIO,'
+      '   SENHA,'
+      '   PERMISSAO,'
+      '   ATIVO,'
+      '   DATA_CADASTRO)'
+      'VALUES ('
+      '   :ID_OPERADOR,'
+      '   :NOME,'
+      '   :USUARIO,'
+      '   :SENHA,'
+      '   :PERMISSAO,'
+      '   :ATIVO,'
+      '   :DATA_CADASTRO)')
     KeyLinks.Strings = (
       'OPERADORES.ID_OPERADOR')
     KeyRelation = 'OPERADORES'
@@ -179,8 +211,8 @@ object dmDados: TdmDados
         'DASTRO, VOLUME, AUDIO_ATIVO, LOOP_ATIVO, DURACAO_SEG, MARK_IN_SE' +
         'G, MARK_OUT_SEG, VELOCIDADE, AUTO_NEXT, OVERLAY_CANAL, FONTE_SUB' +
         'TIPO, DISPOSITIVO_ID, CHROMA_ATIVO, CHROMA_COR, CHROMA_TOLERANCI' +
-        'A, AFV_ATIVO, BUS_DESTINO, GANHO_DB, CROP_LEFT, CROP_TOP, CROP_' +
-        'RIGHT, CROP_BOTTOM, HW_DECODE'
+        'A, AFV_ATIVO, BUS_DESTINO, GANHO_DB, CROP_LEFT, CROP_TOP, CROP_R' +
+        'IGHT, CROP_BOTTOM, HW_DECODE'
       'FROM MATERIAS'
       'ORDER BY ORDEM, ID_MATERIA')
     GeneratorLinks.Strings = (

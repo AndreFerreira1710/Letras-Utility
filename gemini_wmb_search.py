@@ -35,7 +35,7 @@ def ler_api_key_config():
                     line = line.strip()
                     if line.startswith("GeminiApiKey=") or line.startswith("ApiKey="):
                         val = line.split("=", 1)[1].strip()
-                        if val:
+                        if val and not val.startswith("ENC:") and not val.startswith("DPAPI:"):
                             return val
         except Exception:
             pass
@@ -80,14 +80,18 @@ def garantir_indice_fts5():
         print(f"[AVISO] Falha ao construir indice FTS5 automaticamente: {e}")
         return False
 
+def sanitizar_token_fts(termo):
+    norm = normalizar(termo)
+    tokens = [w for w in norm.split() if w and w.upper() not in ("AND", "OR", "NOT", "NEAR")]
+    return " ".join(tokens).strip()
+
+
 def consultar_gemini_api(api_key, consulta):
     """Consulta os modelos Gemini ativos com fallback automatico em caso de sobrecarga (503/429)."""
     modelos = [
-        "gemini-3.5-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-3.6-flash",
-        "gemini-flash-lite-latest",
-        "gemini-3.8-flash",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
         "gemini-flash-latest"
     ]
     
@@ -313,20 +317,27 @@ def _executar_busca_local_com_conn(conn, consulta, gemini_result=None):
     
     # 3.1 Frases literais (Score altissimo)
     for fr in frases_exatas[:4]:
-        fts_queries.append(f'"{fr}"')
+        fr_clean = sanitizar_token_fts(fr)
+        if fr_clean:
+            fts_queries.append(f'"{fr_clean}"')
         
     # 3.2 Operadores NEAR ancorados no termo mais raro
     for p1, p2 in pares_conceito[:6]:
-        fts_queries.append(f'NEAR({p1} {p2}, 15)')
+        p1_clean = sanitizar_token_fts(p1)
+        p2_clean = sanitizar_token_fts(p2)
+        if p1_clean and p2_clean:
+            fts_queries.append(f'NEAR("{p1_clean}" "{p2_clean}", 15)')
         
     # 3.3 Co-ocorrencia booleana AND dos termos mais raros
-    if len(termos_ordenados) >= 2:
-        fts_queries.append(f'({termos_ordenados[0]} AND {termos_ordenados[1]})')
-        if len(termos_ordenados) >= 3:
-            fts_queries.append(f'({termos_ordenados[0]} AND {termos_ordenados[2]})')
+    termos_fts = [sanitizar_token_fts(t) for t in termos_ordenados]
+    termos_fts = [t for t in termos_fts if t]
+    if len(termos_fts) >= 2:
+        fts_queries.append(f'("{termos_fts[0]}" AND "{termos_fts[1]}")')
+        if len(termos_fts) >= 3:
+            fts_queries.append(f'("{termos_fts[0]}" AND "{termos_fts[2]}")')
 
     # 3.4 Termos isolados como fallback amplo
-    for t in termos_ordenados[:5]:
+    for t in termos_fts[:5]:
         fts_queries.append(f'"{t}"')
 
     if fts_queries:
@@ -445,13 +456,15 @@ def _executar_busca_local_com_conn(conn, consulta, gemini_result=None):
 
 def main():
     if len(sys.argv) < 2:
-        print(json.dumps({"error": "Uso: python gemini_wmb_search.py <termo|-q query.txt> [api_key] [-o output.json]"}, ensure_ascii=False))
+        print(json.dumps({"error": "Uso: python gemini_wmb_search.py <termo|-q query.txt> [api_key] [--key-file key.txt] [--local-only] [-o output.json]"}, ensure_ascii=False))
         return
 
     consulta = ""
     api_key = ""
     output_file = ""
     query_file = ""
+    key_file = ""
+    local_only = False
 
     idx = 1
     while idx < len(sys.argv):
@@ -462,6 +475,12 @@ def main():
         elif arg in ("-q", "--query-file") and idx + 1 < len(sys.argv):
             query_file = sys.argv[idx + 1]
             idx += 2
+        elif arg == "--key-file" and idx + 1 < len(sys.argv):
+            key_file = sys.argv[idx + 1]
+            idx += 2
+        elif arg == "--local-only":
+            local_only = True
+            idx += 1
         elif not consulta:
             consulta = arg
             idx += 1
@@ -469,6 +488,21 @@ def main():
             if not api_key:
                 api_key = arg
             idx += 1
+
+    if key_file and os.path.exists(key_file):
+        try:
+            for enc in ("utf-8-sig", "cp1252", "latin-1"):
+                try:
+                    with open(key_file, "r", encoding=enc) as kf:
+                        api_key = kf.read().strip()
+                    break
+                except Exception:
+                    continue
+        finally:
+            try:
+                os.remove(key_file)
+            except Exception:
+                pass
 
     if query_file and os.path.exists(query_file):
         for enc in ("utf-8-sig", "cp1252", "latin-1"):
@@ -490,15 +524,15 @@ def main():
         print(err_payload)
         return
 
-    if not api_key:
-        api_key = ler_api_key_config()
-
     gemini_data = None
-    if api_key:
-        try:
-            gemini_data = consultar_gemini_api(api_key, consulta)
-        except Exception:
-            pass
+    if not local_only:
+        if not api_key:
+            api_key = ler_api_key_config()
+        if api_key:
+            try:
+                gemini_data = consultar_gemini_api(api_key, consulta)
+            except Exception:
+                pass
 
     resultado = buscar_local_no_catalogo(consulta, gemini_data)
 

@@ -293,12 +293,28 @@ begin
     Invalidate;
 end;
 
+function EhCorEscuraPanel(AColor: TColor): Boolean;
+var
+  C: Longint;
+  Luma: Integer;
+begin
+  C := ColorToRGB(AColor);
+  Luma := (GetRValue(C) * 299 + GetGValue(C) * 587 + GetBValue(C) * 114) div 1000;
+  Result := Luma < 96;
+end;
+
 function TWebPanel.SurfaceColor: TColor;
 var
   Role: TWebPanelRole;
   N: string;
 begin
   Role := ResolveRole;
+  if (not (Role in [wprHeroDark, wprDarkPreview, wprHudDark, wprCockpitHeader, wprCockpitFooter, wprCockpitCanvas])) and
+     (Color <> clBtnFace) and (Color <> clWhite) and EhCorEscuraPanel(Color) then
+  begin
+    Result := Color;
+    Exit;
+  end;
   N := UpperCase(Name);
   case Role of
     wprHeroDark, wprDarkPreview, wprHudDark, wprCockpitHeader, wprCockpitFooter:
@@ -577,11 +593,21 @@ begin
 
     wprHeader, wprTopHeader:
       begin
-        Canvas.Brush.Color := clWhite;
-        Canvas.Brush.Style := bsSolid;
-        Canvas.FillRect(R);
-        { Linha divisoria inferior #E2E8F0 }
-        Canvas.Pen.Color := RGB(226, 232, 240);
+        if EhCorEscuraPanel(Color) then
+        begin
+          Canvas.Brush.Color := Color;
+          Canvas.Brush.Style := bsSolid;
+          Canvas.FillRect(R);
+          Canvas.Pen.Color := RGB(68, 71, 90);
+        end
+        else
+        begin
+          Canvas.Brush.Color := clWhite;
+          Canvas.Brush.Style := bsSolid;
+          Canvas.FillRect(R);
+          { Linha divisoria inferior #E2E8F0 }
+          Canvas.Pen.Color := RGB(226, 232, 240);
+        end;
         Canvas.Pen.Width := 1;
         Canvas.MoveTo(R.Left, R.Bottom - 1);
         Canvas.LineTo(R.Right, R.Bottom - 1);
@@ -589,23 +615,44 @@ begin
 
     wprToolbar, wprFilterBar:
       begin
-        Canvas.Brush.Color := RGB(248, 250, 252); { #F8FAFC }
-        Canvas.Brush.Style := bsSolid;
-        Canvas.FillRect(R);
-        { Linha divisoria inferior #E2E8F0 }
-        Canvas.Pen.Color := RGB(226, 232, 240);
-        Canvas.Pen.Width := 1;
-        Canvas.MoveTo(R.Left, R.Bottom - 1);
-        Canvas.LineTo(R.Right, R.Bottom - 1);
+        if EhCorEscuraPanel(Color) then
+        begin
+          Canvas.Brush.Color := Color;
+          Canvas.Brush.Style := bsSolid;
+          Canvas.FillRect(R);
+          Canvas.Pen.Color := RGB(68, 71, 90);
+          Canvas.Pen.Width := 1;
+          Canvas.MoveTo(R.Left, R.Top);
+          Canvas.LineTo(R.Right, R.Top);
+          Canvas.MoveTo(R.Left, R.Bottom - 1);
+          Canvas.LineTo(R.Right, R.Bottom - 1);
+        end
+        else
+        begin
+          Canvas.Brush.Color := RGB(248, 250, 252); { #F8FAFC }
+          Canvas.Brush.Style := bsSolid;
+          Canvas.FillRect(R);
+          { Linha divisoria inferior #E2E8F0 }
+          Canvas.Pen.Color := RGB(226, 232, 240);
+          Canvas.Pen.Width := 1;
+          Canvas.MoveTo(R.Left, R.Bottom - 1);
+          Canvas.LineTo(R.Right, R.Bottom - 1);
+        end;
       end;
 
     wprStatusFooter, wprStatusBar:
       begin
-        Canvas.Brush.Color := clWhite;
+        if EhCorEscuraPanel(Color) then
+          Canvas.Brush.Color := Color
+        else
+          Canvas.Brush.Color := clWhite;
         Canvas.Brush.Style := bsSolid;
         Canvas.FillRect(R);
-        { Linha divisoria superior #E2E8F0 }
-        Canvas.Pen.Color := RGB(226, 232, 240);
+        { Linha divisoria superior #E2E8F0 ou Dracula #44475A }
+        if EhCorEscuraPanel(Color) then
+          Canvas.Pen.Color := RGB(68, 71, 90)
+        else
+          Canvas.Pen.Color := RGB(226, 232, 240);
         Canvas.Pen.Width := 1;
         Canvas.MoveTo(R.Left, R.Top);
         Canvas.LineTo(R.Right, R.Top);
@@ -614,7 +661,10 @@ begin
         begin
           Canvas.Font.Assign(Font);
           Canvas.Font.Name := ObterNomeFonte;
-          Canvas.Font.Color := RGB(71, 85, 105);
+          if EhCorEscuraPanel(Color) then
+            Canvas.Font.Color := RGB(248, 248, 242)
+          else
+            Canvas.Font.Color := RGB(71, 85, 105);
           Canvas.Brush.Style := bsClear;
           BadgeR := Rect(R.Left + 14, R.Top, R.Right - 14, R.Bottom);
           DrawText(Canvas.Handle, PChar(Caption), Length(Caption), BadgeR,
@@ -833,24 +883,44 @@ begin
     begin
       IsFocusedInput := (C is TWinControl) and TWinControl(C).Focused;
       InputR := Rect(C.Left - 5, C.Top - 4, C.BoundsRect.Right + 5, C.BoundsRect.Bottom + 4);
-      if IsFocusedInput then
+      if EhCorEscuraPanel(SurfaceColor) or EhCorEscuraPanel(TControlColorAccess(C).Color) then
       begin
-        InputBorder := RGB(37, 99, 235);   { #2563EB Royal Blue focus }
-        DrawSmoothRoundRect(Canvas,
-          Rect(InputR.Left - 2, InputR.Top - 2, InputR.Right + 2, InputR.Bottom + 2),
-          8, clNone, RGB(191, 219, 254), 2);
+        if IsFocusedInput then
+        begin
+          InputBorder := RGB(189, 147, 249); { #BD93F9 Dracula Purple focus }
+          DrawSmoothRoundRect(Canvas,
+            Rect(InputR.Left - 2, InputR.Top - 2, InputR.Right + 2, InputR.Bottom + 2),
+            8, clNone, RGB(98, 114, 164), 2);
+        end
+        else
+          InputBorder := RGB(68, 71, 90);    { #44475A Dracula Border }
       end
       else
-        InputBorder := RGB(203, 213, 225); { #CBD5E1 Slate 300 }
+      begin
+        if IsFocusedInput then
+        begin
+          InputBorder := RGB(37, 99, 235);   { #2563EB Royal Blue focus }
+          DrawSmoothRoundRect(Canvas,
+            Rect(InputR.Left - 2, InputR.Top - 2, InputR.Right + 2, InputR.Bottom + 2),
+            8, clNone, RGB(191, 219, 254), 2);
+        end
+        else
+          InputBorder := RGB(203, 213, 225); { #CBD5E1 Slate 300 }
+      end;
 
       DrawSmoothRoundRect(Canvas, InputR, 6, TControlColorAccess(C).Color, InputBorder, 1);
     end
     else if (C is TCustomComboBox) and (C is TWinControl) and TWinControl(C).Focused then
     begin
       InputR := C.BoundsRect;
-      DrawSmoothRoundRect(Canvas,
-        Rect(InputR.Left - 2, InputR.Top - 2, InputR.Right + 2, InputR.Bottom + 2),
-        6, clNone, RGB(191, 219, 254), 2);
+      if EhCorEscuraPanel(SurfaceColor) or EhCorEscuraPanel(TControlColorAccess(C).Color) then
+        DrawSmoothRoundRect(Canvas,
+          Rect(InputR.Left - 2, InputR.Top - 2, InputR.Right + 2, InputR.Bottom + 2),
+          6, clNone, RGB(189, 147, 249), 2)
+      else
+        DrawSmoothRoundRect(Canvas,
+          Rect(InputR.Left - 2, InputR.Top - 2, InputR.Right + 2, InputR.Bottom + 2),
+          6, clNone, RGB(191, 219, 254), 2);
     end;
   end;
 end;

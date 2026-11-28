@@ -149,6 +149,7 @@ type
     TransicaoPadrao: TVMixTransitionStyle;
     TransicaoDuracaoMs: Integer;
     AutoSlideFinalEmBranco: Boolean;
+    PularParaSegundoSlideAoAbrir: Boolean;
     MonitorHinos: Integer;
   end;
 
@@ -167,8 +168,12 @@ type
     FSlides: TList;
     FFundoPPTXStream: TMemoryStream;
     FFundoPPTXSig: string;
+    FTransicaoPPTXDetectada: Boolean;
+    FTransicaoPPTXEstilo: TVMixTransitionStyle;
+    FTransicaoPPTXDuracaoMs: Integer;
     procedure LimparSlides;
     function ResolverCaminhoPPTX(const ACaminho: string): string;
+    procedure ParseTransicaoSlideXML(const AXmlUTF8: string);
     procedure ParseSlideCapaXML(const AXmlUTF8: string; ASlide: THinoDeckSlide);
     procedure ParseSlideLetraXML(const AXmlUTF8: string; ASlide: THinoDeckSlide);
     procedure NumerarEstrofesSequenciais;
@@ -196,6 +201,9 @@ type
     property SrcSlideHeightEmu: Integer read FSrcSlideHeightEmu;
     property FundoPPTXStream: TMemoryStream read FFundoPPTXStream;
     property FundoPPTXSig: string read FFundoPPTXSig;
+    property TransicaoPPTXDetectada: Boolean read FTransicaoPPTXDetectada;
+    property TransicaoPPTXEstilo: TVMixTransitionStyle read FTransicaoPPTXEstilo;
+    property TransicaoPPTXDuracaoMs: Integer read FTransicaoPPTXDuracaoMs;
   end;
 
   THinoSlideRenderer = class
@@ -262,6 +270,7 @@ var
   G_GdipLib: HMODULE = 0;
   G_GdipToken: Cardinal = 0;
   G_GdipReady: Boolean = False;
+  G_GdipFinalized: Boolean = False;
   G_PrivFontColl: Pointer = nil;
   G_InstFontColl: Pointer = nil;
   G_LoadedFonts: TStringList = nil;
@@ -328,6 +337,11 @@ var
   Input: TGdipInput;
   FontsDir: string;
 begin
+  if G_GdipFinalized then
+  begin
+    Result := False;
+    Exit;
+  end;
   if G_GdipLib = 0 then
   begin
     G_GdipLib := LoadLibrary('gdiplus.dll');
@@ -512,8 +526,12 @@ begin
     vtsSlideH: Result := 'SlideH';
     vtsZoom: Result := 'Zoom';
     vtsStinger: Result := 'Stinger';
+    vtsForma: Result := 'Forma';
+    vtsFormaCirculo: Result := 'FormaCirculo';
+    vtsFormaLosango: Result := 'FormaLosango';
+    vtsFormaCruz: Result := 'FormaCruz';
   else
-    Result := 'Zoom';
+    Result := 'Forma';
   end;
 end;
 
@@ -532,8 +550,20 @@ begin
     Result := vtsWipeH
   else if U = 'WIPEV' then
     Result := vtsWipeV
+  else if U = 'STINGER' then
+    Result := vtsStinger
+  else if U = 'ZOOM' then
+    Result := vtsZoom
+  else if (U = 'FORMA') or (U = 'FORMACAIXA') or (U = 'SHAPE') or (U = 'BOXOUT') or (U = 'CAIXA') or (U = '') then
+    Result := vtsForma
+  else if (U = 'FORMACIRCULO') or (U = 'FORMA CIRCULO') or (U = 'CIRCLE') or (U = 'CIRCLEOUT') or (U = 'CIRCULO') then
+    Result := vtsFormaCirculo
+  else if (U = 'FORMALOSANGO') or (U = 'FORMA LOSANGO') or (U = 'DIAMOND') or (U = 'DIAMONDOUT') or (U = 'LOSANGO') then
+    Result := vtsFormaLosango
+  else if (U = 'FORMACRUZ') or (U = 'FORMA CRUZ') or (U = 'PLUS') or (U = 'PLUSOUT') or (U = 'CRUZ') then
+    Result := vtsFormaCruz
   else
-    Result := vtsZoom;
+    Result := vtsForma;
 end;
 
 function LerConfigApresentacaoHinos: THinoConfigGeral;
@@ -551,9 +581,10 @@ begin
   Result.UsarFundoEmbutidoPPTX := True;
   Result.FontePrincipal := 'VAGRundschriftD';
   Result.FonteFallback := 'Rounded Mplus 1c ExtraBold,Rounded Mplus 1c Bold,Arial Rounded MT Bold,Arial,Inter,Segoe UI';
-  Result.TransicaoPadrao := vtsZoom;
+  Result.TransicaoPadrao := vtsForma;
   Result.TransicaoDuracaoMs := 300;
   Result.AutoSlideFinalEmBranco := True;
+  Result.PularParaSegundoSlideAoAbrir := False;
   Result.MonitorHinos := -1;
 
   if not FileExists(IniPath) then Exit;
@@ -571,9 +602,10 @@ begin
     Result.FontePrincipal := Ini.ReadString('HINOS_APRESENTACAO', 'FontePrincipal', 'VAGRundschriftD');
     Result.FonteFallback := Ini.ReadString('HINOS_APRESENTACAO', 'FonteFallback',
       'Rounded Mplus 1c ExtraBold,Rounded Mplus 1c Bold,Arial Rounded MT Bold,Arial,Inter,Segoe UI');
-    Result.TransicaoPadrao := StrToTransStyle(Ini.ReadString('HINOS_APRESENTACAO', 'TransicaoPadrao', 'Zoom'));
+    Result.TransicaoPadrao := StrToTransStyle(Ini.ReadString('HINOS_APRESENTACAO', 'TransicaoPadrao', 'Forma'));
     Result.TransicaoDuracaoMs := Ini.ReadInteger('HINOS_APRESENTACAO', 'TransicaoDuracaoMs', 300);
     Result.AutoSlideFinalEmBranco := Ini.ReadBool('HINOS_APRESENTACAO', 'AutoSlideFinalEmBranco', True);
+    Result.PularParaSegundoSlideAoAbrir := Ini.ReadBool('HINOS_APRESENTACAO', 'PularParaSegundoSlideAoAbrir', False);
     Result.MonitorHinos := Ini.ReadInteger('HINOS_APRESENTACAO', 'MonitorHinos', -1);
   finally
     Ini.Free;
@@ -603,6 +635,7 @@ begin
     Ini.WriteString('HINOS_APRESENTACAO', 'TransicaoPadrao', TransStyleToStr(ACfg.TransicaoPadrao));
     Ini.WriteInteger('HINOS_APRESENTACAO', 'TransicaoDuracaoMs', ACfg.TransicaoDuracaoMs);
     Ini.WriteBool('HINOS_APRESENTACAO', 'AutoSlideFinalEmBranco', ACfg.AutoSlideFinalEmBranco);
+    Ini.WriteBool('HINOS_APRESENTACAO', 'PularParaSegundoSlideAoAbrir', ACfg.PularParaSegundoSlideAoAbrir);
     Ini.WriteInteger('HINOS_APRESENTACAO', 'MonitorHinos', ACfg.MonitorHinos);
   finally
     Ini.Free;
@@ -674,16 +707,36 @@ begin
     DecStream := TDecompressionStream.Create(InMem);
     try
       SetLength(ASaida, AUncompSize);
+      FillChar(ASaida[1], AUncompSize, 0);
+      Lidos := 0;
       try
         Lidos := DecStream.Read(ASaida[1], AUncompSize);
         if Lidos > 0 then
         begin
           SetLength(ASaida, Lidos);
           Result := True;
-        end;
+        end
+        else
+          ASaida := '';
       except
-        if Length(ASaida) > 0 then
+        if Lidos > 0 then
+        begin
+          SetLength(ASaida, Lidos);
           Result := True;
+        end
+        else
+        begin
+          Lidos := AUncompSize;
+          while (Lidos > 0) and (ASaida[Lidos] = #0) do
+            Dec(Lidos);
+          if Lidos > 0 then
+          begin
+            SetLength(ASaida, Lidos);
+            Result := True;
+          end
+          else
+            ASaida := '';
+        end;
       end;
     finally
       DecStream.Free;
@@ -1128,7 +1181,7 @@ begin
   CapaHAlign := 0;
   LetraHAlign := 1;
   LetraVAlign := 1;
-  TransicaoEstilo := vtsZoom;
+  TransicaoEstilo := vtsForma;
   TransicaoDuracaoMs := 300;
   AutoSlideFinalEmBranco := True;
 
@@ -1601,6 +1654,73 @@ begin
   Result := ResolverCaminhoArquivoHino(ACaminho, udmDados.G_CaminhoHinos);
 end;
 
+procedure THinoPresentation.ParseTransicaoSlideXML(const AXmlUTF8: string);
+var
+  PIni, PFim, DurVal: Integer;
+  BlocoTrans: string;
+begin
+  PIni := Pos('<p:transition', AXmlUTF8);
+  if PIni <= 0 then Exit;
+  PFim := Pos('</p:transition>', Copy(AXmlUTF8, PIni, 600));
+  if PFim > 0 then
+    BlocoTrans := Copy(AXmlUTF8, PIni, PFim + 14)
+  else
+    BlocoTrans := Copy(AXmlUTF8, PIni, 300);
+
+  DurVal := ExtrairAttrIntXML(BlocoTrans, 'p14:dur', 0);
+  if DurVal <= 0 then
+    DurVal := ExtrairAttrIntXML(BlocoTrans, 'dur', 300);
+  FTransicaoPPTXDuracaoMs := EnsureRange(DurVal, 0, 5000);
+
+  if (Pos('<p:zoom', BlocoTrans) > 0) then
+  begin
+    { No OOXML do PowerPoint (POWERPNT.EXE), <p:zoom/> eh a transicao "Forma: Caixa" (ppEffectBoxOut = 3073) }
+    FTransicaoPPTXEstilo := vtsForma;
+    FTransicaoPPTXDetectada := True;
+  end
+  else if (Pos('<p:circle', BlocoTrans) > 0) then
+  begin
+    FTransicaoPPTXEstilo := vtsFormaCirculo;
+    FTransicaoPPTXDetectada := True;
+  end
+  else if (Pos('<p:diamond', BlocoTrans) > 0) then
+  begin
+    FTransicaoPPTXEstilo := vtsFormaLosango;
+    FTransicaoPPTXDetectada := True;
+  end
+  else if (Pos('<p:plus', BlocoTrans) > 0) then
+  begin
+    FTransicaoPPTXEstilo := vtsFormaCruz;
+    FTransicaoPPTXDetectada := True;
+  end
+  else if (Pos('<p14:warp', BlocoTrans) > 0) then
+  begin
+    FTransicaoPPTXEstilo := vtsZoom;
+    FTransicaoPPTXDetectada := True;
+  end
+  else if (Pos('<p:fade', BlocoTrans) > 0) then
+  begin
+    FTransicaoPPTXEstilo := vtsFade;
+    FTransicaoPPTXDetectada := True;
+  end
+  else if (Pos('<p:push', BlocoTrans) > 0) or (Pos('<p:pull', BlocoTrans) > 0) then
+  begin
+    FTransicaoPPTXEstilo := vtsSlideH;
+    FTransicaoPPTXDetectada := True;
+  end
+  else if (Pos('<p:wipe', BlocoTrans) > 0) then
+  begin
+    FTransicaoPPTXEstilo := vtsWipeH;
+    FTransicaoPPTXDetectada := True;
+  end
+  else if (Pos('<p:cut', BlocoTrans) > 0) then
+  begin
+    FTransicaoPPTXEstilo := vtsCut;
+    FTransicaoPPTXDuracaoMs := 0;
+    FTransicaoPPTXDetectada := True;
+  end;
+end;
+
 procedure THinoPresentation.ParseSlideCapaXML(const AXmlUTF8: string; ASlide: THinoDeckSlide);
 var
   PosC, P1, P2, PIniP, PFimP: Integer;
@@ -1976,8 +2096,6 @@ var
   SlideEntries: array of TZipEntryRec;
   TmpRec, PresEntry, MediaEntry: TZipEntryRec;
   HasPresEntry, HasMediaEntry: Boolean;
-  LocalNameLen, LocalExtraLen: Word;
-  CompBuf: Pointer;
   RawStr: string;
   SlideObj: THinoDeckSlide;
   Cfg: THinoConfigGeral;
@@ -1993,6 +2111,9 @@ begin
   FCarregadoDePPTX := False;
   FSrcSlideWidthEmu := 9144000;
   FSrcSlideHeightEmu := 5143500;
+  FTransicaoPPTXDetectada := False;
+  FTransicaoPPTXEstilo := vtsForma;
+  FTransicaoPPTXDuracaoMs := 300;
   LimparSlides;
   FreeAndNil(FFundoPPTXStream);
   FFundoPPTXSig := '';
@@ -2140,6 +2261,8 @@ begin
 
                 SlideObj := THinoDeckSlide.Create;
                 SlideObj.SlideIndex := SlideEntries[I].SlideNum;
+                if not FTransicaoPPTXDetectada then
+                  ParseTransicaoSlideXML(XmlUTF8);
                 if (I = 0) and (Length(SlideEntries) > 1) and EhSlide1RealCapaXML(XmlUTF8) then
                   ParseSlideCapaXML(XmlUTF8, SlideObj)
                 else
@@ -3082,6 +3205,7 @@ end;
 initialization
 
 finalization
+  G_GdipFinalized := True;
   ResetEstiloSlideHinoGlobalCache;
   THinoSlideRenderer.LimparCacheFundo;
   if G_LoadedFonts <> nil then
@@ -3096,16 +3220,18 @@ finalization
   end;
   G_InstFontColl := nil;
   if (G_PrivFontColl <> nil) and Assigned(fnGdipDeletePrivateFontCollection) then
-  begin
+  try
     fnGdipDeletePrivateFontCollection(G_PrivFontColl);
-    G_PrivFontColl := nil;
+  except
   end;
+  G_PrivFontColl := nil;
   if G_GdipReady and Assigned(fnGdiplusShutdown) and (G_GdipToken <> 0) then
-  begin
+  try
     fnGdiplusShutdown(G_GdipToken);
-    G_GdipToken := 0;
-    G_GdipReady := False;
+  except
   end;
+  G_GdipToken := 0;
+  G_GdipReady := False;
   if G_GdipLib <> 0 then
   begin
     FreeLibrary(G_GdipLib);

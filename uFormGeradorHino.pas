@@ -78,7 +78,7 @@ var
 
 implementation
 
-uses udmDados, uWebDialog, uFormBuscaLetraWeb, uHinoSlideEngine, uFormApresentadorHino;
+uses udmDados, uWebDialog, uFormBuscaLetraWeb, uHinoSlideEngine, uFormApresentadorHino, uHistoricoCultoService;
 
 {$R *.dfm}
 
@@ -415,6 +415,11 @@ begin
   end;
 
   FUltimoArquivoGerado := CaminhoGerado;
+  IdHinoGer := 0;
+  dmDados.LocalizarHinoPorCaminho(CaminhoGerado, IdHinoGer);
+  RegistrarHistoricoCulto('HINO', 'GEROU_PPT_HINO', Trim(edtNome.Text),
+    'Autor: ' + Trim(edtAutor.Text) + ' | Arquivo: ' + ExtractFileName(CaminhoGerado),
+    mmoLetra.Text, IdHinoGer, CaminhoGerado);
 
   if WebConfirmar('Apresenta'#231#227'o PowerPoint Gerada!',
        'Apresenta'#231#227'o (.pptx) gerada com sucesso em:' + #13#10 + CaminhoGerado + #13#10#13#10 +

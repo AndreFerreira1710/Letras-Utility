@@ -107,7 +107,8 @@ function WebConfirmarExclusao(const ATitulo, AMensagem: string;
 function WebPerguntar3Opcoes(const ATitulo, AMensagem: string;
   const ATextoSim: string = 'Substituir Tudo';
   const ATextoMeio: string = 'Adicionar ao Final';
-  const ATextoCancelar: string = 'Cancelar'): TModalResult;
+  const ATextoCancelar: string = 'Cancelar';
+  ATipo: TWebDialogKind = wdkWarning): TModalResult;
 
 procedure WebAlerta(const AMensagem: string;
   const ATitulo: string = 'Aten'#231#227'o';
@@ -187,7 +188,8 @@ begin
   Result := WebConfirmar(ATitulo, AMensagem, ATextoSim, ATextoNao, wdkDanger);
 end;
 
-function WebPerguntar3Opcoes(const ATitulo, AMensagem, ATextoSim, ATextoMeio, ATextoCancelar: string): TModalResult;
+function WebPerguntar3Opcoes(const ATitulo, AMensagem, ATextoSim, ATextoMeio, ATextoCancelar: string;
+  ATipo: TWebDialogKind): TModalResult;
 var
   Dlg: TFormWebDialog;
   AguardeAtivo: Boolean;
@@ -197,7 +199,7 @@ begin
   try
     Dlg := TFormWebDialog.CreateNew(Application);
     try
-      Dlg.MontarLayout(wdkWarning, ATitulo, AMensagem, ATextoSim, ATextoMeio, ATextoCancelar, 3);
+      Dlg.MontarLayout(ATipo, ATitulo, AMensagem, ATextoSim, ATextoMeio, ATextoCancelar, 3);
       Result := Dlg.ShowModal;
     finally
       Dlg.Free;
@@ -1056,10 +1058,18 @@ begin
     AConfirmCaption, AShortcutHint, APlaceholder);
 end;
 
+function ChoiceHookParaWebInput(const ATitulo, AMensagem,
+  ATextoSim, ATextoMeio, ATextoCancelar: string): TModalResult;
+begin
+  Result := WebPerguntar3Opcoes(ATitulo, AMensagem, ATextoSim, ATextoMeio, ATextoCancelar);
+end;
+
 initialization
   uWebInput.WebInputPromptHook := PromptHookParaWebInput;
+  uWebInput.WebInputChoiceHook := ChoiceHookParaWebInput;
 
 finalization
   uWebInput.WebInputPromptHook := nil;
+  uWebInput.WebInputChoiceHook := nil;
 
 end.

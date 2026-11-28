@@ -28,6 +28,7 @@ type
     FMenuFecharTodas: TMenuItem;
     FSubTabPopupIndex: Integer;
     FFinalizando: Boolean;
+    FOldAppOnMessage: TMessageEvent;
 
     procedure OnWebTabClose(Sender: TObject; ATabIndex: Integer);
     procedure OnWebTabChange(Sender: TObject);
@@ -66,6 +67,8 @@ type
 var
   GerenciadorAbas: TGerenciadorAbas;
 
+function GerenciadorAbasAtivo: Boolean;
+
 implementation
 
 uses
@@ -74,6 +77,8 @@ uses
   uFormMaterias,
   uFormDestaques,
   uFormConfiguracoes,
+  uFormAgendaCulto,
+  uFormVisualizadorImagens,
   uWebButton;
 
 { TGerenciadorAbas }
@@ -126,7 +131,8 @@ begin
     if (Application <> nil) and
        (TMethod(Application.OnMessage).Code = TMethod(MsgHandler).Code) and
        (TMethod(Application.OnMessage).Data = TMethod(MsgHandler).Data) then
-      Application.OnMessage := nil;
+      Application.OnMessage := FOldAppOnMessage;
+    FOldAppOnMessage := nil;
 
     if FPageControl <> nil then
       FecharTodasAbas;
@@ -147,11 +153,17 @@ end;
 procedure TGerenciadorAbas.Inicializar(APageControl: TPageControl; ATabPrincipal: TTabSheet);
 var
   i: Integer;
+  MsgHandler: TMessageEvent;
 begin
   FFinalizando := False;
   FPageControl := APageControl;
   FTabPrincipal := ATabPrincipal;
   FWebTabBar := nil;
+  MsgHandler := AppOnMessage;
+  if (Application <> nil) and
+     ((TMethod(Application.OnMessage).Code <> TMethod(MsgHandler).Code) or
+      (TMethod(Application.OnMessage).Data <> TMethod(MsgHandler).Data)) then
+    FOldAppOnMessage := Application.OnMessage;
   Application.OnMessage := AppOnMessage;
 
   if FPageControl <> nil then
@@ -454,7 +466,9 @@ begin
   else if AForm is TFormBibliaMens then FormBibliaMens := TFormBibliaMens(AForm)
   else if AForm is TFormMaterias then FormMaterias := TFormMaterias(AForm)
   else if AForm is TFormDestaques then FormDestaques := TFormDestaques(AForm)
-  else if AForm is TFormConfiguracoes then FormConfiguracoes := TFormConfiguracoes(AForm);
+  else if AForm is TFormConfiguracoes then FormConfiguracoes := TFormConfiguracoes(AForm)
+  else if AForm is TFormAgendaCulto then FormAgendaCulto := TFormAgendaCulto(AForm)
+  else if AForm is TFormVisualizadorImagens then FormVisualizadorImagens := TFormVisualizadorImagens(AForm);
 
   { 5. Registra o item na lista de abas }
   NovoItem := TItemAba.Create;
@@ -499,7 +513,9 @@ begin
     else if Frm is TFormBibliaMens then FormBibliaMens := nil
     else if Frm is TFormMaterias then FormMaterias := nil
     else if Frm is TFormDestaques then FormDestaques := nil
-    else if Frm is TFormConfiguracoes then FormConfiguracoes := nil;
+    else if Frm is TFormConfiguracoes then FormConfiguracoes := nil
+    else if Frm is TFormAgendaCulto then FormAgendaCulto := nil
+    else if Frm is TFormVisualizadorImagens then FormVisualizadorImagens := nil;
 
     FListaAbas.Remove(Item);
     Item.Free;
@@ -507,10 +523,12 @@ begin
     if Frm <> nil then
     begin
       Frm.OnCloseQuery := nil;
+      Frm.OnClose := nil;
+      Frm.OnActivate := nil;
+      Frm.OnDeactivate := nil;
       try
-        Frm.Close;
-      finally
         Frm.Free;
+      except
       end;
     end;
 
@@ -519,11 +537,21 @@ begin
 
     if Sheet <> nil then
     begin
-      Sheet.PageControl := nil;
-      Sheet.Free;
+      if FFinalizando then
+      begin
+        try
+          Sheet.Free;
+        except
+        end;
+      end
+      else
+      begin
+        Sheet.PageControl := nil;
+        Sheet.Free;
+      end;
     end;
 
-    if (FPageControl <> nil) and (FPageControl.PageCount > 0) then
+    if (not FFinalizando) and (FPageControl <> nil) and (FPageControl.PageCount > 0) then
     begin
       if NovoIndex >= FPageControl.PageCount then
         NovoIndex := 0;
@@ -614,7 +642,16 @@ begin
   FecharTodasAbas;
 end;
 
+type
+  THackTabForm = class(TForm)
+  public
+    property OnKeyDown;
+  end;
+
 procedure TGerenciadorAbas.AppOnMessage(var Msg: TMsg; var Handled: Boolean);
+var
+  Item: TItemAba;
+  K: Word;
 begin
   if (Msg.message = WM_KEYDOWN) and (Msg.wParam = Ord('W')) and
      (GetKeyState(VK_CONTROL) < 0) and (GetKeyState(VK_MENU) >= 0) then
@@ -626,13 +663,43 @@ begin
       FecharAbaAtiva;
       Handled := True;
     end;
+  end
+  else if (Msg.message = WM_KEYDOWN) and (Msg.wParam = Ord('S')) and
+     (GetKeyState(VK_CONTROL) < 0) and (GetKeyState(VK_MENU) >= 0) and
+     (GetKeyState(VK_SHIFT) >= 0) then
+  begin
+    if (FPageControl <> nil) and (FPageControl.Owner <> nil) and
+       (Screen.ActiveForm = FPageControl.Owner) and
+       (ObterActivePageIndex > 0) then
+    begin
+      Item := ObterItemPorIndex(ObterActivePageIndex);
+      if (Item <> nil) and (Item.FormInstancia <> nil) and
+         Assigned(THackTabForm(Item.FormInstancia).OnKeyDown) then
+      begin
+        K := Ord('S');
+        THackTabForm(Item.FormInstancia).OnKeyDown(Item.FormInstancia, K, [ssCtrl]);
+        if K = 0 then
+          Handled := True;
+      end;
+    end;
   end;
+  if (not Handled) and Assigned(FOldAppOnMessage) then
+    FOldAppOnMessage(Msg, Handled);
+end;
+
+var
+  G_AbasFinalized: Boolean = False;
+
+function GerenciadorAbasAtivo: Boolean;
+begin
+  Result := (GerenciadorAbas <> nil) and (not G_AbasFinalized);
 end;
 
 initialization
   GerenciadorAbas := TGerenciadorAbas.Create;
 
 finalization
-  GerenciadorAbas.Free;
+  G_AbasFinalized := True;
+  FreeAndNil(GerenciadorAbas);
 
 end.

@@ -44,6 +44,7 @@ object FormConfiguracoes: TFormConfiguracoes
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      ShowAccelChar = False
     end
     object lblSub: TWebLabel
       Left = 16
@@ -59,6 +60,7 @@ object FormConfiguracoes: TFormConfiguracoes
       Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
+      ShowAccelChar = False
     end
   end
   object tabBarConfig: TWebTabBar
@@ -157,6 +159,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblUsuarioOp: TWebLabel
           Left = 24
@@ -170,6 +173,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblSenhaOp: TWebLabel
           Left = 270
@@ -183,6 +187,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblPermissaoOp: TWebLabel
           Left = 515
@@ -196,6 +201,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object IB_EditNome: TWebIBEdit
           Left = 24
@@ -241,13 +247,14 @@ object FormConfiguracoes: TFormConfiguracoes
           ParentFont = False
           ParentBackground = False
           TabOrder = 2
+          PasswordChar = '#'
         end
         object cboPermissao: TWebComboBox
           Left = 515
           Top = 86
           Width = 140
-          Height = 23
-          Style = csDropDownList
+          Height = 24
+          Style = csOwnerDrawFixed
           Color = clWhite
           Ctl3D = False
           Font.Charset = DEFAULT_CHARSET
@@ -255,7 +262,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Height = -12
           Font.Name = 'Segoe UI'
           Font.Style = []
-          ItemHeight = 15
+          ItemHeight = 28
           ItemIndex = 0
           ParentCtl3D = False
           ParentFont = False
@@ -378,6 +385,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblCaminhoTxt: TWebLabel
           Left = 32
@@ -391,6 +399,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblMonitorPref: TWebLabel
           Left = 32
@@ -404,6 +413,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblBancoFB: TWebLabel
           Left = 32
@@ -417,6 +427,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object WebLabel1: TWebLabel
           Left = 824
@@ -430,6 +441,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object edtCaminhoHinos: TWebEdit
           Left = 32
@@ -500,7 +512,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Top = 185
           Width = 400
           Height = 23
-          Style = csDropDownList
+          Style = csOwnerDrawFixed
           Color = clWhite
           Ctl3D = False
           Font.Charset = DEFAULT_CHARSET
@@ -508,7 +520,7 @@ object FormConfiguracoes: TFormConfiguracoes
           Font.Height = -12
           Font.Name = 'Segoe UI'
           Font.Style = []
-          ItemHeight = 15
+          ItemHeight = 28
           ParentCtl3D = False
           ParentFont = False
           TabOrder = 4

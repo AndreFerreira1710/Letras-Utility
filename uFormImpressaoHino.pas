@@ -100,6 +100,21 @@ uses
 
 {$R *.dfm}
 
+function SanitizarArgPS(const AValor: string): string;
+var
+  I: Integer;
+  Ch: Char;
+begin
+  Result := '';
+  for I := 1 to Length(AValor) do
+  begin
+    Ch := AValor[I];
+    if not (Ch in [#0, #10, #13, '"', '`', '$', ';', '|', '&']) then
+      Result := Result + Ch;
+  end;
+  Result := Trim(Result);
+end;
+
 { TBlocoHino }
 
 constructor TBlocoHino.Create;
@@ -312,16 +327,16 @@ begin
       LinhasArq.Free;
     end;
 
-    Cmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + Script + '"' +
-           ' -Modelo "' + Modelo + '"' +
-           ' -Titulo "' + TituloCompleto + '"' +
-           ' -SaidaDocx "' + TmpDocx + '"' +
-           ' -SaidaTxt "' + TmpTxt + '"';
+    Cmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + SanitizarArgPS(Script) + '"' +
+           ' -Modelo "' + SanitizarArgPS(Modelo) + '"' +
+           ' -Titulo "' + SanitizarArgPS(TituloCompleto) + '"' +
+           ' -SaidaDocx "' + SanitizarArgPS(TmpDocx) + '"' +
+           ' -SaidaTxt "' + SanitizarArgPS(TmpTxt) + '"';
 
     if (PptxFinal <> '') and FileExists(PptxFinal) then
-      Cmd := Cmd + ' -Pptx "' + PptxFinal + '"';
+      Cmd := Cmd + ' -Pptx "' + SanitizarArgPS(PptxFinal) + '"';
     if FileExists(TmpEntrada) then
-      Cmd := Cmd + ' -TextoEntrada "' + TmpEntrada + '"';
+      Cmd := Cmd + ' -TextoEntrada "' + SanitizarArgPS(TmpEntrada) + '"';
 
     FillChar(SI, SizeOf(SI), 0);
     SI.cb := SizeOf(SI);

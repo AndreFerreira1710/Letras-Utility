@@ -35,6 +35,7 @@ type
     procedure ListarCamerasDoBanco(out ACameras: TPtzCameraArray);
     function SalvarCameraNoBanco(var ACam: TPtzCameraCfg): Boolean;
     procedure ListarPresetsDaCamera(AIdCamera: Integer; out APresets: TPtzPresetArray);
+    procedure ListarPresetsCamera(AIdCamera: Integer; ALista: TStrings);
     function SalvarPresetNoBanco(AIdCamera, ASlot: Integer; const ANome: string): Boolean;
   end;
 
@@ -43,7 +44,7 @@ function PtzController: TVMixPtzController;
 implementation
 
 uses
-  IB_Components, IB_Access, udmDados;
+  IB_Components, IB_Access, udmDados, uCriptografia;
 
 var
   G_PtzController: TVMixPtzController = nil;
@@ -251,7 +252,7 @@ begin
         ACameras[Cnt].HostIp   := qr.FieldByName('HOST_IP').AsString;
         ACameras[Cnt].Porta    := qr.FieldByName('PORTA').AsInteger;
         ACameras[Cnt].Usuario  := qr.FieldByName('USUARIO').AsString;
-        ACameras[Cnt].Senha    := qr.FieldByName('SENHA').AsString;
+        ACameras[Cnt].Senha    := DesprotegerSegredo(qr.FieldByName('SENHA').AsString, 'LETRAS_PTZ_SEC_2026');
         ACameras[Cnt].Ativo    := UpperCase(Trim(qr.FieldByName('ATIVO').AsString)) = 'S';
         Inc(Cnt);
         qr.Next;
@@ -267,42 +268,52 @@ end;
 function TVMixPtzController.SalvarCameraNoBanco(var ACam: TPtzCameraCfg): Boolean;
 var
   qr: TIB_Query;
+  Trans: TIB_Transaction;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
 
-  qr := TIB_Query.Create(nil);
+  Trans := TIB_Transaction.Create(nil);
   try
-    qr.IB_Connection := dmDados.cnMestre;
-    qr.IB_Transaction := dmDados.IB_Transaction1;
+    Trans.IB_Connection := dmDados.cnMestre;
+    Trans.Isolation := tiCommitted;
+    qr := TIB_Query.Create(nil);
     try
-      if ACam.IdCamera <= 0 then
-      begin
-        ACam.IdCamera := dmDados.ObterProximoID('GEN_PTZ_CAMERAS_ID');
-        qr.SQL.Text :=
-          'INSERT INTO PTZ_CAMERAS (ID_CAMERA, NOME, PROTOCOLO, HOST_IP, PORTA, USUARIO, SENHA, ATIVO) ' +
-          'VALUES (:ID, :N, :PR, :IP, :PT, :US, :SN, ''S'')';
-      end
-      else
-      begin
-        qr.SQL.Text :=
-          'UPDATE PTZ_CAMERAS SET NOME = :N, PROTOCOLO = :PR, HOST_IP = :IP, ' +
-          '  PORTA = :PT, USUARIO = :US, SENHA = :SN WHERE ID_CAMERA = :ID';
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := Trans;
+      try
+        if ACam.IdCamera <= 0 then
+        begin
+          ACam.IdCamera := dmDados.ObterProximoID('GEN_PTZ_CAMERAS_ID');
+          qr.SQL.Text :=
+            'INSERT INTO PTZ_CAMERAS (ID_CAMERA, NOME, PROTOCOLO, HOST_IP, PORTA, USUARIO, SENHA, ATIVO) ' +
+            'VALUES (:ID, :N, :PR, :IP, :PT, :US, :SN, ''S'')';
+        end
+        else
+        begin
+          qr.SQL.Text :=
+            'UPDATE PTZ_CAMERAS SET NOME = :N, PROTOCOLO = :PR, HOST_IP = :IP, ' +
+            '  PORTA = :PT, USUARIO = :US, SENHA = :SN WHERE ID_CAMERA = :ID';
+        end;
+        qr.ParamByName('ID').AsInteger := ACam.IdCamera;
+        qr.ParamByName('N').AsString := Copy(Trim(ACam.Nome), 1, 60);
+        qr.ParamByName('PR').AsString := Copy(UpperCase(Trim(ACam.Protocolo)), 1, 20);
+        qr.ParamByName('IP').AsString := Copy(Trim(ACam.HostIp), 1, 120);
+        qr.ParamByName('PT').AsInteger := ACam.Porta;
+        qr.ParamByName('US').AsString := Copy(Trim(ACam.Usuario), 1, 60);
+        qr.ParamByName('SN').AsString := ProtegerSegredoCompacto(ACam.Senha, 'LETRAS_PTZ_SEC_2026', 120);
+        qr.ExecSQL;
+        Trans.Commit;
+        Result := True;
+      except
+        if Trans.InTransaction then
+          Trans.Rollback;
       end;
-      qr.ParamByName('ID').AsInteger := ACam.IdCamera;
-      qr.ParamByName('N').AsString := Copy(Trim(ACam.Nome), 1, 60);
-      qr.ParamByName('PR').AsString := Copy(UpperCase(Trim(ACam.Protocolo)), 1, 20);
-      qr.ParamByName('IP').AsString := Copy(Trim(ACam.HostIp), 1, 120);
-      qr.ParamByName('PT').AsInteger := ACam.Porta;
-      qr.ParamByName('US').AsString := Copy(Trim(ACam.Usuario), 1, 60);
-      qr.ParamByName('SN').AsString := Copy(Trim(ACam.Senha), 1, 120);
-      qr.ExecSQL;
-      dmDados.IB_Transaction1.CommitRetaining;
-      Result := True;
-    except
+    finally
+      qr.Free;
     end;
   finally
-    qr.Free;
+    Trans.Free;
   end;
 end;
 
@@ -340,47 +351,84 @@ begin
   end;
 end;
 
+procedure TVMixPtzController.ListarPresetsCamera(AIdCamera: Integer; ALista: TStrings);
+var
+  Presets: TPtzPresetArray;
+  Nomes: array[1..9] of string;
+  I: Integer;
+begin
+  if ALista = nil then Exit;
+  for I := 1 to 9 do
+    Nomes[I] := Format('%d - Preset %d', [I, I]);
+  if AIdCamera > 0 then
+  begin
+    ListarPresetsDaCamera(AIdCamera, Presets);
+    for I := 0 to High(Presets) do
+      if (Presets[I].SlotNumero >= 1) and (Presets[I].SlotNumero <= 9) and
+         (Trim(Presets[I].Nome) <> '') then
+        Nomes[Presets[I].SlotNumero] := Format('%d - %s', [Presets[I].SlotNumero, Trim(Presets[I].Nome)]);
+  end;
+  ALista.BeginUpdate;
+  try
+    ALista.Clear;
+    for I := 1 to 9 do
+      ALista.Add(Nomes[I]);
+  finally
+    ALista.EndUpdate;
+  end;
+end;
+
 function TVMixPtzController.SalvarPresetNoBanco(AIdCamera, ASlot: Integer; const ANome: string): Boolean;
 var
   qr: TIB_Query;
+  Trans: TIB_Transaction;
   Existente: Boolean;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) or (AIdCamera <= 0) then Exit;
-  qr := TIB_Query.Create(nil);
+  Trans := TIB_Transaction.Create(nil);
   try
-    qr.IB_Connection := dmDados.cnMestre;
-    qr.IB_Transaction := dmDados.IB_Transaction1;
+    Trans.IB_Connection := dmDados.cnMestre;
+    Trans.Isolation := tiCommitted;
+    qr := TIB_Query.Create(nil);
     try
-      qr.SQL.Text := 'SELECT ID_PRESET FROM PTZ_PRESETS WHERE ID_CAMERA = :C AND SLOT_NUMERO = :S';
-      qr.ParamByName('C').AsInteger := AIdCamera;
-      qr.ParamByName('S').AsInteger := ASlot;
-      qr.Open;
-      Existente := not qr.IsEmpty;
-      qr.Close;
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := Trans;
+      try
+        qr.SQL.Text := 'SELECT ID_PRESET FROM PTZ_PRESETS WHERE ID_CAMERA = :C AND SLOT_NUMERO = :S';
+        qr.ParamByName('C').AsInteger := AIdCamera;
+        qr.ParamByName('S').AsInteger := ASlot;
+        qr.Open;
+        Existente := not qr.IsEmpty;
+        qr.Close;
 
-      if Existente then
-      begin
-        qr.SQL.Text := 'UPDATE PTZ_PRESETS SET NOME = :N WHERE ID_CAMERA = :C AND SLOT_NUMERO = :S';
-        qr.ParamByName('C').AsInteger := AIdCamera;
-        qr.ParamByName('S').AsInteger := ASlot;
-        qr.ParamByName('N').AsString := Copy(Trim(ANome), 1, 60);
-      end
-      else
-      begin
-        qr.SQL.Text := 'INSERT INTO PTZ_PRESETS (ID_PRESET, ID_CAMERA, SLOT_NUMERO, NOME) VALUES (:ID, :C, :S, :N)';
-        qr.ParamByName('ID').AsInteger := dmDados.ObterProximoID('GEN_PTZ_PRESETS_ID');
-        qr.ParamByName('C').AsInteger := AIdCamera;
-        qr.ParamByName('S').AsInteger := ASlot;
-        qr.ParamByName('N').AsString := Copy(Trim(ANome), 1, 60);
+        if Existente then
+        begin
+          qr.SQL.Text := 'UPDATE PTZ_PRESETS SET NOME = :N WHERE ID_CAMERA = :C AND SLOT_NUMERO = :S';
+          qr.ParamByName('C').AsInteger := AIdCamera;
+          qr.ParamByName('S').AsInteger := ASlot;
+          qr.ParamByName('N').AsString := Copy(Trim(ANome), 1, 60);
+        end
+        else
+        begin
+          qr.SQL.Text := 'INSERT INTO PTZ_PRESETS (ID_PRESET, ID_CAMERA, SLOT_NUMERO, NOME) VALUES (:ID, :C, :S, :N)';
+          qr.ParamByName('ID').AsInteger := dmDados.ObterProximoID('GEN_PTZ_PRESETS_ID');
+          qr.ParamByName('C').AsInteger := AIdCamera;
+          qr.ParamByName('S').AsInteger := ASlot;
+          qr.ParamByName('N').AsString := Copy(Trim(ANome), 1, 60);
+        end;
+        qr.ExecSQL;
+        Trans.Commit;
+        Result := True;
+      except
+        if Trans.InTransaction then
+          Trans.Rollback;
       end;
-      qr.ExecSQL;
-      dmDados.IB_Transaction1.CommitRetaining;
-      Result := True;
-    except
+    finally
+      qr.Free;
     end;
   finally
-    qr.Free;
+    Trans.Free;
   end;
 end;
 

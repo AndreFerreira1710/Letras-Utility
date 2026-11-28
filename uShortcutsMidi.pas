@@ -52,10 +52,12 @@ type
     destructor Destroy; override;
 
     procedure RecarregarDoBanco;
+    procedure SalvarPreferenciasMidiIni;
+    procedure AplicarPreferenciasMidiIni;
     function ListarDispositivosMidi(ALista: TStrings): Integer;
     function AbrirMidiDevice(ADeviceIndex: Integer; out AErro: string): Boolean;
     procedure FecharMidiDevice;
-    function AtivarGlobalHotKeys(AEnable: Boolean): Integer;
+    function AtivarGlobalHotKeys(AEnable: Boolean; ASalvarIni: Boolean = True): Integer;
 
     function ProcessarTeclaFormulario(Key: Word; Shift: TShiftState): Boolean;
     function ObterAtalhos: TAtalhoArray;
@@ -68,11 +70,12 @@ type
   end;
 
 function ShortcutsMidiManager: TVMixShortcutsMidiManager;
+function ShortcutsMidiAtivo: Boolean;
 
 implementation
 
 uses
-  IB_Components, IB_Access, udmDados;
+  IniFiles, IB_Components, IB_Access, udmDados;
 
 function midiInGetNumDevs: UINT; stdcall; external 'winmm.dll';
 function midiInGetDevCapsA(uDeviceID: UINT; lpCaps: Pointer; uSize: UINT): DWORD; stdcall; external 'winmm.dll';
@@ -83,6 +86,12 @@ function midiInClose(hMidiIn: THandle): DWORD; stdcall; external 'winmm.dll';
 
 var
   G_ShortcutsMidi: TVMixShortcutsMidiManager = nil;
+  G_ShortcutsMidiFinalized: Boolean = False;
+
+function ShortcutsMidiAtivo: Boolean;
+begin
+  Result := (G_ShortcutsMidi <> nil) and (not G_ShortcutsMidiFinalized);
+end;
 
 function ShortcutsMidiManager: TVMixShortcutsMidiManager;
 begin
@@ -267,6 +276,7 @@ begin
 
   midiInStart(FMidiHandle);
   FMidiDeviceIndex := ADeviceIndex;
+  SalvarPreferenciasMidiIni;
   Result := True;
 end;
 
@@ -297,13 +307,18 @@ begin
   FHotKeysAtivos := False;
 end;
 
-function TVMixShortcutsMidiManager.AtivarGlobalHotKeys(AEnable: Boolean): Integer;
+function TVMixShortcutsMidiManager.AtivarGlobalHotKeys(AEnable: Boolean; ASalvarIni: Boolean): Integer;
 var
   I: Integer;
 begin
   Result := 0;
   LimparGlobalHotKeys;
-  if not AEnable then Exit;
+  if not AEnable then
+  begin
+    if ASalvarIni then
+      SalvarPreferenciasMidiIni;
+    Exit;
+  end;
 
   FRegisteredCount := Length(FItems);
   for I := 0 to Length(FItems) - 1 do
@@ -315,6 +330,41 @@ begin
     end;
   end;
   FHotKeysAtivos := Result > 0;
+  if ASalvarIni then
+    SalvarPreferenciasMidiIni;
+end;
+
+procedure TVMixShortcutsMidiManager.SalvarPreferenciasMidiIni;
+var
+  Ini: TIniFile;
+begin
+  Ini := TIniFile.Create(ExtractFilePath(ParamStr(0)) + 'LetrasConfig.ini');
+  try
+    Ini.WriteBool('SHORTCUTS_MIDI', 'GlobalHotKeys', FHotKeysAtivos);
+    Ini.WriteInteger('SHORTCUTS_MIDI', 'MidiDeviceIndex', FMidiDeviceIndex);
+  finally
+    Ini.Free;
+  end;
+end;
+
+procedure TVMixShortcutsMidiManager.AplicarPreferenciasMidiIni;
+var
+  Ini: TIniFile;
+  DevIdx: Integer;
+  HkAtivo: Boolean;
+  Err: string;
+begin
+  Ini := TIniFile.Create(ExtractFilePath(ParamStr(0)) + 'LetrasConfig.ini');
+  try
+    HkAtivo := Ini.ReadBool('SHORTCUTS_MIDI', 'GlobalHotKeys', False);
+    DevIdx := Ini.ReadInteger('SHORTCUTS_MIDI', 'MidiDeviceIndex', -1);
+  finally
+    Ini.Free;
+  end;
+  if HkAtivo then
+    AtivarGlobalHotKeys(True);
+  if DevIdx >= 0 then
+    AbrirMidiDevice(DevIdx, Err);
 end;
 
 function TVMixShortcutsMidiManager.ProcessarTeclaFormulario(Key: Word; Shift: TShiftState): Boolean;
@@ -351,79 +401,100 @@ end;
 function TVMixShortcutsMidiManager.AdicionarOuAtualizarAtalho(const ARec: TAtalhoRegistro): Boolean;
 var
   qr: TIB_Query;
+  Trans: TIB_Transaction;
   IdUse: Integer;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
 
-  qr := TIB_Query.Create(nil);
+  Trans := TIB_Transaction.Create(nil);
   try
-    qr.IB_Connection := dmDados.cnMestre;
-    qr.IB_Transaction := dmDados.IB_Transaction1;
+    Trans.IB_Connection := dmDados.cnMestre;
+    Trans.Isolation := tiCommitted;
+    qr := TIB_Query.Create(nil);
     try
-      IdUse := ARec.IdAtalho;
-      if IdUse <= 0 then
-      begin
-        IdUse := dmDados.ObterProximoID('GEN_ATALHOS_MAPEAMENTO_ID');
-        qr.SQL.Text :=
-          'INSERT INTO ATALHOS_MAPEAMENTO (ID_ATALHO, ORIGEM, CODIGO_TECLA, MODIFICADOR, CANAL_MIDI, NOTA_MIDI, ACAO, PARAMETRO, DESCRICAO, ATIVO) ' +
-          'VALUES (:ID, :OR, :KT, :MD, :CM, :NM, :AC, :PA, :DS, :AT)';
-      end
-      else
-      begin
-        qr.SQL.Text :=
-          'UPDATE ATALHOS_MAPEAMENTO SET ORIGEM = :OR, CODIGO_TECLA = :KT, MODIFICADOR = :MD, ' +
-          '  CANAL_MIDI = :CM, NOTA_MIDI = :NM, ACAO = :AC, PARAMETRO = :PA, DESCRICAO = :DS, ATIVO = :AT ' +
-          'WHERE ID_ATALHO = :ID';
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := Trans;
+      try
+        IdUse := ARec.IdAtalho;
+        if IdUse <= 0 then
+        begin
+          IdUse := dmDados.ObterProximoID('GEN_ATALHOS_MAPEAMENTO_ID');
+          qr.SQL.Text :=
+            'INSERT INTO ATALHOS_MAPEAMENTO (ID_ATALHO, ORIGEM, CODIGO_TECLA, MODIFICADOR, CANAL_MIDI, NOTA_MIDI, ACAO, PARAMETRO, DESCRICAO, ATIVO) ' +
+            'VALUES (:ID, :OR, :KT, :MD, :CM, :NM, :AC, :PA, :DS, :AT)';
+        end
+        else
+        begin
+          qr.SQL.Text :=
+            'UPDATE ATALHOS_MAPEAMENTO SET ORIGEM = :OR, CODIGO_TECLA = :KT, MODIFICADOR = :MD, ' +
+            '  CANAL_MIDI = :CM, NOTA_MIDI = :NM, ACAO = :AC, PARAMETRO = :PA, DESCRICAO = :DS, ATIVO = :AT ' +
+            'WHERE ID_ATALHO = :ID';
+        end;
+        qr.ParamByName('ID').AsInteger := IdUse;
+        qr.ParamByName('OR').AsString := Copy(UpperCase(Trim(ARec.Origem)), 1, 15);
+        qr.ParamByName('KT').AsInteger := ARec.CodigoTecla;
+        qr.ParamByName('MD').AsInteger := ARec.Modificador;
+        qr.ParamByName('CM').AsInteger := ARec.CanalMidi;
+        qr.ParamByName('NM').AsInteger := ARec.NotaMidi;
+        qr.ParamByName('AC').AsString := Copy(UpperCase(Trim(ARec.Acao)), 1, 60);
+        qr.ParamByName('PA').AsString := Copy(Trim(ARec.Parametro), 1, 120);
+        qr.ParamByName('DS').AsString := Copy(Trim(ARec.Descricao), 1, 120);
+        if ARec.Ativo then qr.ParamByName('AT').AsString := 'S' else qr.ParamByName('AT').AsString := 'N';
+        qr.ExecSQL;
+        Trans.Commit;
+        RecarregarDoBanco;
+        Result := True;
+      except
+        if Trans.InTransaction then
+          Trans.Rollback;
       end;
-      qr.ParamByName('ID').AsInteger := IdUse;
-      qr.ParamByName('OR').AsString := Copy(UpperCase(Trim(ARec.Origem)), 1, 15);
-      qr.ParamByName('KT').AsInteger := ARec.CodigoTecla;
-      qr.ParamByName('MD').AsInteger := ARec.Modificador;
-      qr.ParamByName('CM').AsInteger := ARec.CanalMidi;
-      qr.ParamByName('NM').AsInteger := ARec.NotaMidi;
-      qr.ParamByName('AC').AsString := Copy(UpperCase(Trim(ARec.Acao)), 1, 60);
-      qr.ParamByName('PA').AsString := Copy(Trim(ARec.Parametro), 1, 120);
-      qr.ParamByName('DS').AsString := Copy(Trim(ARec.Descricao), 1, 120);
-      if ARec.Ativo then qr.ParamByName('AT').AsString := 'S' else qr.ParamByName('AT').AsString := 'N';
-      qr.ExecSQL;
-      dmDados.IB_Transaction1.CommitRetaining;
-      RecarregarDoBanco;
-      Result := True;
-    except
+    finally
+      qr.Free;
     end;
   finally
-    qr.Free;
+    Trans.Free;
   end;
 end;
 
 function TVMixShortcutsMidiManager.ExcluirAtalho(AIdAtalho: Integer): Boolean;
 var
   qr: TIB_Query;
+  Trans: TIB_Transaction;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) or (AIdAtalho <= 0) then Exit;
-  qr := TIB_Query.Create(nil);
+  Trans := TIB_Transaction.Create(nil);
   try
-    qr.IB_Connection := dmDados.cnMestre;
-    qr.IB_Transaction := dmDados.IB_Transaction1;
-    qr.SQL.Text := 'DELETE FROM ATALHOS_MAPEAMENTO WHERE ID_ATALHO = :ID';
-    qr.ParamByName('ID').AsInteger := AIdAtalho;
+    Trans.IB_Connection := dmDados.cnMestre;
+    Trans.Isolation := tiCommitted;
+    qr := TIB_Query.Create(nil);
     try
-      qr.ExecSQL;
-      dmDados.IB_Transaction1.CommitRetaining;
-      RecarregarDoBanco;
-      Result := True;
-    except
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := Trans;
+      qr.SQL.Text := 'DELETE FROM ATALHOS_MAPEAMENTO WHERE ID_ATALHO = :ID';
+      qr.ParamByName('ID').AsInteger := AIdAtalho;
+      try
+        qr.ExecSQL;
+        Trans.Commit;
+        RecarregarDoBanco;
+        Result := True;
+      except
+        if Trans.InTransaction then
+          Trans.Rollback;
+      end;
+    finally
+      qr.Free;
     end;
   finally
-    qr.Free;
+    Trans.Free;
   end;
 end;
 
 initialization
 
 finalization
+  G_ShortcutsMidiFinalized := True;
   FreeAndNil(G_ShortcutsMidi);
 
 end.

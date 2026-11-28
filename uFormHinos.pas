@@ -4,8 +4,8 @@ interface
 
 uses
   Windows, Messages, SysUtils, Classes, ZLib, Graphics, Controls, Forms, Dialogs,
-  StdCtrls, ExtCtrls, IniFiles, IB_Components, IB_Access, IB_Grid,
-  Grids, uWebButton, uWebLabel, uWebPanel, uWebGrid, uWebInput, uDtSearchEngine;
+  StdCtrls, ExtCtrls, Menus, IniFiles, IB_Components, IB_Access, IB_Grid,
+  Grids, uWebIcons, uWebButton, uWebLabel, uWebPanel, uWebGrid, uWebInput, uDtSearchEngine;
 
 type
   TCardBlocoHino = class
@@ -111,8 +111,17 @@ type
     function LookupMatchMetrics(AIdHino: Integer; out AScorePct, AHits: Integer): Boolean;
     procedure AtualizarStatusHinarios;
     procedure btnLowerThirdOvl3Click(Sender: TObject);
+    procedure btnAddAgendaClick(Sender: TObject);
+    procedure FormKeyDownHandler(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure AbrirEditorLayoutHino;
+    procedure btnAtemDskClick(Sender: TObject);
+    procedure OnAtemEstadoAlterado(Sender: TObject);
+    procedure AtualizarBotaoAtemDsk;
   private
     FBtnLowerThirdOvl3: TWebButton;
+    FBtnAddAgenda: TWebButton;
+    FBtnAtemDsk: TWebButton;
+    FPmnAtemDsk: TPopupMenu;
   public
     procedure SelecionarHinarioPorNome(const APastaRaw: string);
   end;
@@ -123,9 +132,10 @@ var
 implementation
 
 uses udmDados, uFormGeradorHino, uWebDialog, uFormImpressaoHino, uAbas,
-  uTextoUtils, uHinoParser,
+  uTextoUtils, uHinoParser, uFormEditorHino,
      uFormFiltroHinariosDtSearch, uFormExibicao, uVMixContracts, uGtTitler,
-     uHinoSlideEngine, uFormApresentadorHino, uProjectionManager;
+     uHinoSlideEngine, uFormApresentadorHino, uProjectionManager,
+     uHistoricoCultoService, uFormAgendaCulto, uAtemSwitcher;
 
 {$R *.dfm}
 
@@ -149,17 +159,6 @@ begin
 end;
 
 { Utilitarios de Extracao Nativa de XML e ZIP (.pptx) em Memoria }
-
-function DecodificarEntidadesXML(const S: string): string;
-begin
-  Result := S;
-  Result := StringReplace(Result, '&amp;', '&', [rfReplaceAll]);
-  Result := StringReplace(Result, '&lt;', '<', [rfReplaceAll]);
-  Result := StringReplace(Result, '&gt;', '>', [rfReplaceAll]);
-  Result := StringReplace(Result, '&quot;', '"', [rfReplaceAll]);
-  Result := StringReplace(Result, '&apos;', '''', [rfReplaceAll]);
-  Result := StringReplace(Result, '&#39;', '''', [rfReplaceAll]);
-end;
 
 function ConverterUTF8ParaAnsi(const S: string): string;
 var
@@ -205,36 +204,6 @@ begin
   Result := LowerS;
 end;
 
-function ExtrairNumeroSlideNome(const AFileName: string): Integer;
-var
-  P, I: Integer;
-  Digs: string;
-begin
-  Result := 0;
-  P := Pos('ppt/slides/slide', LowerCase(StringReplace(AFileName, '\', '/', [rfReplaceAll])));
-  if P <> 1 then Exit;
-  Digs := '';
-  I := 17;
-  while (I <= Length(AFileName)) and (AFileName[I] in ['0'..'9']) do
-  begin
-    Digs := Digs + AFileName[I];
-    Inc(I);
-  end;
-  if (Digs <> '') and SameText(Copy(AFileName, I, 4), '.xml') then
-    Result := StrToIntDef(Digs, 0);
-end;
-
-function DescompactarDeflateRaw(const ACompBuf: Pointer; ACompSize, AUncompSize: Integer;
-  out AXmlUTF8: string): Boolean;
-begin
-  Result := uHinoParser.DescompactarDeflateRaw(ACompBuf, ACompSize, AUncompSize, AXmlUTF8);
-end;
-
-procedure ExtrairTextoECoroDeSlideXML(const AXmlUTF8: string; out ATextoSlide: string; out AIsCoro: Boolean);
-begin
-  uHinoParser.ExtrairTextoECoroDeSlideXML(AXmlUTF8, ATextoSlide, AIsCoro);
-end;
-
 { TFormHinos }
 
 procedure TFormHinos.FormCreate(Sender: TObject);
@@ -277,10 +246,16 @@ begin
   if pnlCardsContainer <> nil then
     pnlCardsContainer.DoubleBuffered := True;
   Self.OnMouseWheel := PreviewMouseWheel;
+  Self.KeyPreview := True;
+  Self.OnKeyDown := FormKeyDownHandler;
+  AtemSwitcher.AdicionarListener(OnAtemEstadoAlterado);
+  AtemSwitcher.ConectarSeConfigurado;
 end;
 
 procedure TFormHinos.FormDestroy(Sender: TObject);
 begin
+  if AtemSwitcherAtivo then
+    AtemSwitcher.RemoverListener(OnAtemEstadoAlterado);
   if FTimerBusca <> nil then
   begin
     FTimerBusca.Enabled := False;
@@ -1168,17 +1143,17 @@ begin
   if (FPastasSelecionadas.Count = 0) or
      ((FTotalHinariosExistentes > 0) and (FPastasSelecionadas.Count >= FTotalHinariosExistentes)) then
   begin
-    btnFiltroDtSearch.Caption := 'Hin'#225'rios: Todos [F4]';
+    btnFiltroDtSearch.Caption := 'Hin'#225'rios: Todos [F3]';
     btnFiltroDtSearch.ButtonStyle := wbsSecondary;
   end
   else if FPastasSelecionadas.Count = 1 then
   begin
-    btnFiltroDtSearch.Caption := 'Hin'#225'rio: ' + Copy(FPastasSelecionadas[0], 1, 16) + '... [F4]';
+    btnFiltroDtSearch.Caption := 'Hin'#225'rio: ' + Copy(FPastasSelecionadas[0], 1, 16) + '... [F3]';
     btnFiltroDtSearch.ButtonStyle := wbsPrimary;
   end
   else
   begin
-    btnFiltroDtSearch.Caption := Format('Hin'#225'rios: %d Sel. [F4]', [FPastasSelecionadas.Count]);
+    btnFiltroDtSearch.Caption := Format('Hin'#225'rios: %d Sel. [F3]', [FPastasSelecionadas.Count]);
     btnFiltroDtSearch.ButtonStyle := wbsPrimary;
   end;
 end;
@@ -1226,7 +1201,7 @@ end;
 
 procedure TFormHinos.AjustarLayoutResponsivo;
 var
-  MargemDir, EspacoEntre: Integer;
+  MargemDir, EspacoEntre, AtemBtnW, Excesso, NovaPesqW: Integer;
 begin
   if (pnlHeader = nil) or (btnAbrirPPT = nil) or 
      (btnGerarHino = nil) or (btnImprimirLetra = nil) then Exit;
@@ -1251,6 +1226,18 @@ begin
     FBtnLowerThirdOvl3.OnClick := btnLowerThirdOvl3Click;
   end;
 
+  if FBtnAddAgenda = nil then
+  begin
+    FBtnAddAgenda := TWebButton.Create(Self);
+    FBtnAddAgenda.Parent := pnlHeader;
+    FBtnAddAgenda.Top := btnImprimirLetra.Top;
+    FBtnAddAgenda.Height := btnImprimirLetra.Height;
+    FBtnAddAgenda.Anchors := [akTop, akLeft];
+    FBtnAddAgenda.ButtonStyle := wbsGhostBlue;
+    FBtnAddAgenda.Caption := '+ Agenda';
+    FBtnAddAgenda.OnClick := btnAddAgendaClick;
+  end;
+
   // Em resolucoes menores ou janelas abaixo de 1120px, compacta legendas e larguras
   if pnlHeader.ClientWidth < 1120 then
   begin
@@ -1262,6 +1249,8 @@ begin
     btnImprimirLetra.Caption := 'Imprimir [Ctrl+P]';
     FBtnLowerThirdOvl3.Width := 124;
     FBtnLowerThirdOvl3.Caption := 'GC Ovl 3';
+    FBtnAddAgenda.Width := 92;
+    FBtnAddAgenda.Caption := '+ Agenda';
   end
   else
   begin
@@ -1273,6 +1262,8 @@ begin
     btnImprimirLetra.Caption := 'Imprimir Letra [Ctrl+P]';
     FBtnLowerThirdOvl3.Width := 156;
     FBtnLowerThirdOvl3.Caption := 'Lower-Third Ovl 3';
+    FBtnAddAgenda.Width := 106;
+    FBtnAddAgenda.Caption := '+ Agenda';
   end;
 
   // Posiciona rigorosamente a partir da margem direita (NUNCA VAI CORTAR)
@@ -1280,14 +1271,15 @@ begin
   btnGerarHino.Left := btnAbrirPPT.Left - EspacoEntre - btnGerarHino.Width;
   btnImprimirLetra.Left := btnGerarHino.Left - EspacoEntre - btnImprimirLetra.Width;
   FBtnLowerThirdOvl3.Left := btnImprimirLetra.Left - EspacoEntre - FBtnLowerThirdOvl3.Width;
+  FBtnAddAgenda.Left := FBtnLowerThirdOvl3.Left - EspacoEntre - FBtnAddAgenda.Width;
 
   // Evita sobreposicao do subtitulo nos botoes
   if lblSub <> nil then
   begin
-    if lblSub.Left + lblSub.Width > FBtnLowerThirdOvl3.Left - 10 then
+    if lblSub.Left + lblSub.Width > FBtnAddAgenda.Left - 10 then
     begin
-      if FBtnLowerThirdOvl3.Left - lblSub.Left - 10 > 100 then
-        lblSub.Width := FBtnLowerThirdOvl3.Left - lblSub.Left - 10;
+      if FBtnAddAgenda.Left - lblSub.Left - 10 > 100 then
+        lblSub.Width := FBtnAddAgenda.Left - lblSub.Left - 10;
     end
     else
       lblSub.Width := 520;
@@ -1314,6 +1306,41 @@ begin
     btnFiltroDtSearch.Left := cboTipoFiltro.Left + cboTipoFiltro.Width + 10;
     btnLimpar.Left := btnFiltroDtSearch.Left + btnFiltroDtSearch.Width + 8;
     btnReindexar.Left := btnLimpar.Left + btnLimpar.Width + 6;
+
+    if FBtnAtemDsk = nil then
+    begin
+      FBtnAtemDsk := TWebButton.Create(Self);
+      FBtnAtemDsk.Parent := pnlFiltros;
+      FBtnAtemDsk.Top := 11;
+      FBtnAtemDsk.Height := 32;
+      FBtnAtemDsk.CornerRadius := 8;
+      FBtnAtemDsk.IconKind := wikLayers;
+      FBtnAtemDsk.IconStyle := wisDuotone;
+      FBtnAtemDsk.Cursor := crHandPoint;
+      FBtnAtemDsk.ShowHint := True;
+      FBtnAtemDsk.OnClick := btnAtemDskClick;
+      FPmnAtemDsk := CriarMenuPopupAtemDsk(Self, OnAtemEstadoAlterado);
+      FBtnAtemDsk.PopupMenu := FPmnAtemDsk;
+    end;
+
+    if pnlFiltros.ClientWidth >= 1120 then
+      AtemBtnW := 178
+    else
+      AtemBtnW := 152;
+    FBtnAtemDsk.Width := AtemBtnW;
+    FBtnAtemDsk.Left := pnlFiltros.ClientWidth - 16 - AtemBtnW;
+    if FBtnAtemDsk.Left < btnReindexar.Left + btnReindexar.Width + 10 then
+    begin
+      Excesso := (btnReindexar.Left + btnReindexar.Width + 10) - FBtnAtemDsk.Left;
+      NovaPesqW := edtPesquisa.Width - Excesso;
+      if NovaPesqW < 110 then NovaPesqW := 110;
+      edtPesquisa.Width := NovaPesqW;
+      cboTipoFiltro.Left := edtPesquisa.Left + edtPesquisa.Width + 8;
+      btnFiltroDtSearch.Left := cboTipoFiltro.Left + cboTipoFiltro.Width + 10;
+      btnLimpar.Left := btnFiltroDtSearch.Left + btnFiltroDtSearch.Width + 8;
+      btnReindexar.Left := btnLimpar.Left + btnLimpar.Width + 6;
+    end;
+    AtualizarBotaoAtemDsk;
   end;
 end;
 
@@ -1669,7 +1696,12 @@ begin
     WebErro('N'#227'o foi poss'#237'vel abrir o arquivo PowerPoint:' + #13#10 + CaminhoArquivo +
             #13#10#13#10 + 'Verifique se o Microsoft PowerPoint est'#225' instalado.',
             'Erro ao Abrir Hino');
-  end;
+  end
+  else
+    RegistrarHistoricoCulto('HINO', 'ABRIU_PPT_HINO',
+      Trim(Numero + ' - ' + Titulo),
+      'PowerPoint Externo | ' + Hinario + ' | ' + Autor,
+      LetraTexto, IdHino, CaminhoArquivo);
 end;
 
 procedure TFormHinos.edtPesquisaChange(Sender: TObject);
@@ -1717,15 +1749,35 @@ begin
     end;
     grdHinos.SetFocus;
   end
-  else if (Key = VK_F4) and (Shift = []) then
+  else if ((Key = VK_F3) and (Shift = [])) or
+          ((Key = Ord('F')) and (ssCtrl in Shift) and (ssShift in Shift)) then
   begin
     Key := 0;
     btnFiltroDtSearchClick(nil);
+  end
+  else if (Key = VK_F4) and (Shift = []) then
+  begin
+    Key := 0;
+    AbrirEditorLayoutHino;
   end
   else if (Key = VK_F2) and (Shift = []) then
   begin
     Key := 0;
     btnGerarHinoClick(nil);
+  end
+  else if (Key = VK_F8) and (Shift = []) then
+  begin
+    Key := 0;
+    btnAtemDskClick(nil);
+  end
+  else if (Key = VK_F8) and (Shift = [ssShift]) then
+  begin
+    Key := 0;
+    if AtemSwitcher.EstaConectado then
+      AtemSwitcher.AlternarDSKOnAir
+    else
+      EditarConfigAtemModal(Self);
+    AtualizarBotaoAtemDsk;
   end
   else if (Key = Ord('P')) and (ssCtrl in Shift) then
   begin
@@ -1746,20 +1798,87 @@ begin
     Key := 0;
     AbrirHinoAtual;
   end
-  else if (Key = VK_F4) and (Shift = []) then
+  else if ((Key = VK_F3) and (Shift = [])) or
+          ((Key = Ord('F')) and (ssCtrl in Shift) and (ssShift in Shift)) then
   begin
     Key := 0;
     btnFiltroDtSearchClick(nil);
+  end
+  else if (Key = VK_F4) and (Shift = []) then
+  begin
+    Key := 0;
+    AbrirEditorLayoutHino;
   end
   else if (Key = VK_F2) and (Shift = []) then
   begin
     Key := 0;
     btnGerarHinoClick(nil);
   end
+  else if (Key = VK_F8) and (Shift = []) then
+  begin
+    Key := 0;
+    btnAtemDskClick(nil);
+  end
+  else if (Key = VK_F8) and (Shift = [ssShift]) then
+  begin
+    Key := 0;
+    if AtemSwitcher.EstaConectado then
+      AtemSwitcher.AlternarDSKOnAir
+    else
+      EditarConfigAtemModal(Self);
+    AtualizarBotaoAtemDsk;
+  end
   else if (Key = Ord('P')) and (ssCtrl in Shift) then
   begin
     Key := 0;
     btnImprimirLetraClick(nil);
+  end;
+end;
+
+procedure TFormHinos.FormKeyDownHandler(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if ((Key = VK_F3) and (Shift = [])) or
+     ((Key = Ord('F')) and (ssCtrl in Shift) and (ssShift in Shift)) then
+  begin
+    Key := 0;
+    btnFiltroDtSearchClick(nil);
+  end
+  else if (Key = VK_F4) and (Shift = []) then
+  begin
+    Key := 0;
+    AbrirEditorLayoutHino;
+  end
+  else if (Key = VK_F8) and (Shift = []) then
+  begin
+    Key := 0;
+    btnAtemDskClick(nil);
+  end
+  else if (Key = VK_F8) and (Shift = [ssShift]) then
+  begin
+    Key := 0;
+    if AtemSwitcher.EstaConectado then
+      AtemSwitcher.AlternarDSKOnAir
+    else
+      EditarConfigAtemModal(Self);
+    AtualizarBotaoAtemDsk;
+  end;
+end;
+
+procedure TFormHinos.AbrirEditorLayoutHino;
+var
+  FrmEditor: TFormEditorHino;
+  Pres: TFormApresentadorHino;
+begin
+  FrmEditor := TFormEditorHino.Create(Self);
+  try
+    if FrmEditor.ShowModal = mrOk then
+    begin
+      Pres := ObterApresentadorHinoAtivo;
+      if Pres <> nil then
+        Pres.RecarregarEstiloGlobal;
+    end;
+  finally
+    FrmEditor.Free;
   end;
 end;
 
@@ -1868,22 +1987,29 @@ end;
 procedure TFormHinos.btnLowerThirdOvl3Click(Sender: TObject);
 var
   Payload: TGtTitlePayload;
-  Num, Tit, Aut, Hin, Trecho: string;
+  Num, Tit, Aut, Hin, Cam, Trecho: string;
   Card0: TCardBlocoHino;
-  J: Integer;
+  J, IdHino: Integer;
 begin
   Tit := Trim(FPrevTitulo);
   Num := Trim(FPrevNumero);
   Aut := Trim(FPrevAutor);
   Hin := Trim(FPrevHinario);
+  IdHino := 0;
+  Cam := '';
 
-  if (Tit = '') and (dmDados <> nil) and (dmDados.qrHinos <> nil) and
+  if (dmDados <> nil) and (dmDados.qrHinos <> nil) and
      dmDados.qrHinos.Active and (not dmDados.qrHinos.IsEmpty) then
   begin
-    Num := Trim(dmDados.qrHinos.FieldByName('NUMERO').AsString);
-    Tit := Trim(dmDados.qrHinos.FieldByName('TITULO').AsString);
-    Aut := Trim(dmDados.qrHinos.FieldByName('AUTOR').AsString);
-    Hin := Trim(dmDados.qrHinos.FieldByName('PASTA').AsString);
+    IdHino := dmDados.qrHinos.FieldByName('ID_HINO').AsInteger;
+    Cam := Trim(dmDados.qrHinos.FieldByName('CAMINHO_ARQUIVO').AsString);
+    if Tit = '' then
+    begin
+      Num := Trim(dmDados.qrHinos.FieldByName('NUMERO').AsString);
+      Tit := Trim(dmDados.qrHinos.FieldByName('TITULO').AsString);
+      Aut := Trim(dmDados.qrHinos.FieldByName('AUTOR').AsString);
+      Hin := Trim(dmDados.qrHinos.FieldByName('PASTA').AsString);
+    end;
   end;
 
   if Tit = '' then
@@ -1923,7 +2049,49 @@ begin
   else
     Payload.Subhead := Hin;
 
-  ProjectionManager.AlternarTituloOverlayGT(3, Payload);
+  if ProjectionManager.AlternarTituloOverlayGT(3, Payload) then
+    RegistrarHistoricoCulto('HINO', 'PROJETOU_HINO', Payload.Headline,
+      Trim('Lower-Third Ovl 3 | ' + Hin + ' | ' + Aut), Payload.Subhead, IdHino, Cam);
+end;
+
+procedure TFormHinos.btnAddAgendaClick(Sender: TObject);
+var
+  IdHino: Integer;
+  Num, Tit, Hin, Cam, DisplayTit: string;
+begin
+  Tit := Trim(FPrevTitulo);
+  Num := Trim(FPrevNumero);
+  Hin := Trim(FPrevHinario);
+  IdHino := 0;
+  Cam := '';
+
+  if (dmDados <> nil) and (dmDados.qrHinos <> nil) and
+     dmDados.qrHinos.Active and (not dmDados.qrHinos.IsEmpty) then
+  begin
+    IdHino := dmDados.qrHinos.FieldByName('ID_HINO').AsInteger;
+    Cam := Trim(dmDados.qrHinos.FieldByName('CAMINHO_ARQUIVO').AsString);
+    if Tit = '' then
+    begin
+      Num := Trim(dmDados.qrHinos.FieldByName('NUMERO').AsString);
+      Tit := Trim(dmDados.qrHinos.FieldByName('TITULO').AsString);
+      Hin := Trim(dmDados.qrHinos.FieldByName('PASTA').AsString);
+    end;
+  end;
+
+  if Tit = '' then
+  begin
+    WebAlerta('Selecione um hino na grade para adicionar '#224' Agenda do Culto.',
+      'Nenhum Hino Selecionado', wdkInfo);
+    Exit;
+  end;
+
+  if Num <> '' then
+    DisplayTit := Num + ' - ' + Tit
+  else
+    DisplayTit := Tit;
+
+  if AgendaAdicionarItem('HINO', DisplayTit, Hin, IdHino, Cam) > 0 then
+    WebSucesso('Hino "' + DisplayTit + '" adicionado '#224' Agenda do Culto!');
 end;
 
 procedure TFormHinos.SelecionarHinarioPorNome(const APastaRaw: string);
@@ -1942,6 +2110,25 @@ begin
   if dmDados <> nil then
     dmDados.SalvarHinariosSelecionados(Alvo);
   FiltrarHinos;
+end;
+
+procedure TFormHinos.AtualizarBotaoAtemDsk;
+begin
+  if FBtnAtemDsk = nil then Exit;
+  AplicarEstadoVisualBotaoAtemDsk(FBtnAtemDsk, nil,
+    (pnlFiltros <> nil) and (pnlFiltros.ClientWidth < 1120), 'F8');
+end;
+
+procedure TFormHinos.OnAtemEstadoAlterado(Sender: TObject);
+begin
+  if csDestroying in ComponentState then Exit;
+  AtualizarBotaoAtemDsk;
+end;
+
+procedure TFormHinos.btnAtemDskClick(Sender: TObject);
+begin
+  AtemSwitcher.ExecutarBotaoPrincipal(Self);
+  AtualizarBotaoAtemDsk;
 end;
 
 end.

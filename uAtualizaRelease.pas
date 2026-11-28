@@ -7,9 +7,9 @@ uses
 
 const
   // Versao atual do sistema / executavel
-  VERSAO_SISTEMA_ATUAL = '1.1.2';
+  VERSAO_SISTEMA_ATUAL = '1.1.8';
   // Codigo numerico sequencial da ultima release implementada no codigo-fonte
-  ULTIMA_RELEASE_CODIGO = 16;
+  ULTIMA_RELEASE_CODIGO = 23;
 
 { Execucao de comandos SQL no banco de dados }
 function ExecutarComandoSQL(const ASQL: string; out AErro: string): Boolean; overload;
@@ -39,6 +39,7 @@ function CriarGeneratorSeNaoExistir(const ANomeGenerator: string): Boolean; over
 
 function CriarIndiceSeNaoExistir(const ANomeIndice, ANomeTabela, ACampos: string; out AErro: string): Boolean; overload;
 function CriarIndiceSeNaoExistir(const ANomeIndice, ANomeTabela, ACampos: string): Boolean; overload;
+function RemoverIndiceSeExistir(const ANomeIndice: string; out AErro: string): Boolean;
 
 function CriarTriggerSeNaoExistir(const ANomeTrigger, ADefinicaoTrigger: string; out AErro: string): Boolean;
 
@@ -611,6 +612,25 @@ begin
   Result := CriarIndiceSeNaoExistir(ANomeIndice, ANomeTabela, ACampos, Erro);
 end;
 
+function RemoverIndiceSeExistir(const ANomeIndice: string; out AErro: string): Boolean;
+var
+  SQL: string;
+begin
+  AErro := '';
+  if not IndiceExiste(ANomeIndice) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  SQL := 'DROP INDEX ' + UpperCase(Trim(ANomeIndice));
+  Result := ExecutarComandoSQL(SQL, AErro);
+  if Result then
+    GravarLogRelease('Indice removido com sucesso: ' + UpperCase(ANomeIndice))
+  else
+    GravarLogRelease('Falha ao remover indice ' + UpperCase(ANomeIndice) + ': ' + AErro);
+end;
+
 { ----------------------------------------------------------------------------
   Cria uma Trigger caso ainda nao exista
 ---------------------------------------------------------------------------- }
@@ -674,6 +694,7 @@ var
   MaxHistorico: Integer;
 begin
   Result := 0;
+  MaxHistorico := 0;
   if not GarantirTabelaControleReleases(Erro) then Exit;
 
   Trans := TIB_Transaction.Create(nil);
@@ -702,24 +723,24 @@ begin
           'SELECT COALESCE(MAX(ID_RELEASE), 0) AS ULTIMA ' +
           'FROM CONTROLE_RELEASES WHERE UPPER(STATUS) = ''SUCESSO''';
         qrRel.Open;
-        MaxHistorico := 0;
         if not qrRel.IsEmpty then
           MaxHistorico := qrRel.FieldByName('ULTIMA').AsInteger;
         qrRel.Close;
 
         Result := MaxHistorico;
-
-        // Se encontrou releases no historico, ja sincroniza CONTROLE_VERSAO
-        if MaxHistorico > 0 then
-          GravarUltimaReleaseBanco(MaxHistorico, VERSAO_SISTEMA_ATUAL, 'Sincronizacao automatica inicial');
       end;
-      Trans.Commit;
+      if Trans.InTransaction then
+        Trans.Commit;
     finally
       qrRel.Free;
     end;
   finally
     Trans.Free;
   end;
+
+  // Se encontrou releases no historico, sincroniza CONTROLE_VERSAO fora da transacao de leitura
+  if MaxHistorico > 0 then
+    GravarUltimaReleaseBanco(MaxHistorico, VERSAO_SISTEMA_ATUAL, 'Sincronizacao automatica inicial');
 end;
 
 { Retorna a ultima release aplicada para compatibilidade com rotinas legadas }
@@ -893,39 +914,42 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 002: Insercao de novos campos e tabela de log.'#13#10;
 
   // 1. Novos campos na tabela CONFIGURACOES
-  AdicionarCampoSeNaoExistir('CONFIGURACOES', 'VERSAO_SISTEMA', 'VARCHAR(20)');
-  AdicionarCampoSeNaoExistir('CONFIGURACOES', 'DATA_ULTIMA_ATUALIZACAO', 'TIMESTAMP');
-  AdicionarCampoSeNaoExistir('CONFIGURACOES', 'TEMA_INTERFACE', 'VARCHAR(30) DEFAULT ''PADRAO''');
-  AdicionarCampoSeNaoExistir('CONFIGURACOES', 'TAM_FONT_DESTAQUES', 'CHAR(2)');
+  if not AdicionarCampoSeNaoExistir('CONFIGURACOES', 'VERSAO_SISTEMA', 'VARCHAR(20)', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CONFIGURACOES', 'DATA_ULTIMA_ATUALIZACAO', 'TIMESTAMP', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CONFIGURACOES', 'TEMA_INTERFACE', 'VARCHAR(30) DEFAULT ''PADRAO''', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CONFIGURACOES', 'TAM_FONT_DESTAQUES', 'CHAR(2)', AErro) then begin Result := False; Exit; end;
 
   // 2. Novos campos na tabela OPERADORES
-  AdicionarCampoSeNaoExistir('OPERADORES', 'ULTIMO_ACESSO', 'TIMESTAMP');
-  AdicionarCampoSeNaoExistir('OPERADORES', 'EMAIL', 'VARCHAR(100)');
+  if not AdicionarCampoSeNaoExistir('OPERADORES', 'ULTIMO_ACESSO', 'TIMESTAMP', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('OPERADORES', 'EMAIL', 'VARCHAR(100)', AErro) then begin Result := False; Exit; end;
 
   // 3. Novos campos na tabela HINOS (ex: observacoes de culto, categoria, atualizacao)
-  AdicionarCampoSeNaoExistir('HINOS', 'OBSERVACOES', 'BLOB SUB_TYPE TEXT');
-  AdicionarCampoSeNaoExistir('HINOS', 'CATEGORIA', 'VARCHAR(50)');
-  AdicionarCampoSeNaoExistir('HINOS', 'DATA_ATUALIZACAO', 'TIMESTAMP');
+  if not AdicionarCampoSeNaoExistir('HINOS', 'OBSERVACOES', 'BLOB SUB_TYPE TEXT', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('HINOS', 'CATEGORIA', 'VARCHAR(50)', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('HINOS', 'DATA_ATUALIZACAO', 'TIMESTAMP', AErro) then begin Result := False; Exit; end;
 
   // 4. Nova tabela: LOG_SISTEMA (auditoria e historico de operacoes)
   if not TabelaExiste('LOG_SISTEMA') then
   begin
-    CriarTabelaSeNaoExistir('LOG_SISTEMA',
+    if not CriarTabelaSeNaoExistir('LOG_SISTEMA',
       'ID_LOG INTEGER NOT NULL PRIMARY KEY, ' +
       'DATA_HORA TIMESTAMP DEFAULT CURRENT_TIMESTAMP, ' +
       'USUARIO VARCHAR(50), ' +
       'MODULO VARCHAR(50), ' +
       'ACAO VARCHAR(100), ' +
-      'DETALHES BLOB SUB_TYPE TEXT', AErro);
-
-    if AErro <> '' then
+      'DETALHES BLOB SUB_TYPE TEXT', AErro) then
     begin
       Result := False;
       ALog := ALog + 'Erro ao criar LOG_SISTEMA: ' + AErro + #13#10;
       Exit;
     end;
 
-    CriarGeneratorSeNaoExistir('GEN_LOG_SISTEMA_ID');
+    if not CriarGeneratorSeNaoExistir('GEN_LOG_SISTEMA_ID', AErro) then
+    begin
+      Result := False;
+      ALog := ALog + 'Erro ao criar GEN_LOG_SISTEMA_ID: ' + AErro + #13#10;
+      Exit;
+    end;
 
     TriggerDef :=
       'CREATE TRIGGER BI_LOG_SISTEMA FOR LOG_SISTEMA ' +
@@ -935,7 +959,12 @@ begin
       '  IF (NEW.ID_LOG IS NULL) THEN ' +
       '    NEW.ID_LOG = GEN_ID(GEN_LOG_SISTEMA_ID, 1); ' +
       'END';
-    CriarTriggerSeNaoExistir('BI_LOG_SISTEMA', TriggerDef, AErro);
+    if not CriarTriggerSeNaoExistir('BI_LOG_SISTEMA', TriggerDef, AErro) then
+    begin
+      Result := False;
+      ALog := ALog + 'Erro ao criar BI_LOG_SISTEMA: ' + AErro + #13#10;
+      Exit;
+    end;
   end;
 
   // 5. Atualiza a versao registrada na tabela de configuracoes
@@ -956,10 +985,10 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 003: Campos de Audio e Midia para vMix Studio (Materias).'#13#10;
 
   // 1. Novos campos na tabela MATERIAS para controle de audio individual, loop e duracao
-  AdicionarCampoSeNaoExistir('MATERIAS', 'VOLUME', 'INTEGER DEFAULT 100');
-  AdicionarCampoSeNaoExistir('MATERIAS', 'AUDIO_ATIVO', 'CHAR(1) DEFAULT ''S''');
-  AdicionarCampoSeNaoExistir('MATERIAS', 'LOOP_ATIVO', 'CHAR(1) DEFAULT ''N''');
-  AdicionarCampoSeNaoExistir('MATERIAS', 'DURACAO_SEG', 'INTEGER DEFAULT 0');
+  if not AdicionarCampoSeNaoExistir('MATERIAS', 'VOLUME', 'INTEGER DEFAULT 100', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('MATERIAS', 'AUDIO_ATIVO', 'CHAR(1) DEFAULT ''S''', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('MATERIAS', 'LOOP_ATIVO', 'CHAR(1) DEFAULT ''N''', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('MATERIAS', 'DURACAO_SEG', 'INTEGER DEFAULT 0', AErro) then begin Result := False; Exit; end;
 
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 003 concluida com sucesso.'#13#10;
 end;
@@ -972,11 +1001,11 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 004: Seguranca de Senhas (VARCHAR 128) e Auditoria.'#13#10;
 
   // 1. Amplia o campo SENHA para suportar hashes seguros (SHA-256 com Salt individual)
-  AlterarTipoCampo('OPERADORES', 'SENHA', 'VARCHAR(128)', AErro);
+  if not AlterarTipoCampo('OPERADORES', 'SENHA', 'VARCHAR(128)', AErro) then begin Result := False; Exit; end;
 
   // 2. Novos campos para controle de tentativas e bloqueio temporario
-  AdicionarCampoSeNaoExistir('OPERADORES', 'TENTATIVAS_FALHAS', 'INTEGER DEFAULT 0');
-  AdicionarCampoSeNaoExistir('OPERADORES', 'BLOQUEADO_ATE', 'TIMESTAMP');
+  if not AdicionarCampoSeNaoExistir('OPERADORES', 'TENTATIVAS_FALHAS', 'INTEGER DEFAULT 0', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('OPERADORES', 'BLOQUEADO_ATE', 'TIMESTAMP', AErro) then begin Result := False; Exit; end;
 
   // 3. Atualiza versao do sistema
   ExecutarComandoSQL(
@@ -996,7 +1025,7 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 005: Tabelas WMB_MENSAGENS, WMB_PARAGRAFOS, ESTUDOS e ESTUDOS_ITENS.'#13#10;
 
   if not TabelaExiste('WMB_MENSAGENS') then
-    CriarTabelaSeNaoExistir('WMB_MENSAGENS',
+    if not CriarTabelaSeNaoExistir('WMB_MENSAGENS',
       'ID_MENSAGEM INTEGER NOT NULL PRIMARY KEY, ' +
       'CODIGO VARCHAR(30) NOT NULL, ' +
       'TITULO VARCHAR(200) NOT NULL, ' +
@@ -1005,27 +1034,27 @@ begin
       'DATA_FORMATADA VARCHAR(15), ' +
       'ANO INTEGER NOT NULL, ' +
       'TRADUCAO VARCHAR(120), ' +
-      'QTD_PARAGRAFOS INTEGER NOT NULL', AErro);
+      'QTD_PARAGRAFOS INTEGER NOT NULL', AErro) then begin Result := False; Exit; end;
 
   if not TabelaExiste('WMB_PARAGRAFOS') then
-    CriarTabelaSeNaoExistir('WMB_PARAGRAFOS',
+    if not CriarTabelaSeNaoExistir('WMB_PARAGRAFOS',
       'ID_PARAGRAFO INTEGER NOT NULL PRIMARY KEY, ' +
       'ID_MENSAGEM INTEGER NOT NULL, ' +
       'CODIGO_MENSAGEM VARCHAR(30) NOT NULL, ' +
       'ANO INTEGER NOT NULL, ' +
       'NUM_PARAGRAFO INTEGER NOT NULL, ' +
-      'TEXTO VARCHAR(7800) NOT NULL', AErro);
+      'TEXTO VARCHAR(7800) NOT NULL', AErro) then begin Result := False; Exit; end;
 
   if not TabelaExiste('ESTUDOS') then
-    CriarTabelaSeNaoExistir('ESTUDOS',
+    if not CriarTabelaSeNaoExistir('ESTUDOS',
       'ID_ESTUDO INTEGER NOT NULL PRIMARY KEY, ' +
       'TITULO VARCHAR(150) NOT NULL, ' +
       'DESCRICAO VARCHAR(500), ' +
       'DATA_CRIACAO TIMESTAMP DEFAULT CURRENT_TIMESTAMP, ' +
-      'DATA_ATUALIZACAO TIMESTAMP DEFAULT CURRENT_TIMESTAMP', AErro);
+      'DATA_ATUALIZACAO TIMESTAMP DEFAULT CURRENT_TIMESTAMP', AErro) then begin Result := False; Exit; end;
 
   if not TabelaExiste('ESTUDOS_ITENS') then
-    CriarTabelaSeNaoExistir('ESTUDOS_ITENS',
+    if not CriarTabelaSeNaoExistir('ESTUDOS_ITENS',
       'ID_ITEM INTEGER NOT NULL PRIMARY KEY, ' +
       'ID_ESTUDO INTEGER NOT NULL, ' +
       'ORDEM INTEGER NOT NULL, ' +
@@ -1040,17 +1069,17 @@ begin
       'TEXTO VARCHAR(7800), ' +
       'NOTA VARCHAR(1000), ' +
       'ETIQUETAS VARCHAR(300), ' +
-      'COR_DESTAQUE INTEGER DEFAULT 0', AErro);
+      'COR_DESTAQUE INTEGER DEFAULT 0', AErro) then begin Result := False; Exit; end;
 
-  CriarGeneratorSeNaoExistir('GEN_ESTUDOS_ID');
-  CriarGeneratorSeNaoExistir('GEN_ESTUDOS_ITENS_ID');
+  if not CriarGeneratorSeNaoExistir('GEN_ESTUDOS_ID', AErro) then begin Result := False; Exit; end;
+  if not CriarGeneratorSeNaoExistir('GEN_ESTUDOS_ITENS_ID', AErro) then begin Result := False; Exit; end;
 
-  CriarIndiceSeNaoExistir('IDX_WMB_MSG_ANO', 'WMB_MENSAGENS', 'ANO');
-  CriarIndiceSeNaoExistir('IDX_WMB_MSG_CODIGO', 'WMB_MENSAGENS', 'CODIGO');
-  CriarIndiceSeNaoExistir('IDX_WMB_MSG_TITULO', 'WMB_MENSAGENS', 'TITULO');
-  CriarIndiceSeNaoExistir('IDX_WMB_PAR_MSG', 'WMB_PARAGRAFOS', 'ID_MENSAGEM, NUM_PARAGRAFO');
-  CriarIndiceSeNaoExistir('IDX_WMB_PAR_COD', 'WMB_PARAGRAFOS', 'CODIGO_MENSAGEM, NUM_PARAGRAFO');
-  CriarIndiceSeNaoExistir('IDX_WMB_PAR_ANO', 'WMB_PARAGRAFOS', 'ANO');
+  if not CriarIndiceSeNaoExistir('IDX_WMB_MSG_ANO', 'WMB_MENSAGENS', 'ANO', AErro) then begin Result := False; Exit; end;
+  if not CriarIndiceSeNaoExistir('IDX_WMB_MSG_CODIGO', 'WMB_MENSAGENS', 'CODIGO', AErro) then begin Result := False; Exit; end;
+  if not CriarIndiceSeNaoExistir('IDX_WMB_MSG_TITULO', 'WMB_MENSAGENS', 'TITULO', AErro) then begin Result := False; Exit; end;
+  if not CriarIndiceSeNaoExistir('IDX_WMB_PAR_MSG', 'WMB_PARAGRAFOS', 'ID_MENSAGEM, NUM_PARAGRAFO', AErro) then begin Result := False; Exit; end;
+  if not CriarIndiceSeNaoExistir('IDX_WMB_PAR_COD', 'WMB_PARAGRAFOS', 'CODIGO_MENSAGEM, NUM_PARAGRAFO', AErro) then begin Result := False; Exit; end;
+  if not CriarIndiceSeNaoExistir('IDX_WMB_PAR_ANO', 'WMB_PARAGRAFOS', 'ANO', AErro) then begin Result := False; Exit; end;
 
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 005 concluida com sucesso.'#13#10;
 end;
@@ -1079,7 +1108,7 @@ begin
   AErro := '';
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 007: Campo HINARIOS_SELECIONADOS na tabela CONFIGURACOES.'#13#10;
 
-  AdicionarCampoSeNaoExistir('CONFIGURACOES', 'HINARIOS_SELECIONADOS', 'VARCHAR(2000)', AErro);
+  if not AdicionarCampoSeNaoExistir('CONFIGURACOES', 'HINARIOS_SELECIONADOS', 'VARCHAR(2000)', AErro) then begin Result := False; Exit; end;
 
   // Atualiza versao do sistema na tabela de configuracoes
   ExecutarComandoSQL(
@@ -1098,11 +1127,11 @@ begin
   AErro := '';
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 008: Campos vMix Broadcast GPU na tabela MATERIAS.'#13#10;
 
-  AdicionarCampoSeNaoExistir('MATERIAS', 'MARK_IN_SEG', 'INTEGER DEFAULT 0');
-  AdicionarCampoSeNaoExistir('MATERIAS', 'MARK_OUT_SEG', 'INTEGER DEFAULT 0');
-  AdicionarCampoSeNaoExistir('MATERIAS', 'VELOCIDADE', 'INTEGER DEFAULT 100');
-  AdicionarCampoSeNaoExistir('MATERIAS', 'AUTO_NEXT', 'CHAR(1) DEFAULT ''N''');
-  AdicionarCampoSeNaoExistir('MATERIAS', 'OVERLAY_CANAL', 'INTEGER DEFAULT 0');
+  if not AdicionarCampoSeNaoExistir('MATERIAS', 'MARK_IN_SEG', 'INTEGER DEFAULT 0', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('MATERIAS', 'MARK_OUT_SEG', 'INTEGER DEFAULT 0', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('MATERIAS', 'VELOCIDADE', 'INTEGER DEFAULT 100', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('MATERIAS', 'AUTO_NEXT', 'CHAR(1) DEFAULT ''N''', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('MATERIAS', 'OVERLAY_CANAL', 'INTEGER DEFAULT 0', AErro) then begin Result := False; Exit; end;
 
   ExecutarComandoSQL(
     'UPDATE CONFIGURACOES SET ' +
@@ -1111,9 +1140,6 @@ begin
     'WHERE ID_CONFIG = 1');
 
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 008 concluida com sucesso.'#13#10;
-end;
-procedure _DummyRelease004End;
-begin
 end;
 
 function ExecutarSeedSeNaoExiste(const ASqlCheck, ASqlInsert: string; out AErro: string): Boolean;
@@ -1554,6 +1580,216 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 016 concluida com sucesso.'#13#10;
 end;
 
+{ Release 17: Agenda Semanal de Cultos (CULTOS_SEMANA) & Historico de Cultos (HISTORICO_CULTO) }
+function AplicarRelease_017(var ALog: string; out AErro: string): Boolean;
+var
+  Def, Trig: string;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 017: Tabelas CULTOS_SEMANA e HISTORICO_CULTO.'#13#10;
+
+  Def :=
+    'ID_CULTO INTEGER NOT NULL PRIMARY KEY, ' +
+    'DIA_SEMANA INTEGER NOT NULL, ' +
+    'TURNO INTEGER DEFAULT 1 NOT NULL, ' +
+    'NOME_CULTO VARCHAR(80), ' +
+    'ATIVO CHAR(1) DEFAULT ''N'' NOT NULL, ' +
+    'HORA_INICIO VARCHAR(5), ' +
+    'HORA_FIM VARCHAR(5), ' +
+    'TOLERANCIA_MIN INTEGER DEFAULT 15, ' +
+    'DATA_ATUALIZACAO TIMESTAMP DEFAULT CURRENT_TIMESTAMP';
+  if not CriarTabelaSeNaoExistir('CULTOS_SEMANA', Def, AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  Def :=
+    'ID_HISTORICO INTEGER NOT NULL PRIMARY KEY, ' +
+    'DATA_HORA TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL, ' +
+    'USUARIO VARCHAR(50), ' +
+    'OPERADOR_NOME VARCHAR(100), ' +
+    'MODULO VARCHAR(20) NOT NULL, ' +
+    'TIPO_ACAO VARCHAR(40) NOT NULL, ' +
+    'TITULO_RESUMO VARCHAR(200) NOT NULL, ' +
+    'DETALHES VARCHAR(250), ' +
+    'CONTEUDO_COMPLETO BLOB SUB_TYPE TEXT, ' +
+    'REF_ID INTEGER DEFAULT 0, ' +
+    'REF_CHAVE VARCHAR(250), ' +
+    'DENTRO_CULTO CHAR(1) DEFAULT ''N'' NOT NULL, ' +
+    'ID_CULTO_SEMANA INTEGER DEFAULT 0, ' +
+    'NOME_CULTO_REF VARCHAR(100)';
+  if not CriarTabelaSeNaoExistir('HISTORICO_CULTO', Def, AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  if not CriarGeneratorSeNaoExistir('GEN_HISTORICO_CULTO_ID', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  Trig :=
+    'CREATE TRIGGER BI_HISTORICO_CULTO FOR HISTORICO_CULTO ' +
+    'ACTIVE BEFORE INSERT POSITION 0 ' +
+    'AS BEGIN ' +
+    '  IF (NEW.ID_HISTORICO IS NULL) THEN ' +
+    '    NEW.ID_HISTORICO = GEN_ID(GEN_HISTORICO_CULTO_ID, 1); ' +
+    'END';
+  CriarTriggerSeNaoExistir('BI_HISTORICO_CULTO', Trig, AErro);
+  CriarIndiceSeNaoExistir('IDX_HIST_CULTO_DT', 'HISTORICO_CULTO', 'DATA_HORA', AErro);
+  CriarIndiceSeNaoExistir('IDX_HIST_CULTO_MOD', 'HISTORICO_CULTO', 'MODULO', AErro);
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 017 concluida com sucesso.'#13#10;
+end;
+
+{ Release 18: Indices de Performance, Buses C/D, Snapshot Completo de Presets e HW Encoder }
+function AplicarRelease_018(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 018: Indices, Audio Buses C/D, Presets Completos e HW Encoder.'#13#10;
+
+  // 1. 5 Indices de performance e consulta operacional
+  CriarIndiceSeNaoExistir('IDX_DESTAQUES_DATA', 'DESTAQUES', 'DATA_CADASTRO', AErro);
+  CriarIndiceSeNaoExistir('IDX_AGENDA_ORDEM', 'AGENDA_CULTO', 'ORDEM, ID_AGENDA', AErro);
+  CriarIndiceSeNaoExistir('IDX_HISTORICO_DATA', 'HISTORICO_CULTO', 'DATA_HORA', AErro);
+  CriarIndiceSeNaoExistir('IDX_HINOS_PASTA_NUM', 'HINOS', 'PASTA, NUMERO', AErro);
+  CriarIndiceSeNaoExistir('IDX_STREAM_PERFIS_ATIVO', 'STREAM_PERFIS', 'ATIVO, ID_PERFIL', AErro);
+
+  // 2. Seeds dos barramentos AUDIO_BUSES C e D (vMix 29 Pro)
+  ExecutarSeedSeNaoExiste('SELECT 1 FROM AUDIO_BUSES WHERE CODIGO = ''C''',
+    'INSERT INTO AUDIO_BUSES (ID_BUS, CODIGO, NOME, GANHO_DB, MUDO, SOLO, DUCKING_ATIVO, DUCKING_THRESHOLD_DB, DUCKING_REDUCAO_DB) ' +
+    'VALUES (4, ''C'', ''Bus C (Gravacao)'', 0.00, ''N'', ''N'', ''N'', -28.00, -10.00)', AErro);
+  ExecutarSeedSeNaoExiste('SELECT 1 FROM AUDIO_BUSES WHERE CODIGO = ''D''',
+    'INSERT INTO AUDIO_BUSES (ID_BUS, CODIGO, NOME, GANHO_DB, MUDO, SOLO, DUCKING_ATIVO, DUCKING_THRESHOLD_DB, DUCKING_REDUCAO_DB) ' +
+    'VALUES (5, ''D'', ''Bus D (Auxiliar)'', 0.00, ''N'', ''N'', ''N'', -28.00, -10.00)', AErro);
+
+  // 3. Campos completos de snapshot em CULTOS_PRESETS_ITENS e HW_ENCODER em STREAM_PERFIS
+  if not AdicionarCampoSeNaoExistir('CULTOS_PRESETS_ITENS', 'CHROMA_TOLERANCIA', 'INTEGER DEFAULT 48', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CULTOS_PRESETS_ITENS', 'VOLUME', 'INTEGER DEFAULT 100', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CULTOS_PRESETS_ITENS', 'AUDIO_ATIVO', 'CHAR(1) DEFAULT ''S''', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CULTOS_PRESETS_ITENS', 'LOOP_ATIVO', 'CHAR(1) DEFAULT ''N''', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CULTOS_PRESETS_ITENS', 'MARK_IN_SEG', 'NUMERIC(10,2) DEFAULT 0', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CULTOS_PRESETS_ITENS', 'MARK_OUT_SEG', 'NUMERIC(10,2) DEFAULT 0', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CULTOS_PRESETS_ITENS', 'VELOCIDADE', 'NUMERIC(6,2) DEFAULT 1.00', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CULTOS_PRESETS_ITENS', 'AUTO_NEXT', 'CHAR(1) DEFAULT ''N''', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('CULTOS_PRESETS_ITENS', 'DISPOSITIVO_ID', 'VARCHAR(300)', AErro) then begin Result := False; Exit; end;
+  if not AdicionarCampoSeNaoExistir('STREAM_PERFIS', 'HW_ENCODER', 'VARCHAR(30) DEFAULT ''auto''', AErro) then begin Result := False; Exit; end;
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 018 concluida com sucesso.'#13#10;
+end;
+
+{ Release 19: Remocao de indices duplicados, versao biblica e versionamento otimista (VERSAO_DOC) }
+function AplicarRelease_019(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 019: Limpeza de indices duplicados e colunas VERSAO / VERSAO_DOC.'#13#10;
+
+  if not RemoverIndiceSeExistir('IDX_AGENDA_ORDEM', AErro) then begin Result := False; Exit; end;
+  if not RemoverIndiceSeExistir('IDX_HISTORICO_DATA', AErro) then begin Result := False; Exit; end;
+
+  if TabelaExiste('BIBLIA_VERSICULOS') then
+    if not AdicionarCampoSeNaoExistir('BIBLIA_VERSICULOS', 'VERSAO', 'VARCHAR(20) DEFAULT ''ARC''', AErro) then begin Result := False; Exit; end;
+
+  if TabelaExiste('DESTAQUES') then
+    if not AdicionarCampoSeNaoExistir('DESTAQUES', 'VERSAO_DOC', 'INTEGER DEFAULT 1', AErro) then begin Result := False; Exit; end;
+
+  if TabelaExiste('AGENDA_CULTO') then
+    if not AdicionarCampoSeNaoExistir('AGENDA_CULTO', 'VERSAO_DOC', 'INTEGER DEFAULT 1', AErro) then begin Result := False; Exit; end;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 019 concluida com sucesso.'#13#10;
+end;
+
+{ Release 20: Indices compostos de alta velocidade para Biblia e Itens de Estudos + Arquitetura Unificada }
+function AplicarRelease_020(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 020: Indices compostos BIBLIA_VERSICULOS e ESTUDOS_ITENS.'#13#10;
+
+  if TabelaExiste('BIBLIA_VERSICULOS') then
+    if not CriarIndiceSeNaoExistir('IDX_BIBLIA_VERS_LIV_CAP', 'BIBLIA_VERSICULOS', 'ID_LIVRO, CAPITULO, VERSICULO', AErro) then begin Result := False; Exit; end;
+
+  if TabelaExiste('ESTUDOS_ITENS') then
+    if not CriarIndiceSeNaoExistir('IDX_ESTUDOS_ITENS_EST_ORD', 'ESTUDOS_ITENS', 'ID_ESTUDO, ORDEM', AErro) then begin Result := False; Exit; end;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 020 concluida com sucesso.'#13#10;
+end;
+
+{ Release 21: Stage Display (/palco), Modo Congregacao (/igreja), Tally Light e Presenca Multi-Operador }
+function AplicarRelease_021(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 021: Stage Display, Modo Congregacao, Tally Light e Presenca.'#13#10;
+
+  if TabelaExiste('BIBLIA_VERSICULOS') then
+    if not CriarIndiceSeNaoExistir('IDX_BIBLIA_VERS_VERSAO', 'BIBLIA_VERSICULOS', 'VERSAO, ID_LIVRO, CAPITULO', AErro) then begin Result := False; Exit; end;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 021 concluida com sucesso.'#13#10;
+end;
+
+{ Release 22: Broadcast Studio Pro, Monitor SVG/JPEG Ao Vivo, Audio Mixer Remoto, PTZ Contínuo e Telestrator }
+function AplicarRelease_022(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 022: Broadcast Studio Pro, Audio Mixer Remoto, PTZ e Telestrator.'#13#10;
+
+  if TabelaExiste('PTZ_PRESETS') then
+    if not CriarIndiceSeNaoExistir('IDX_PTZ_PRESETS_CAM_SLOT', 'PTZ_PRESETS', 'ID_CAMERA, SLOT_NUMERO', AErro) then begin Result := False; Exit; end;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 022 concluida com sucesso.'#13#10;
+end;
+
+{ Release 23: Edicao Persistente de Letras de Hinos, Relatorio CCLI de Cultos e Retencao Automatica }
+function AplicarRelease_023(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Aplicando Release 023: Edicao Persistente de Hinos, Relatorio CCLI e Governanca.'#13#10;
+
+  if TabelaExiste('HISTORICO_CULTO') then
+    if not CriarIndiceSeNaoExistir('IDX_HIST_CULTO_MOD_DATA', 'HISTORICO_CULTO', 'MODULO, DENTRO_CULTO, DATA_HORA', AErro) then begin Result := False; Exit; end;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 023 concluida com sucesso.'#13#10;
+end;
+
 
 { ----------------------------------------------------------------------------
   Rotina orquestradora: executa todas as releases pendentes em sequencia
@@ -1964,6 +2200,153 @@ begin
       begin
         RegistrarRelease(16, '1.1.2', 'Agenda unificada heterogenea / Fila do Culto (AGENDA_CULTO)', LogRelease + ' ERRO: ' + Erro, 'ERRO');
         AMensagens := 'Falha na Release 016: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 17 ---
+    if (iReleaseBanco < 17) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_017(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(17, '1.1.2', 'Configuracao semanal de cultos (CULTOS_SEMANA) e Historico do Culto (HISTORICO_CULTO)', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(17, '1.1.2', 'Horarios de Culto e Historico');
+        iReleaseBanco := 17;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(17, '1.1.2', 'Configuracao semanal de cultos (CULTOS_SEMANA) e Historico do Culto (HISTORICO_CULTO)', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 017: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 18 ---
+    if (iReleaseBanco < 18) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_018(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(18, '1.1.3', 'Indices de Performance, Buses C/D, Snapshot Completo de Presets e HW Encoder', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(18, '1.1.3', 'Indices, Buses C/D e Presets Completos');
+        iReleaseBanco := 18;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(18, '1.1.3', 'Indices de Performance, Buses C/D, Snapshot Completo de Presets e HW Encoder', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 018: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 19 ---
+    if (iReleaseBanco < 19) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_019(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(19, '1.1.4', 'Limpeza de indices duplicados, suporte multiversao biblica e VERSAO_DOC', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(19, '1.1.4', 'Indices limpos, Biblica VERSAO e VERSAO_DOC');
+        iReleaseBanco := 19;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(19, '1.1.4', 'Limpeza de indices duplicados, suporte multiversao biblica e VERSAO_DOC', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 019: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 20 ---
+    if (iReleaseBanco < 20) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_020(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(20, '1.1.5', 'Indices compostos Biblia/Estudos, Busca FTS5 local, Backup gbak e Crash Recovery', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(20, '1.1.5', 'Arquitetura Unificada, FTS5 Local e Backup gbak');
+        iReleaseBanco := 20;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(20, '1.1.5', 'Indices compostos Biblia/Estudos, Busca FTS5 local, Backup gbak e Crash Recovery', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 020: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 21 ---
+    if (iReleaseBanco < 21) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_021(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(21, '1.1.6', 'Stage Display (/palco), Modo Congregacao (/igreja), Tally Light e Presenca Multi-Operador', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(21, '1.1.6', 'Stage Display, Congregacao, Tally e Presenca');
+        iReleaseBanco := 21;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(21, '1.1.6', 'Stage Display (/palco), Modo Congregacao (/igreja), Tally Light e Presenca Multi-Operador', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 021: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 22 ---
+    if (iReleaseBanco < 22) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_022(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(22, '1.1.7', 'Broadcast Studio Pro, Monitor Ao Vivo, Audio Mixer Remoto, PTZ Continuo e Telestrator', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(22, '1.1.7', 'Broadcast Studio Pro, Audio Mixer e Telestrator');
+        iReleaseBanco := 22;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(22, '1.1.7', 'Broadcast Studio Pro, Monitor Ao Vivo, Audio Mixer Remoto, PTZ Continuo e Telestrator', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 022: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 23 ---
+    if (iReleaseBanco < 23) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_023(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(23, '1.1.8', 'Edicao Persistente de Letras de Hinos, Relatorio CCLI de Cultos e Retencao Automatica', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(23, '1.1.8', 'Edicao de Hinos, Relatorio CCLI e Governanca');
+        iReleaseBanco := 23;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(23, '1.1.8', 'Edicao Persistente de Letras de Hinos, Relatorio CCLI de Cultos e Retencao Automatica', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 023: ' + Erro;
         Result := False;
         Exit;
       end;

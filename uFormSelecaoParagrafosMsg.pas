@@ -720,11 +720,38 @@ begin
       Item.TituloMensagem,
       Item.NumParagrafo,
       Item.NumParagrafo,
-      Item.Texto
+      Item.Texto,
+      Item.IDMensagem
     );
     FormBibliaMens.ProjetarPreviewAtual(True);
     WebSucesso(Format('Par'#225'grafo '#167'%d projetado no tel'#227'o!', [Item.NumParagrafo]), 'Tel'#227'o');
   end;
+end;
+
+function EscaparRtfTexto(const S: string): string;
+begin
+  Result := StringReplace(S, '\', '\\', [rfReplaceAll]);
+  Result := StringReplace(Result, '{', '\{', [rfReplaceAll]);
+  Result := StringReplace(Result, '}', '\}', [rfReplaceAll]);
+end;
+
+function SanitizarArgPowerShell(const S: string): string;
+var
+  I: Integer;
+  Ch: Char;
+begin
+  Result := '';
+  for I := 1 to Length(S) do
+  begin
+    Ch := S[I];
+    if Ch = '"' then
+      Result := Result + ''''
+    else if Ch in ['`', '$', ';', #13, #10] then
+      Result := Result + ' '
+    else if Ord(Ch) >= 32 then
+      Result := Result + Ch;
+  end;
+  Result := Trim(Result);
 end;
 
 procedure TFormSelecaoParagrafosMsg.GerarRTFFormatado(const ACaminhoArq: string);
@@ -738,13 +765,13 @@ begin
   try
     SL.Add('{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0\fnil\fcharset0 Georgia;}{\f1\fnil\fcharset0 Segoe UI;}}');
     SL.Add('{\colortbl ;\red33\green61\blue138;\red180\green83\blue9;\red51\green65\blue85;\red15\green23\blue42;}');
-    SL.Add('\viewkind4\uc1\pard\qc\cf1\f1\fs32\b ' + FTituloMsg + '\b0\fs22\cf3\par');
-    SL.Add('\i Data: ' + FDataMsg + '   |   Local: ' + FLocalMsg + '\i0\par\par');
+    SL.Add('\viewkind4\uc1\pard\qc\cf1\f1\fs32\b ' + EscaparRtfTexto(FTituloMsg) + '\b0\fs22\cf3\par');
+    SL.Add('\i Data: ' + EscaparRtfTexto(FDataMsg) + '   |   Local: ' + EscaparRtfTexto(FLocalMsg) + '\i0\par\par');
 
     if Trim(FResumoContexto) <> '' then
     begin
-      SL.Add('\pard\ql\cf1\f1\fs20\b Contexto Teol\'#243'gico da Pesquisa (Gemini Flash):\b0\par');
-      SL.Add('\cf3\f1\fs20\i ' + FResumoContexto + '\i0\par\par');
+      SL.Add('\pard\ql\cf1\f1\fs20\b Contexto Teol\''f3gico da Pesquisa (Gemini Flash):\b0\par');
+      SL.Add('\cf3\f1\fs20\i ' + EscaparRtfTexto(FResumoContexto) + '\i0\par\par');
     end;
 
     for I := 0 to clbParagrafos.Items.Count - 1 do
@@ -754,17 +781,15 @@ begin
         Item := TItemParagrafoSel(clbParagrafos.Items.Objects[I]);
         if Item <> nil then
         begin
-          TxtLimpo := StringReplace(Item.Texto, '\', '\\', [rfReplaceAll]);
-          TxtLimpo := StringReplace(TxtLimpo, '{', '\{', [rfReplaceAll]);
-          TxtLimpo := StringReplace(TxtLimpo, '}', '\}', [rfReplaceAll]);
+          TxtLimpo := EscaparRtfTexto(Item.Texto);
 
-          SL.Add(Format('\pard\qj\fi360\cf2\f0\fs24\b \'#167' %d\b0   \cf4 %s\par\par',
+          SL.Add(Format('\pard\qj\fi360\cf2\f0\fs24\b \''a7 %d\b0   \cf4 %s\par\par',
             [Item.NumParagrafo, TxtLimpo]));
         end;
       end;
     end;
 
-    SL.Add('\pard\qc\cf3\f1\fs18\i Letras Utility - Tabern\'#225'culo da F\'#233' - Gerado em ' +
+    SL.Add('\pard\qc\cf3\f1\fs18\i Letras Utility - Tabern\''e1culo da F\''e9 - Gerado em ' +
       FormatDateTime('dd/mm/yyyy hh:nn', Now) + '\i0\par');
     SL.Add('}');
     SL.SaveToFile(ACaminhoArq);
@@ -779,7 +804,10 @@ var
   SL: TStringList;
   I: Integer;
   Item: TItemParagrafoSel;
-  Ret: Cardinal;
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  ExitCode: DWORD;
+  ExecOk: Boolean;
 begin
   TmpTxt := ChangeFileExt(ACaminhoDocx, '.tmp.txt');
   SL := TStringList.Create;
@@ -790,7 +818,7 @@ begin
       begin
         Item := TItemParagrafoSel(clbParagrafos.Items.Objects[I]);
         if Item <> nil then
-          SL.Add(Format('[#167 %d] %s', [Item.NumParagrafo, Item.Texto]));
+          SL.Add(Format('[' + #167 + ' %d] %s', [Item.NumParagrafo, Item.Texto]));
       end;
     end;
     SL.SaveToFile(TmpTxt);
@@ -798,31 +826,55 @@ begin
     SL.Free;
   end;
 
-  ScriptPs1 := ExtractFilePath(ParamStr(0)) + 'gerar_docx_mensagem.ps1';
-  if not FileExists(ScriptPs1) then
-    ScriptPs1 := ExtractFilePath(ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)))) + 'gerar_docx_mensagem.ps1';
+  try
+    ScriptPs1 := ExtractFilePath(ParamStr(0)) + 'gerar_docx_mensagem.ps1';
+    if not FileExists(ScriptPs1) then
+      ScriptPs1 := ExtractFilePath(ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)))) + 'gerar_docx_mensagem.ps1';
 
-  if not FileExists(ScriptPs1) then
-  begin
-    GerarRTFFormatado(ChangeFileExt(ACaminhoDocx, '.rtf'));
+    if not FileExists(ScriptPs1) then
+    begin
+      GerarRTFFormatado(ChangeFileExt(ACaminhoDocx, '.rtf'));
+      Exit;
+    end;
+
+    CmdLinha := Format('powershell.exe -ExecutionPolicy Bypass -NoProfile -File "%s" -Titulo "%s" -Subtitulo "%s" -ResumoIA "%s" -ArquivoEntrada "%s" -SaidaDocx "%s"',
+      [ScriptPs1,
+       SanitizarArgPowerShell(FTituloMsg),
+       SanitizarArgPowerShell(FDataMsg + ' - ' + FLocalMsg),
+       SanitizarArgPowerShell(FResumoContexto),
+       TmpTxt,
+       ACaminhoDocx]);
+    UniqueString(CmdLinha);
+
+    FillChar(SI, SizeOf(SI), 0);
+    SI.cb := SizeOf(SI);
+    SI.dwFlags := STARTF_USESHOWWINDOW;
+    SI.wShowWindow := SW_HIDE;
+    FillChar(PI, SizeOf(PI), 0);
+
+    ExecOk := False;
+    if CreateProcess(nil, PChar(CmdLinha), nil, nil, False, CREATE_NO_WINDOW, nil, nil, SI, PI) then
+    begin
+      try
+        if WaitForSingleObject(PI.hProcess, 15000) = WAIT_TIMEOUT then
+          TerminateProcess(PI.hProcess, 1)
+        else if GetExitCodeProcess(PI.hProcess, ExitCode) and (ExitCode = 0) then
+          ExecOk := True;
+      finally
+        CloseHandle(PI.hProcess);
+        CloseHandle(PI.hThread);
+      end;
+    end;
+
+    if (not ExecOk) or (not FileExists(ACaminhoDocx)) then
+    begin
+      { Se PowerShell falhar, salva formato RTF que abre no Word com 100% de compatibilidade }
+      GerarRTFFormatado(ChangeFileExt(ACaminhoDocx, '.rtf'));
+    end;
+  finally
     if FileExists(TmpTxt) then
       SysUtils.DeleteFile(TmpTxt);
-    Exit;
   end;
-
-  CmdLinha := Format('-ExecutionPolicy Bypass -NoProfile -File "%s" -Titulo "%s" -Subtitulo "%s" -ResumoIA "%s" -ArquivoEntrada "%s" -SaidaDocx "%s"',
-    [ScriptPs1, FTituloMsg, FDataMsg + ' - ' + FLocalMsg, FResumoContexto, TmpTxt, ACaminhoDocx]);
-
-  Ret := ShellExecute(Handle, 'open', 'powershell.exe', PChar(CmdLinha), nil, SW_HIDE);
-  if Ret <= 32 then
-  begin
-    { Se PowerShell falhar, salva formato RTF que abre no Word com 100% de compatibilidade }
-    GerarRTFFormatado(ChangeFileExt(ACaminhoDocx, '.rtf'));
-  end;
-
-  Sleep(700);
-  if FileExists(TmpTxt) then
-    SysUtils.DeleteFile(TmpTxt);
 end;
 
 procedure TFormSelecaoParagrafosMsg.btnExportarWordClick(Sender: TObject);

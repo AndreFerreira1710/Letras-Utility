@@ -25,6 +25,8 @@ type
     FSidecarProcess: THandle;
     FActive: Boolean;
     FFrameSeq: Cardinal;
+    FLastPublishTick: DWORD;
+    FScratchBmp: TBitmap;
     FLastStatus: string;
     function GarantirSharedMemory(AW, AH: Integer): Boolean;
   public
@@ -32,6 +34,7 @@ type
     destructor Destroy; override;
 
     function SidecarExecutavelDisponivel: Boolean;
+    function ObterStatusBadge: string;
     function IniciarPublicacao(out AStatusMsg: string): Boolean;
     procedure PararPublicacao;
     function PublicarFrameBitmap(ABmp: TBitmap): Boolean;
@@ -43,6 +46,7 @@ type
   end;
 
 function NdiOmtBridge: TVMixNdiOmtClient;
+function NdiOmtBridgeAtivo: Boolean;
 
 implementation
 
@@ -54,6 +58,12 @@ const
 
 var
   G_NdiOmtBridge: TVMixNdiOmtClient = nil;
+  G_NdiOmtFinalized: Boolean = False;
+
+function NdiOmtBridgeAtivo: Boolean;
+begin
+  Result := (G_NdiOmtBridge <> nil) and (not G_NdiOmtFinalized);
+end;
 
 function NdiOmtBridge: TVMixNdiOmtClient;
 begin
@@ -74,18 +84,39 @@ begin
   FSidecarProcess := 0;
   FActive := False;
   FFrameSeq := 0;
+  FLastPublishTick := 0;
+  FScratchBmp := TBitmap.Create;
+  FScratchBmp.PixelFormat := pf32bit;
   FLastStatus := 'Inativo';
 end;
 
 destructor TVMixNdiOmtClient.Destroy;
 begin
   PararPublicacao;
+  FreeAndNil(FScratchBmp);
   inherited Destroy;
 end;
 
 function TVMixNdiOmtClient.SidecarExecutavelDisponivel: Boolean;
 begin
   Result := (Trim(G_VMixCfg.NdiBridgeExePath) <> '') and FileExists(G_VMixCfg.NdiBridgeExePath);
+end;
+
+function TVMixNdiOmtClient.ObterStatusBadge: string;
+var
+  ExitCode: DWORD;
+begin
+  if not FActive then
+  begin
+    Result := 'NDI:OFF';
+    Exit;
+  end;
+  if (FSidecarProcess <> 0) and GetExitCodeProcess(FSidecarProcess, ExitCode) and (ExitCode = STILL_ACTIVE) then
+    Result := 'NDI:LIVE'
+  else if FShmView <> nil then
+    Result := 'NDI:SHM'
+  else
+    Result := 'NDI:OFF';
 end;
 
 function TVMixNdiOmtClient.GarantirSharedMemory(AW, AH: Integer): Boolean;
@@ -163,7 +194,6 @@ begin
     begin
       FSidecarProcess := PI.hProcess;
       CloseHandle(PI.hThread);
-      Sleep(150);
     end;
   end;
 
@@ -174,6 +204,10 @@ begin
   end;
 
   FActive := True;
+  if (FPipeHandle = INVALID_HANDLE_VALUE) and (FSidecarProcess <> 0) and
+     (Trim(G_VMixCfg.NdiPipeName) <> '') then
+    FPipeHandle := CreateFileA(PAnsiChar(Trim(G_VMixCfg.NdiPipeName)), GENERIC_WRITE, 0, nil, OPEN_EXISTING, 0, 0);
+
   if FPipeHandle <> INVALID_HANDLE_VALUE then
     FLastStatus := 'NDI/OMT Ativo (Pipe + SharedMem: ' + G_VMixCfg.NdiPublishName + ')'
   else if SidecarExecutavelDisponivel then
@@ -188,6 +222,10 @@ end;
 procedure TVMixNdiOmtClient.PararPublicacao;
 begin
   FActive := False;
+  if (FPipeHandle = INVALID_HANDLE_VALUE) and (FSidecarProcess <> 0) and
+     (Trim(G_VMixCfg.NdiPipeName) <> '') then
+    FPipeHandle := CreateFileA(PAnsiChar(Trim(G_VMixCfg.NdiPipeName)), GENERIC_WRITE, 0, nil, OPEN_EXISTING, 0, 0);
+
   if FPipeHandle <> INVALID_HANDLE_VALUE then
   begin
     CloseHandle(FPipeHandle);
@@ -215,57 +253,78 @@ end;
 
 function TVMixNdiOmtClient.PublicarFrameBitmap(ABmp: TBitmap): Boolean;
 var
-  Tmp: TBitmap;
+  SrcBmp: TBitmap;
   Hdr: ^TNdiFrameHeader;
   Y, W, H, RowBytes: Integer;
   DstPtr: PByte;
   NotifyByte: Byte;
-  Written: DWORD;
+  Written, NowTick: DWORD;
 begin
   Result := False;
   if (not FActive) or (ABmp = nil) or (ABmp.Width <= 0) or (ABmp.Height <= 0) then Exit;
+
+  NowTick := GetTickCount;
+  if (FFrameSeq > 0) and (DWORD(NowTick - FLastPublishTick) < 33) then
+  begin
+    Result := True;
+    Exit;
+  end;
 
   W := ABmp.Width;
   H := ABmp.Height;
   if not GarantirSharedMemory(W, H) then Exit;
 
-  Tmp := TBitmap.Create;
-  try
-    Tmp.PixelFormat := pf32bit;
-    Tmp.Width := W;
-    Tmp.Height := H;
-    Tmp.Canvas.Draw(0, 0, ABmp);
-
-    Inc(FFrameSeq);
-    Hdr := FShmView;
-    Hdr^.Magic := NDI_MAGIC;
-    Hdr^.Width := W;
-    Hdr^.Height := H;
-    Hdr^.Stride := W * 4;
-    Hdr^.FrameSeq := FFrameSeq;
-    Hdr^.PixelFormat := 1;
-
-    RowBytes := W * 4;
-    DstPtr := PByte(Integer(FShmView) + SizeOf(TNdiFrameHeader));
-    for Y := 0 to H - 1 do
+  if ABmp.PixelFormat = pf32bit then
+    SrcBmp := ABmp
+  else
+  begin
+    if FScratchBmp = nil then
     begin
-      Move(Tmp.ScanLine[Y]^, DstPtr^, RowBytes);
-      Inc(DstPtr, RowBytes);
+      FScratchBmp := TBitmap.Create;
+      FScratchBmp.PixelFormat := pf32bit;
     end;
-
-    if FPipeHandle <> INVALID_HANDLE_VALUE then
+    if (FScratchBmp.Width <> W) or (FScratchBmp.Height <> H) then
     begin
-      NotifyByte := 1;
-      if not WriteFile(FPipeHandle, NotifyByte, 1, Written, nil) then
-      begin
-        CloseHandle(FPipeHandle);
-        FPipeHandle := INVALID_HANDLE_VALUE;
-      end;
+      FScratchBmp.PixelFormat := pf32bit;
+      FScratchBmp.Width := W;
+      FScratchBmp.Height := H;
     end;
-    Result := True;
-  finally
-    Tmp.Free;
+    FScratchBmp.Canvas.Draw(0, 0, ABmp);
+    SrcBmp := FScratchBmp;
   end;
+
+  Inc(FFrameSeq);
+  FLastPublishTick := NowTick;
+  Hdr := FShmView;
+  Hdr^.Magic := NDI_MAGIC;
+  Hdr^.Width := W;
+  Hdr^.Height := H;
+  Hdr^.Stride := W * 4;
+  Hdr^.FrameSeq := FFrameSeq;
+  Hdr^.PixelFormat := 1;
+
+  RowBytes := W * 4;
+  DstPtr := PByte(Integer(FShmView) + SizeOf(TNdiFrameHeader));
+  for Y := 0 to H - 1 do
+  begin
+    Move(SrcBmp.ScanLine[Y]^, DstPtr^, RowBytes);
+    Inc(DstPtr, RowBytes);
+  end;
+
+  if (FPipeHandle = INVALID_HANDLE_VALUE) and (FSidecarProcess <> 0) and
+     (Trim(G_VMixCfg.NdiPipeName) <> '') then
+    FPipeHandle := CreateFileA(PAnsiChar(Trim(G_VMixCfg.NdiPipeName)), GENERIC_WRITE, 0, nil, OPEN_EXISTING, 0, 0);
+
+  if FPipeHandle <> INVALID_HANDLE_VALUE then
+  begin
+    NotifyByte := 1;
+    if not WriteFile(FPipeHandle, NotifyByte, 1, Written, nil) then
+    begin
+      CloseHandle(FPipeHandle);
+      FPipeHandle := INVALID_HANDLE_VALUE;
+    end;
+  end;
+  Result := True;
 end;
 
 function TVMixNdiOmtClient.ConsultarFontesRede(out AFontes: TStringList): Boolean;
@@ -301,6 +360,7 @@ end;
 initialization
 
 finalization
+  G_NdiOmtFinalized := True;
   FreeAndNil(G_NdiOmtBridge);
 
 end.

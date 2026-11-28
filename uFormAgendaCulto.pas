@@ -140,7 +140,8 @@ implementation
 uses
   udmDados, uAtualizaRelease, uAbas, uWebDialog, uTextoUtils,
   uFormHinos, uHinoSlideEngine, uFormApresentadorHino, uFormBibliaMens,
-  uFormDestaques, uFormCadDestaque, uFormMaterias;
+  uFormDestaques, uFormCadDestaque, uFormMaterias, uFormVisualizadorImagens,
+  uHistoricoCultoService;
 
 {$R *.dfm}
 
@@ -505,7 +506,7 @@ begin
     else if TipoModulo = 'MENSAGEM' then
       SQLTxt := 'SELECT ID_MENSAGEM AS RID, CODIGO, TITULO, DATA_FORMATADA, LOCAL_SERMAO FROM WMB_MENSAGENS ORDER BY ANO, CODIGO, TITULO'
     else if TipoModulo = 'DESTAQUE' then
-      SQLTxt := 'SELECT ID_DESTAQUE AS RID, TITULO, PREGADOR, DATA_MODIFICACAO FROM DESTAQUES ORDER BY ID_DESTAQUE DESC'
+      SQLTxt := 'SELECT ID_DESTAQUE AS RID, TITULO, PREGADOR, DATA_CULTO FROM DESTAQUES ORDER BY ID_DESTAQUE DESC'
     else
       SQLTxt := 'SELECT ID_MATERIA AS RID, TITULO, TIPO, CAMINHO_ARQUIVO FROM MATERIAS ORDER BY ORDEM, ID_MATERIA';
 
@@ -1384,8 +1385,9 @@ end;
 procedure TFormAgendaCulto.ExecutarItem(const AItem: TAgendaCultoItem; AProjetarAgora: Boolean);
 var
   Frm: TForm;
+  Pres: TFormApresentadorHino;
   qr: TIB_Query;
-  Num, Tit, Aut, Pas, Cam, LetraTxt: string;
+  Num, Tit, Aut, Pas, Cam, LetraTxt, ChaveLimpa: string;
   Cfg: THinoConfigGeral;
   NovoId: Integer;
 begin
@@ -1421,12 +1423,18 @@ begin
           Cfg := LerConfigApresentacaoHinos;
           if Cfg.UsarApresentadorNativo then
           begin
-            AbrirApresentadorHinoEmAba(NovoId, Cam, Num, Tit, Aut, Pas, LetraTxt);
+            Pres := AbrirApresentadorHinoEmAba(NovoId, Cam, Num, Tit, Aut, Pas, LetraTxt);
+            if AProjetarAgora and (Pres <> nil) then
+              Pres.MiniplayerIrParaSlide(Pres.SelSlideIdx, True);
             Exit;
           end
           else
           begin
-            dmDados.AbrirArquivoPowerPoint(Cam);
+            if dmDados.AbrirArquivoPowerPoint(Cam) then
+              RegistrarHistoricoCulto('HINO', 'ABRIU_PPT_HINO',
+                Trim(Num + ' - ' + Tit),
+                'Via Agenda | PowerPoint Externo | ' + Pas,
+                LetraTxt, NovoId, Cam);
             Exit;
           end;
         end;
@@ -1448,9 +1456,14 @@ begin
     if Frm is TFormBibliaMens then
     begin
       if UpperCase(Copy(AItem.RefChave, 1, 7)) = 'ESTUDO:' then
-        TFormBibliaMens(Frm).AbrirEstudoPorID(AItem.RefId)
+        TFormBibliaMens(Frm).AbrirEstudoPorID(AItem.RefId, AProjetarAgora)
       else
-        TFormBibliaMens(Frm).AbrirMensagemWmbPorID(AItem.RefId, StrToIntDef(AItem.RefChave, 1));
+      begin
+        ChaveLimpa := AItem.RefChave;
+        if Pos(':', ChaveLimpa) > 0 then
+          ChaveLimpa := Copy(ChaveLimpa, Pos(':', ChaveLimpa) + 1, MaxInt);
+        TFormBibliaMens(Frm).AbrirMensagemWmbPorID(AItem.RefId, StrToIntDef(Trim(ChaveLimpa), 1), AProjetarAgora);
+      end;
     end;
   end
   else if AItem.TipoModulo = 'DESTAQUE' then
@@ -1459,8 +1472,17 @@ begin
     begin
       GerenciadorAbas.AbrirAbaMultipla(TFormCadDestaque,
         'Destaque: ' + AItem.Titulo, 'DESTAQUE_' + IntToStr(AItem.RefId), Frm);
-      if (Frm is TFormCadDestaque) and (TFormCadDestaque(Frm).IdDestaque <> AItem.RefId) then
-        TFormCadDestaque(Frm).CarregarDestaque(AItem.RefId);
+      if Frm is TFormCadDestaque then
+      begin
+        if TFormCadDestaque(Frm).IdDestaque <> AItem.RefId then
+        begin
+          if (TFormCadDestaque(Frm).IdDestaque > 0) and (not Frm.CloseQuery) then
+            Exit;
+          TFormCadDestaque(Frm).CarregarDestaque(AItem.RefId);
+        end;
+        if AProjetarAgora then
+          TFormCadDestaque(Frm).ProjetarLowerThirdOvl3;
+      end;
     end
     else
       GerenciadorAbas.AbrirAba(TFormDestaques, 'Destaques do Culto', Frm);
@@ -1469,7 +1491,18 @@ begin
   begin
     GerenciadorAbas.AbrirAba(TFormMaterias, 'Mat'#233'rias Separadas', Frm);
     if (Frm is TFormMaterias) and (AItem.RefId > 0) then
-      TFormMaterias(Frm).SelecionarMateriaPorID(AItem.RefId);
+    begin
+      if AProjetarAgora then
+        TFormMaterias(Frm).ProjetarMateriaPorIDRemoto(AItem.RefId, False, '', 0)
+      else
+        TFormMaterias(Frm).SelecionarMateriaPorID(AItem.RefId);
+    end;
+  end
+  else if AItem.TipoModulo = 'IMAGEM' then
+  begin
+    GerenciadorAbas.AbrirAba(TFormVisualizadorImagens, 'Visualizador de Imagens', Frm);
+    if (Frm is TFormVisualizadorImagens) and (AItem.RefChave <> '') and FileExists(AItem.RefChave) then
+      TFormVisualizadorImagens(Frm).AbrirImagemExterna(AItem.RefChave, AProjetarAgora);
   end;
 end;
 

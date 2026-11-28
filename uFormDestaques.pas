@@ -35,10 +35,13 @@ type
     procedure btnImportarTXTClick(Sender: TObject);
     procedure grdDestaquesDblClick(Sender: TObject);
     procedure grdDestaquesKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure FormKeyDownHandler(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure btnFiltrosClick(Sender: TObject);
     procedure btnLowerThirdOvl3Click(Sender: TObject);
+    procedure btnAddAgendaClick(Sender: TObject);
   private
     FBtnLowerThirdOvl3: TWebButton;
+    FBtnAddAgenda: TWebButton;
     procedure AjustarLayoutResponsivo;
     procedure AbrirEdicaoDestaque;
   public
@@ -51,12 +54,15 @@ var
 implementation
 
 uses udmDados, uFormCadDestaque, uFormSnippetsCultos, uAbas, uWebDialog,
-     uDestaquesCst, uFormExibicao, uVMixContracts, uGtTitler, uProjectionManager;
+     uDestaquesCst, uFormExibicao, uVMixContracts, uGtTitler, uProjectionManager,
+     uHistoricoCultoService, uFormAgendaCulto;
 
 {$R *.dfm}
 
 procedure TFormDestaques.FormShow(Sender: TObject);
 begin
+  KeyPreview := True;
+  OnKeyDown := FormKeyDownHandler;
   AjustarLayoutResponsivo;
   grdDestaques.DataSource := dmDados.dsDestaques;
 
@@ -89,10 +95,23 @@ begin
     end;
     FBtnLowerThirdOvl3.Left := btnNovoDestaque.Left - 10 - FBtnLowerThirdOvl3.Width;
 
+    if FBtnAddAgenda = nil then
+    begin
+      FBtnAddAgenda := TWebButton.Create(Self);
+      FBtnAddAgenda.Parent := pnlTop;
+      FBtnAddAgenda.Width := 108;
+      FBtnAddAgenda.Height := btnNovoDestaque.Height;
+      FBtnAddAgenda.Top := btnNovoDestaque.Top;
+      FBtnAddAgenda.ButtonStyle := wbsGhostBlue;
+      FBtnAddAgenda.Caption := '+ Agenda';
+      FBtnAddAgenda.OnClick := btnAddAgendaClick;
+    end;
+    FBtnAddAgenda.Left := FBtnLowerThirdOvl3.Left - 8 - FBtnAddAgenda.Width;
+
     if lblSub <> nil then
     begin
-      if FBtnLowerThirdOvl3.Left - lblSub.Left - 12 > 120 then
-        lblSub.Width := FBtnLowerThirdOvl3.Left - lblSub.Left - 12
+      if FBtnAddAgenda.Left - lblSub.Left - 12 > 120 then
+        lblSub.Width := FBtnAddAgenda.Left - lblSub.Left - 12
       else
         lblSub.Width := 120;
     end;
@@ -225,6 +244,8 @@ begin
 end;
 
 procedure TFormDestaques.btnSnippetsClick(Sender: TObject);
+var
+  I: Integer;
 begin
   try
     Application.CreateForm(TFormSnippetsCultos, FormSnippetsCultos);
@@ -232,6 +253,9 @@ begin
   finally
     FreeAndNil(FormSnippetsCultos);
   end;
+  for I := 0 to Screen.FormCount - 1 do
+    if Screen.Forms[I] is TFormCadDestaque then
+      TFormCadDestaque(Screen.Forms[I]).CarregarListaSnippets;
 end;
 
 procedure TFormDestaques.btnImportarTXTClick(Sender: TObject);
@@ -283,6 +307,21 @@ begin
   end;
 end;
 
+procedure TFormDestaques.FormKeyDownHandler(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if ActiveControl is TCustomEdit then Exit;
+  if Key = VK_F2 then
+  begin
+    Key := 0;
+    btnNovoDestaqueClick(nil);
+  end
+  else if (Key = VK_RETURN) and (ActiveControl = grdDestaques) then
+  begin
+    Key := 0;
+    AbrirEdicaoDestaque;
+  end;
+end;
+
 procedure TFormDestaques.btnFiltrosClick(Sender: TObject);
 begin
   try
@@ -295,9 +334,10 @@ end;
 
 procedure TFormDestaques.btnLowerThirdOvl3Click(Sender: TObject);
 var
-  ColTit, ColPreg, ColDesc, ColData: TIB_Column;
+  ColId, ColTit, ColPreg, ColDesc, ColData: TIB_Column;
   Payload: TGtTitlePayload;
   Tit, Preg, DescTxt, DataStr: string;
+  IdDest: Integer;
 begin
   if not dmDados.qrDestaques.Active or dmDados.qrDestaques.IsEmpty then
   begin
@@ -311,6 +351,9 @@ begin
   DescTxt := '';
   DataStr := '';
 
+  IdDest := 0;
+  ColId := dmDados.qrDestaques.FindField('ID_DESTAQUE');
+  if ColId <> nil then IdDest := ColId.AsInteger;
   ColTit := dmDados.qrDestaques.FindField('TITULO');
   if ColTit <> nil then Tit := Trim(ColTit.AsString);
   ColPreg := dmDados.qrDestaques.FindField('PREGADOR');
@@ -335,7 +378,30 @@ begin
   else
     Payload.Subhead := DataStr;
 
-  ProjectionManager.AlternarTituloOverlayGT(3, Payload);
+  if ProjectionManager.AlternarTituloOverlayGT(3, Payload) then
+    RegistrarHistoricoCulto('DESTAQUE', 'PROJETOU_DESTAQUE', Payload.Headline,
+      Trim('Lower-Third Ovl 3 | ' + Payload.Subhead), DescTxt, IdDest, Tit);
+end;
+
+procedure TFormDestaques.btnAddAgendaClick(Sender: TObject);
+var
+  IdDest: Integer;
+  Tit, Preg, ArqTxt, Sub: string;
+begin
+  if not dmDados.qrDestaques.Active or dmDados.qrDestaques.IsEmpty then
+  begin
+    WebAlerta('Selecione um destaque na lista para adicionar '#224' Agenda do Culto.',
+      'Nenhum Destaque Selecionado', wdkInfo);
+    Exit;
+  end;
+  IdDest := dmDados.qrDestaques.FieldByName('ID_DESTAQUE').AsInteger;
+  Tit := Trim(dmDados.qrDestaques.FieldByName('TITULO').AsString);
+  Preg := Trim(dmDados.qrDestaques.FieldByName('PREGADOR').AsString);
+  ArqTxt := Trim(dmDados.qrDestaques.FieldByName('ARQUIVO_TXT').AsString);
+  if Tit = '' then Tit := 'Destaque #' + IntToStr(IdDest);
+  if Preg <> '' then Sub := 'Pregador: ' + Preg else Sub := 'Destaques do Culto';
+  if AgendaAdicionarItem('DESTAQUE', Tit, Sub, IdDest, ArqTxt) > 0 then
+    WebSucesso('Destaque "' + Tit + '" adicionado '#224' Agenda do Culto!');
 end;
 
 end.

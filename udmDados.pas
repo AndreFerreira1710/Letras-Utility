@@ -61,7 +61,9 @@ type
     function ResolverCaminhoFFprobe: string;
     function VerificarPinWebController(const APinInformado: string): Boolean;
     procedure DefinirPinWebController(const ANovoPin: string);
+    function ExecutarBackupGbakAutomatico(AForcar: Boolean; out ACaminhoBackup, AErro: string): Boolean;
     function IniFileName: string;
+    procedure criaQuery(out q: TIB_Query; tr: TIB_Transaction = nil; cn: TIB_Connection = nil);
   end;
 
 var
@@ -79,6 +81,7 @@ var
   G_UsuarioFB: string;
   G_SenhaFB: string;
   G_TamFontDestaques : string;
+  G_GeminiApiKey: string;
   G_UltimoErroConexao: string;
   G_SegundosBloqueioLogin: Integer;
   G_TentativasRestantesLogin: Integer;
@@ -123,7 +126,7 @@ end;
 procedure TdmDados.InicializarConfigPadrao;
 var
   Ini: TIniFile;
-  AppDir, RawPass: string;
+  AppDir, RawPass, RawGem: string;
 begin
   AppDir := ExtractFilePath(ParamStr(0));
   Ini := TIniFile.Create(FIniFileName);
@@ -133,14 +136,12 @@ begin
     G_UsuarioFB        := Ini.ReadString('DATABASE', 'User', 'SYSDBA');
     RawPass            := Ini.ReadString('DATABASE', 'Password', 'masterkey');
 
-    // Descriptografa ou auto-criptografa a credencial no arquivo INI
-    if Copy(RawPass, 1, 4) = 'ENC:' then
-      G_SenhaFB := DescriptografarTexto(Copy(RawPass, 5, MaxInt), 'LETRAS_DB_SEC_KEY_2026')
-    else
+    // Descriptografa ou auto-protege via DPAPI a credencial no arquivo INI
+    G_SenhaFB := DesprotegerSegredo(RawPass, 'LETRAS_DB_SEC_KEY_2026');
+    if (Trim(RawPass) <> '') and (Copy(RawPass, 1, 6) <> 'DPAPI:') then
     begin
-      G_SenhaFB := RawPass;
       try
-        Ini.WriteString('DATABASE', 'Password', 'ENC:' + CriptografarTexto(RawPass, 'LETRAS_DB_SEC_KEY_2026'));
+        Ini.WriteString('DATABASE', 'Password', ProtegerSegredo(G_SenhaFB, 'LETRAS_DB_SEC_KEY_2026'));
       except
       end;
     end;
@@ -151,6 +152,29 @@ begin
     G_TamFontDestaques := Trim(Ini.ReadString('FONT', 'Tamanho Fonte Destaques', '11'));
     if (G_TamFontDestaques = '') or (StrToIntDef(G_TamFontDestaques, 0) <= 0) then
       G_TamFontDestaques := '11';
+
+    RawGem := Trim(Ini.ReadString('GEMINI', 'GeminiApiKey', ''));
+    if RawGem = '' then
+      RawGem := Trim(Ini.ReadString('IA', 'GeminiApiKey', ''));
+    if RawGem = '' then
+      RawGem := Trim(Ini.ReadString('AI', 'GeminiApiKey', ''));
+    if RawGem <> '' then
+    begin
+      G_GeminiApiKey := DesprotegerSegredo(RawGem, 'LETRAS_GEMINI_SEC_2026');
+      if (Copy(RawGem, 1, 6) <> 'DPAPI:') or Ini.ValueExists('AI', 'GeminiApiKey') or Ini.ValueExists('IA', 'GeminiApiKey') then
+      begin
+        try
+          Ini.WriteString('GEMINI', 'GeminiApiKey', ProtegerSegredo(G_GeminiApiKey, 'LETRAS_GEMINI_SEC_2026'));
+          if Ini.ValueExists('IA', 'GeminiApiKey') then
+            Ini.DeleteKey('IA', 'GeminiApiKey');
+          if Ini.ValueExists('AI', 'GeminiApiKey') then
+            Ini.DeleteKey('AI', 'GeminiApiKey');
+        except
+        end;
+      end;
+    end
+    else
+      G_GeminiApiKey := '';
   finally
     Ini.Free;
   end;
@@ -232,17 +256,38 @@ end;
 procedure TdmDados.DesconectarBanco;
 begin
   try
-    if qrConfig.Active then qrConfig.Close;
-    if qrOperadores.Active then qrOperadores.Close;
-    if qrHinos.Active then qrHinos.Close;
-    if qrMaterias.Active then qrMaterias.Close;
-    if qrDestaques.Active then qrDestaques.Close;
-    if qrDedicatorias.Active then qrDedicatorias.Close;
+    if qrConfig <> nil then qrConfig.AfterScroll := nil;
+    if qrOperadores <> nil then qrOperadores.AfterScroll := nil;
+    if qrHinos <> nil then
+    begin
+      qrHinos.AfterScroll := nil;
+      qrHinos.OnCalculateField := nil;
+    end;
+    if qrMaterias <> nil then qrMaterias.AfterScroll := nil;
+    if qrDestaques <> nil then qrDestaques.AfterScroll := nil;
+    if qrDedicatorias <> nil then qrDedicatorias.AfterScroll := nil;
 
-    if IB_Transaction1.InTransaction then
-      IB_Transaction1.Commit;
+    if (qrConfig <> nil) and qrConfig.Active then qrConfig.Close;
+    if (qrOperadores <> nil) and qrOperadores.Active then qrOperadores.Close;
+    if (qrHinos <> nil) and qrHinos.Active then qrHinos.Close;
+    if (qrMaterias <> nil) and qrMaterias.Active then qrMaterias.Close;
+    if (qrDestaques <> nil) and qrDestaques.Active then qrDestaques.Close;
+    if (qrDedicatorias <> nil) and qrDedicatorias.Active then qrDedicatorias.Close;
 
-    if cnMestre.Connected then
+    if (IB_Transaction1 <> nil) and
+       (IB_Transaction1.Started or IB_Transaction1.InTransaction or IB_Transaction1.TransactionIsActive) then
+    begin
+      try
+        IB_Transaction1.Commit;
+      except
+        try
+          IB_Transaction1.Rollback;
+        except
+        end;
+      end;
+    end;
+
+    if (cnMestre <> nil) and cnMestre.Connected then
       cnMestre.Disconnect;
   except
     on E: Exception do
@@ -300,6 +345,10 @@ begin
       Ini.WriteString('PATHS', 'Destaques', G_CaminhoDestaques);
       Ini.WriteInteger('PROJECTION', 'DefaultMonitor', G_MonitorPadrao);
       Ini.WriteString('FONT', 'Tamanho Fonte Destaques', G_TamFontDestaques);
+      if Trim(G_GeminiApiKey) <> '' then
+        Ini.WriteString('GEMINI', 'GeminiApiKey', ProtegerSegredo(G_GeminiApiKey, 'LETRAS_GEMINI_SEC_2026'))
+      else
+        Ini.WriteString('GEMINI', 'GeminiApiKey', '');
     finally
       Ini.Free;
     end;
@@ -373,6 +422,7 @@ end;
 procedure TdmDados.SalvarHinariosSelecionados(const AHinariosPipe: string);
 var
   qr: TIB_Query;
+  Trans: TIB_Transaction;
   Ini: TIniFile;
 begin
   try
@@ -388,17 +438,23 @@ begin
   try
     if cnMestre.Connected then
     begin
-      qr := TIB_Query.Create(nil);
+      Trans := TIB_Transaction.Create(nil);
       try
-        qr.IB_Connection := cnMestre;
-        qr.IB_Transaction := IB_Transaction1;
-        qr.SQL.Text := 'UPDATE CONFIGURACOES SET HINARIOS_SELECIONADOS = :H WHERE ID_CONFIG = 1';
-        qr.ParamByName('H').AsString := AHinariosPipe;
-        qr.ExecSQL;
-        if IB_Transaction1.InTransaction then
-          IB_Transaction1.CommitRetaining;
+        Trans.IB_Connection := cnMestre;
+        Trans.Isolation := tiCommitted;
+        qr := TIB_Query.Create(nil);
+        try
+          qr.IB_Connection := cnMestre;
+          qr.IB_Transaction := Trans;
+          qr.SQL.Text := 'UPDATE CONFIGURACOES SET HINARIOS_SELECIONADOS = :H WHERE ID_CONFIG = 1';
+          qr.ParamByName('H').AsString := AHinariosPipe;
+          qr.ExecSQL;
+          Trans.Commit;
+        finally
+          qr.Free;
+        end;
       finally
-        qr.Free;
+        Trans.Free;
       end;
     end;
   except
@@ -738,7 +794,8 @@ begin
   else
   begin
     // Primeiro salvamento: gera o nome inicial unico baseado no timestamp e titulo
-    NomeArquivoLimpo := FormatDateTime('yyyy-mm-dd_hhnn', Now) + ' - ' + ATitulo;
+    //NomeArquivoLimpo := FormatDateTime('yyyy-mm-dd_hhnn', Now) + ' - ' + ATitulo;
+    NomeArquivoLimpo := ATitulo;
     // Substitui caracteres invalidos para nome de arquivo
     for I := 1 to Length(NomeArquivoLimpo) do
     begin
@@ -753,10 +810,10 @@ begin
   Texto := TStringList.Create;
   try
     Texto.Add('================================================================================');
-    Texto.Add('  IGREJA EVANG'#201'LICA TABERN'#193'CULO CRISTO - UBERL'#194'NDIA/MG');
+    Texto.Add('  IGREJA EVANG�LICA TABERN�CULO CRIST�O - UBERL�NDIA/MG');
     Texto.Add('  LETRAS UTILITY - DESTAQUES DO CULTO');
     Texto.Add('================================================================================');
-    Texto.Add('T'#237'tulo: ' + ATitulo);
+    Texto.Add('T�tulo: ' + ATitulo);
     Texto.Add('Data de Registro: ' + FormatDateTime('dd/mm/yyyy hh:nn:ss', Now));
     Texto.Add('Pregador / Obreiro: ' + APregador);
     Texto.Add('Operador de Letras: ' + G_NomeOperador + ' (' + G_UsuarioLogado + ')');
@@ -1818,6 +1875,7 @@ var
   AppDir, RawStr: string;
 begin
   AppDir := ExtractFilePath(ParamStr(0));
+  Finalize(G_VMixCfg);
   FillChar(G_VMixCfg, SizeOf(G_VMixCfg), 0);
 
   Ini := TIniFile.Create(FIniFileName);
@@ -1856,10 +1914,7 @@ begin
     G_VMixCfg.StreamProtocol      := Ini.ReadString('STREAMING', 'Protocol', 'FILE');
     G_VMixCfg.StreamServerUrl     := Ini.ReadString('STREAMING', 'RtmpUrl', '');
     RawStr                        := Ini.ReadString('STREAMING', 'StreamKey', '');
-    if Copy(RawStr, 1, 4) = 'ENC:' then
-      G_VMixCfg.StreamKey := DescriptografarTexto(Copy(RawStr, 5, MaxInt), SEC_KEY_VMIX)
-    else
-      G_VMixCfg.StreamKey := RawStr;
+    G_VMixCfg.StreamKey           := DesprotegerSegredo(RawStr, SEC_KEY_VMIX);
 
     G_VMixCfg.StreamVideoKbps    := Ini.ReadInteger('STREAMING', 'VideoBitrateKbps', 4500);
     G_VMixCfg.StreamAudioKbps    := Ini.ReadInteger('STREAMING', 'AudioBitrateKbps', 160);
@@ -1868,6 +1923,7 @@ begin
     G_VMixCfg.StreamHeight       := Ini.ReadInteger('STREAMING', 'Height', 1080);
     G_VMixCfg.StreamPresetEncoder:= Ini.ReadString('STREAMING', 'EncoderPreset', 'veryfast');
     G_VMixCfg.StreamHwEncoder    := Ini.ReadString('STREAMING', 'HwEncoder', 'auto');
+    G_VMixCfg.StreamAudioDevice  := Ini.ReadString('STREAMING', 'AudioDevice', '');
     G_VMixCfg.RecordFolder       := Ini.ReadString('STREAMING', 'RecordFolder', AppDir + 'RECORDINGS');
     G_VMixCfg.RecordFormat       := Ini.ReadString('STREAMING', 'RecordFormat', 'mp4');
 
@@ -1885,10 +1941,33 @@ begin
     G_VMixCfg.PtzPort            := Ini.ReadInteger('PTZ', 'Port', 52381);
     G_VMixCfg.PtzUsername        := Ini.ReadString('PTZ', 'Username', '');
     RawStr                       := Ini.ReadString('PTZ', 'Password', '');
-    if Copy(RawStr, 1, 4) = 'ENC:' then
-      G_VMixCfg.PtzPassword := DescriptografarTexto(Copy(RawStr, 5, MaxInt), SEC_KEY_VMIX)
-    else
-      G_VMixCfg.PtzPassword := RawStr;
+    G_VMixCfg.PtzPassword        := DesprotegerSegredo(RawStr, SEC_KEY_VMIX);
+
+    // [VMIX_PRO]
+    G_VMixCfg.TransSlots[1].Style      := StrToVMixTransitionStyle(Ini.ReadString('VMIX_PRO', 'TransSlot1Style', 'Fade'));
+    G_VMixCfg.TransSlots[1].DurationMs := Ini.ReadInteger('VMIX_PRO', 'TransSlot1Ms', 500);
+    G_VMixCfg.TransSlots[2].Style      := StrToVMixTransitionStyle(Ini.ReadString('VMIX_PRO', 'TransSlot2Style', 'Merge'));
+    G_VMixCfg.TransSlots[2].DurationMs := Ini.ReadInteger('VMIX_PRO', 'TransSlot2Ms', 650);
+    G_VMixCfg.TransSlots[3].Style      := StrToVMixTransitionStyle(Ini.ReadString('VMIX_PRO', 'TransSlot3Style', 'WipeH'));
+    G_VMixCfg.TransSlots[3].DurationMs := Ini.ReadInteger('VMIX_PRO', 'TransSlot3Ms', 450);
+    G_VMixCfg.TransSlots[4].Style      := StrToVMixTransitionStyle(Ini.ReadString('VMIX_PRO', 'TransSlot4Style', 'Zoom'));
+    G_VMixCfg.TransSlots[4].DurationMs := Ini.ReadInteger('VMIX_PRO', 'TransSlot4Ms', 600);
+    G_VMixCfg.QuickPlayStyle           := Ini.ReadString('VMIX_PRO', 'QuickPlayStyle', 'Fade');
+    G_VMixCfg.QuickPlayMs              := Ini.ReadInteger('VMIX_PRO', 'QuickPlayMs', 400);
+    G_VMixCfg.ShowTBar                 := Ini.ReadInteger('VMIX_PRO', 'ShowTBar', 1) <> 0;
+    G_VMixCfg.AudioDockVisible         := Ini.ReadInteger('VMIX_PRO', 'AudioDockVisible', 1) <> 0;
+    G_VMixCfg.AudioDockWidth           := Ini.ReadInteger('VMIX_PRO', 'AudioDockWidth', 248);
+    if G_VMixCfg.AudioDockWidth < 180 then
+      G_VMixCfg.AudioDockWidth := 180
+    else if G_VMixCfg.AudioDockWidth > 420 then
+      G_VMixCfg.AudioDockWidth := 420;
+    G_VMixCfg.ReplayBufferSec          := Ini.ReadInteger('VMIX_PRO', 'ReplayBufferSec', 20);
+    G_VMixCfg.ReplayFolder             := Ini.ReadString('VMIX_PRO', 'ReplayFolder', AppDir + 'REPLAY');
+    G_VMixCfg.ReplayDefaultSpeedPct    := Ini.ReadInteger('VMIX_PRO', 'ReplayDefaultSpeedPct', 50);
+    G_VMixCfg.ProductionClockMin       := Ini.ReadInteger('VMIX_PRO', 'ProductionClockMin', 90);
+    G_VMixCfg.SoloPflMode              := Ini.ReadInteger('VMIX_PRO', 'SoloPflMode', 1) <> 0;
+    G_VMixCfg.BusCName                 := Ini.ReadString('VMIX_PRO', 'BusCName', 'Bus C (Gravacao)');
+    G_VMixCfg.BusDName                 := Ini.ReadString('VMIX_PRO', 'BusDName', 'Bus D (Auxiliar)');
   finally
     Ini.Free;
   end;
@@ -1937,7 +2016,7 @@ begin
       Ini.WriteString('STREAMING', 'Protocol', G_VMixCfg.StreamProtocol);
       Ini.WriteString('STREAMING', 'RtmpUrl', G_VMixCfg.StreamServerUrl);
       if Trim(G_VMixCfg.StreamKey) <> '' then
-        Ini.WriteString('STREAMING', 'StreamKey', 'ENC:' + CriptografarTexto(G_VMixCfg.StreamKey, SEC_KEY_VMIX))
+        Ini.WriteString('STREAMING', 'StreamKey', ProtegerSegredo(G_VMixCfg.StreamKey, SEC_KEY_VMIX))
       else
         Ini.WriteString('STREAMING', 'StreamKey', '');
       Ini.WriteInteger('STREAMING', 'VideoBitrateKbps', G_VMixCfg.StreamVideoKbps);
@@ -1947,6 +2026,7 @@ begin
       Ini.WriteInteger('STREAMING', 'Height', G_VMixCfg.StreamHeight);
       Ini.WriteString('STREAMING', 'EncoderPreset', G_VMixCfg.StreamPresetEncoder);
       Ini.WriteString('STREAMING', 'HwEncoder', G_VMixCfg.StreamHwEncoder);
+      Ini.WriteString('STREAMING', 'AudioDevice', G_VMixCfg.StreamAudioDevice);
       Ini.WriteString('STREAMING', 'RecordFolder', G_VMixCfg.RecordFolder);
       Ini.WriteString('STREAMING', 'RecordFormat', G_VMixCfg.RecordFormat);
 
@@ -1964,9 +2044,31 @@ begin
       Ini.WriteInteger('PTZ', 'Port', G_VMixCfg.PtzPort);
       Ini.WriteString('PTZ', 'Username', G_VMixCfg.PtzUsername);
       if Trim(G_VMixCfg.PtzPassword) <> '' then
-        Ini.WriteString('PTZ', 'Password', 'ENC:' + CriptografarTexto(G_VMixCfg.PtzPassword, SEC_KEY_VMIX))
+        Ini.WriteString('PTZ', 'Password', ProtegerSegredo(G_VMixCfg.PtzPassword, SEC_KEY_VMIX))
       else
         Ini.WriteString('PTZ', 'Password', '');
+
+      // [VMIX_PRO]
+      Ini.WriteString('VMIX_PRO', 'TransSlot1Style', VMixTransitionStyleToStr(G_VMixCfg.TransSlots[1].Style));
+      Ini.WriteInteger('VMIX_PRO', 'TransSlot1Ms', G_VMixCfg.TransSlots[1].DurationMs);
+      Ini.WriteString('VMIX_PRO', 'TransSlot2Style', VMixTransitionStyleToStr(G_VMixCfg.TransSlots[2].Style));
+      Ini.WriteInteger('VMIX_PRO', 'TransSlot2Ms', G_VMixCfg.TransSlots[2].DurationMs);
+      Ini.WriteString('VMIX_PRO', 'TransSlot3Style', VMixTransitionStyleToStr(G_VMixCfg.TransSlots[3].Style));
+      Ini.WriteInteger('VMIX_PRO', 'TransSlot3Ms', G_VMixCfg.TransSlots[3].DurationMs);
+      Ini.WriteString('VMIX_PRO', 'TransSlot4Style', VMixTransitionStyleToStr(G_VMixCfg.TransSlots[4].Style));
+      Ini.WriteInteger('VMIX_PRO', 'TransSlot4Ms', G_VMixCfg.TransSlots[4].DurationMs);
+      Ini.WriteString('VMIX_PRO', 'QuickPlayStyle', G_VMixCfg.QuickPlayStyle);
+      Ini.WriteInteger('VMIX_PRO', 'QuickPlayMs', G_VMixCfg.QuickPlayMs);
+      Ini.WriteInteger('VMIX_PRO', 'ShowTBar', Ord(G_VMixCfg.ShowTBar));
+      Ini.WriteInteger('VMIX_PRO', 'AudioDockVisible', Ord(G_VMixCfg.AudioDockVisible));
+      Ini.WriteInteger('VMIX_PRO', 'AudioDockWidth', G_VMixCfg.AudioDockWidth);
+      Ini.WriteInteger('VMIX_PRO', 'ReplayBufferSec', G_VMixCfg.ReplayBufferSec);
+      Ini.WriteString('VMIX_PRO', 'ReplayFolder', G_VMixCfg.ReplayFolder);
+      Ini.WriteInteger('VMIX_PRO', 'ReplayDefaultSpeedPct', G_VMixCfg.ReplayDefaultSpeedPct);
+      Ini.WriteInteger('VMIX_PRO', 'ProductionClockMin', G_VMixCfg.ProductionClockMin);
+      Ini.WriteInteger('VMIX_PRO', 'SoloPflMode', Ord(G_VMixCfg.SoloPflMode));
+      Ini.WriteString('VMIX_PRO', 'BusCName', G_VMixCfg.BusCName);
+      Ini.WriteString('VMIX_PRO', 'BusDName', G_VMixCfg.BusDName);
     finally
       Ini.Free;
     end;
@@ -2034,6 +2136,117 @@ begin
     G_VMixCfg.WebCtrlPinHash := ''
   else
     G_VMixCfg.WebCtrlPinHash := GerarHashSenha(Trim(ANovoPin));
+end;
+
+function TdmDados.ExecutarBackupGbakAutomatico(AForcar: Boolean; out ACaminhoBackup, AErro: string): Boolean;
+var
+  GbakExe, PastaBkp, DataHoje, Cmd, DbAlvo: string;
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  ExitCode: DWORD;
+  SR: TSearchRec;
+  Arqs: TStringList;
+  I: Integer;
+begin
+  Result := False;
+  ACaminhoBackup := '';
+  AErro := '';
+
+  GbakExe := 'C:\Firebird\Firebird_2_5\bin\gbak.exe';
+  if not FileExists(GbakExe) then
+    GbakExe := ExtractFilePath(ParamStr(0)) + 'bin\gbak.exe';
+  if not FileExists(GbakExe) then
+  begin
+    AErro := 'gbak.exe nao encontrado.';
+    Exit;
+  end;
+
+  PastaBkp := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + 'DATA\BACKUPS';
+  if not DirectoryExists(PastaBkp) then
+    ForceDirectories(PastaBkp);
+
+  DataHoje := FormatDateTime('yyyymmdd', Now);
+  ACaminhoBackup := PastaBkp + '\LETRAS_' + DataHoje + '.fbk';
+  if (not AForcar) and FileExists(ACaminhoBackup) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  if Trim(G_ServidorFB) <> '' then
+    DbAlvo := Trim(G_ServidorFB) + ':' + Trim(G_BancoFB)
+  else
+    DbAlvo := '127.0.0.1:' + Trim(G_BancoFB);
+
+  Cmd := Format('"%s" -b -g -user "%s" -password "%s" "%s" "%s"',
+    [GbakExe, Trim(G_UsuarioFB), Trim(G_SenhaFB), DbAlvo, ACaminhoBackup]);
+
+  FillChar(SI, SizeOf(SI), 0);
+  SI.cb := SizeOf(SI);
+  SI.dwFlags := STARTF_USESHOWWINDOW;
+  SI.wShowWindow := SW_HIDE;
+
+  if not CreateProcess(nil, PChar(Cmd), nil, nil, False, $08000000 {CREATE_NO_WINDOW}, nil, nil, SI, PI) then
+  begin
+    AErro := 'Falha ao iniciar processo gbak.exe.';
+    Exit;
+  end;
+
+  try
+    if WaitForSingleObject(PI.hProcess, 45000) = WAIT_TIMEOUT then
+    begin
+      TerminateProcess(PI.hProcess, 1);
+      AErro := 'Tempo limite excedido no backup gbak.';
+      Exit;
+    end;
+    ExitCode := 1;
+    GetExitCodeProcess(PI.hProcess, ExitCode);
+    Result := (ExitCode = 0) and FileExists(ACaminhoBackup);
+    if not Result then
+      AErro := Format('gbak retornou codigo %d.', [ExitCode]);
+  finally
+    CloseHandle(PI.hThread);
+    CloseHandle(PI.hProcess);
+  end;
+
+  if Result then
+  begin
+    Arqs := TStringList.Create;
+    try
+      Arqs.Sorted := True;
+      if FindFirst(PastaBkp + '\LETRAS_*.fbk', faAnyFile, SR) = 0 then
+      begin
+        try
+          repeat
+            if (SR.Attr and faDirectory) = 0 then
+              Arqs.Add(PastaBkp + '\' + SR.Name);
+          until FindNext(SR) <> 0;
+        finally
+          SysUtils.FindClose(SR);
+        end;
+      end;
+      for I := 0 to Arqs.Count - 8 do
+        SysUtils.DeleteFile(Arqs[I]);
+    finally
+      Arqs.Free;
+    end;
+  end;
+end;
+
+procedure TdmDados.criaQuery(out q: TIB_Query; tr: TIB_Transaction = nil; cn: TIB_Connection = nil);
+begin
+  q := TIB_Query.Create(nil);
+
+  if cn = nil then
+    q.IB_Connection := dmDados.cnMestre
+  else
+    q.IB_Connection := cn;
+
+  if tr = nil then
+    q.IB_Transaction := dmDados.IB_Transaction1
+  else
+    q.IB_Transaction := tr;
+    
 end;
 
 end.

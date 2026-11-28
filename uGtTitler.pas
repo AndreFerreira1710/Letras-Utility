@@ -4,7 +4,7 @@ interface
 
 uses
   Windows, SysUtils, Classes, Graphics, Math,
-  uVMixContracts;
+  uWebIcons, uVMixContracts;
 
 type
   TLayeredBlendFunc = packed record
@@ -27,6 +27,7 @@ type
     constructor Create;
     procedure Reset(const APayload: TGtTitlePayload);
     function ProgressNormalized: Double;
+    function AutoHideExpired: Boolean;
     procedure StepTick;
   end;
 
@@ -89,9 +90,8 @@ var
   G_GdipLib: HMODULE = 0;
   G_GdipToken: Cardinal = 0;
   G_GdipReady: Boolean = False;
+  G_GdipFinalized: Boolean = False;
 
-  fnGdiplusStartup: function(out Token: Cardinal; const Input: TGdipInput; Output: Pointer): Integer; stdcall;
-  fnGdiplusShutdown: procedure(Token: Cardinal); stdcall;
   fnGdipCreateBitmapFromScan0: function(Width, Height, Stride, Format: Integer; Scan0: Pointer; out Bitmap: Pointer): Integer; stdcall;
   fnGdipGetImageGraphicsContext: function(Image: Pointer; out Graphics: Pointer): Integer; stdcall;
   fnGdipDisposeImage: function(Image: Pointer): Integer; stdcall;
@@ -139,16 +139,25 @@ begin
 end;
 
 function GarantirGdipTexto: Boolean;
-var
-  Input: TGdipInput;
 begin
+  if G_GdipFinalized then
+  begin
+    Result := False;
+    Exit;
+  end;
   if G_GdipLib = 0 then
   begin
-    G_GdipLib := LoadLibrary('gdiplus.dll');
+    { Reutiliza o token GDI+ global do processo (uWebIcons.InitGdiPlus) para evitar shutdown concorrente (INST-16) }
+    if not InitGdiPlus then
+    begin
+      Result := False;
+      Exit;
+    end;
+    G_GdipLib := GetModuleHandle('gdiplus.dll');
+    if G_GdipLib = 0 then
+      G_GdipLib := LoadLibrary('gdiplus.dll');
     if G_GdipLib <> 0 then
     begin
-      @fnGdiplusStartup := GetProcAddress(G_GdipLib, 'GdiplusStartup');
-      @fnGdiplusShutdown := GetProcAddress(G_GdipLib, 'GdiplusShutdown');
       @fnGdipCreateBitmapFromScan0 := GetProcAddress(G_GdipLib, 'GdipCreateBitmapFromScan0');
       @fnGdipGetImageGraphicsContext := GetProcAddress(G_GdipLib, 'GdipGetImageGraphicsContext');
       @fnGdipDisposeImage := GetProcAddress(G_GdipLib, 'GdipDisposeImage');
@@ -180,14 +189,8 @@ begin
       @fnGdipSetStringFormatFlags := GetProcAddress(G_GdipLib, 'GdipSetStringFormatFlags');
       @fnGdipDrawString := GetProcAddress(G_GdipLib, 'GdipDrawString');
 
-      if Assigned(fnGdiplusStartup) and Assigned(fnGdipCreateBitmapFromScan0) and
-         Assigned(fnGdipGetImageGraphicsContext) and Assigned(fnGdipDrawString) then
-      begin
-        FillChar(Input, SizeOf(Input), 0);
-        Input.GdiplusVersion := 1;
-        if fnGdiplusStartup(G_GdipToken, Input, nil) = 0 then
-          G_GdipReady := True;
-      end;
+      G_GdipReady := Assigned(fnGdipCreateBitmapFromScan0) and
+         Assigned(fnGdipGetImageGraphicsContext) and Assigned(fnGdipDrawString);
     end;
   end;
   Result := G_GdipReady;
@@ -697,21 +700,38 @@ begin
   Result := EnsureRange(Elapsed / Max(1, DurationMs), 0.0, 1.0);
 end;
 
+function TGtAnimationState.AutoHideExpired: Boolean;
+var
+  Elapsed: DWORD;
+begin
+  Result := Active and (Payload.AutoHideSec > 0);
+  if Result then
+  begin
+    Elapsed := DWORD(GetTickCount - StartTick);
+    Result := Elapsed >= DWORD(Max(0, DurationMs) + Payload.AutoHideSec * 1000);
+  end;
+end;
+
 procedure TGtAnimationState.StepTick;
 var
   NowTick: Cardinal;
-  DtSec: Double;
+  DtSec, WrapSpan: Double;
+  TextoLen: Integer;
 begin
   if not Active then Exit;
   NowTick := GetTickCount;
-  DtSec := (NowTick - LastTick) / 1000.0;
+  DtSec := DWORD(NowTick - LastTick) / 1000.0;
   LastTick := NowTick;
 
   if Payload.Kind = gtkTicker then
   begin
     TickerOffsetPx := TickerOffsetPx + DtSec * Max(20, Payload.TickerSpeedPx);
-    if TickerOffsetPx > 1400.0 then
-      TickerOffsetPx := -160.0;
+    TextoLen := Length(Trim(Payload.Headline));
+    if Trim(Payload.Subhead) <> '' then
+      TextoLen := TextoLen + 7 + Length(Trim(Payload.Subhead));
+    WrapSpan := Max(900.0, TextoLen * 15.0 + 480.0);
+    if TickerOffsetPx > WrapSpan then
+      TickerOffsetPx := -320.0;
   end
   else if (Payload.Kind = gtkTimer) and Payload.TimerRunning and (TimerRemainingSec > 0) then
   begin
@@ -739,6 +759,42 @@ begin
 
   FiltroTipo := UpperCase(Trim(ATipo));
   Termo := UpperCase(Trim(ABusca));
+
+  { Atalho 1-Clique (@ATIVO ou vazio): captura imediatamente o item posicionado nos modulos Hinos/Destaques/Dedicatorias (REC-07) }
+  if (Termo = '') or (Termo = '@ATIVO') or (Termo = 'ATIVO') then
+  begin
+    if (FiltroTipo = 'HINOS') and dmDados.qrHinos.Active and (not dmDados.qrHinos.IsEmpty) then
+    begin
+      ABadge := 'HINO';
+      AHeadline := Trim(dmDados.qrHinos.FieldByName('NUMERO').AsString + ' - ' +
+        dmDados.qrHinos.FieldByName('TITULO').AsString);
+      ASubhead := Trim(Copy(StringReplace(dmDados.qrHinos.FieldByName('LETRA_TEXTO').AsString,
+        #13#10, ' / ', [rfReplaceAll]), 1, 220));
+      Result := AHeadline <> '';
+      if Result then Exit;
+    end
+    else if (FiltroTipo = 'DESTAQUES') and dmDados.qrDestaques.Active and (not dmDados.qrDestaques.IsEmpty) then
+    begin
+      ABadge := 'PREGACAO';
+      AHeadline := Trim(dmDados.qrDestaques.FieldByName('TITULO').AsString);
+      ASubhead := Trim(dmDados.qrDestaques.FieldByName('PREGADOR').AsString + ' - ' +
+        Copy(dmDados.qrDestaques.FieldByName('DESCRICAO').AsString, 1, 180));
+      Result := AHeadline <> '';
+      if Result then Exit;
+    end
+    else if dmDados.qrDedicatorias.Active and (not dmDados.qrDedicatorias.IsEmpty) then
+    begin
+      ABadge := 'PALAVRA';
+      AHeadline := Trim(dmDados.qrDedicatorias.FieldByName('REFERENCIA').AsString);
+      if AHeadline = '' then
+        AHeadline := Trim(dmDados.qrDedicatorias.FieldByName('TITULO').AsString);
+      ASubhead := Trim(dmDados.qrDedicatorias.FieldByName('TEXTO').AsString);
+      Result := (AHeadline <> '') or (ASubhead <> '');
+      if Result then Exit;
+    end;
+    if (Termo = '@ATIVO') or (Termo = 'ATIVO') then
+      Termo := '';
+  end;
 
   qr := TIB_Query.Create(nil);
   try
@@ -778,29 +834,77 @@ begin
     end
     else
     begin
-      if FiltroTipo = 'WMB_PARAGRAFOS' then
+      if (FiltroTipo = 'WMB_PARAGRAFOS') or (FiltroTipo = 'WMB') then
       begin
         ABadge := 'A MENSAGEM';
         qr.SQL.Text :=
-          'SELECT FIRST 1 TITULO, REFERENCIA, TEXTO FROM DEDICATORIAS ' +
-          'WHERE UPPER(TIPO) <> ''VERSICULO'' AND (UPPER(TITULO) CONTAINING :T OR UPPER(REFERENCIA) CONTAINING :T OR UPPER(TEXTO) CONTAINING :T)';
+          'SELECT FIRST 1 m.TITULO, m.DATA_FORMATADA, p.NUM_PARAGRAFO, p.TEXTO ' +
+          'FROM WMB_PARAGRAFOS p ' +
+          'INNER JOIN WMB_MENSAGENS m ON m.ID_MENSAGEM = p.ID_MENSAGEM ' +
+          'WHERE UPPER(m.TITULO) CONTAINING :T OR UPPER(m.CODIGO) CONTAINING :T OR UPPER(p.TEXTO) CONTAINING :T ' +
+          'ORDER BY m.ANO, p.NUM_PARAGRAFO';
+        qr.ParamByName('T').AsString := Termo;
+        qr.Open;
+        if not qr.IsEmpty then
+        begin
+          AHeadline := Trim(qr.FieldByName('TITULO').AsString +
+            ' (' + qr.FieldByName('DATA_FORMATADA').AsString + ') #' +
+            IntToStr(qr.FieldByName('NUM_PARAGRAFO').AsInteger));
+          ASubhead := Trim(qr.FieldByName('TEXTO').AsString);
+          Result := True;
+        end;
+        qr.Close;
+
+        if not Result then
+        begin
+          qr.SQL.Text :=
+            'SELECT FIRST 1 TITULO, REFERENCIA, TEXTO FROM DEDICATORIAS ' +
+            'WHERE UPPER(TIPO) <> ''VERSICULO'' AND (UPPER(TITULO) CONTAINING :T OR UPPER(REFERENCIA) CONTAINING :T OR UPPER(TEXTO) CONTAINING :T)';
+          qr.ParamByName('T').AsString := Termo;
+          qr.Open;
+          if not qr.IsEmpty then
+          begin
+            AHeadline := Trim(qr.FieldByName('REFERENCIA').AsString);
+            if AHeadline = '' then
+              AHeadline := Trim(qr.FieldByName('TITULO').AsString);
+            ASubhead := Trim(qr.FieldByName('TEXTO').AsString);
+            Result := True;
+          end;
+        end;
       end
       else
       begin
         ABadge := 'B'#205'BLIA';
         qr.SQL.Text :=
-          'SELECT FIRST 1 TITULO, REFERENCIA, TEXTO FROM DEDICATORIAS ' +
-          'WHERE UPPER(REFERENCIA) CONTAINING :T OR UPPER(TEXTO) CONTAINING :T OR UPPER(TITULO) CONTAINING :T';
-      end;
-      qr.ParamByName('T').AsString := Termo;
-      qr.Open;
-      if not qr.IsEmpty then
-      begin
-        AHeadline := Trim(qr.FieldByName('REFERENCIA').AsString);
-        if AHeadline = '' then
-          AHeadline := Trim(qr.FieldByName('TITULO').AsString);
-        ASubhead := Trim(qr.FieldByName('TEXTO').AsString);
-        Result := True;
+          'SELECT FIRST 1 REFERENCIA, TEXTO FROM BIBLIA_VERSICULOS ' +
+          'WHERE UPPER(REFERENCIA) CONTAINING :T OR UPPER(NOME_LIVRO) CONTAINING :T OR UPPER(TEXTO) CONTAINING :T ' +
+          'ORDER BY ID_LIVRO, CAPITULO, VERSICULO';
+        qr.ParamByName('T').AsString := Termo;
+        qr.Open;
+        if not qr.IsEmpty then
+        begin
+          AHeadline := Trim(qr.FieldByName('REFERENCIA').AsString);
+          ASubhead := Trim(qr.FieldByName('TEXTO').AsString);
+          Result := True;
+        end;
+        qr.Close;
+
+        if not Result then
+        begin
+          qr.SQL.Text :=
+            'SELECT FIRST 1 TITULO, REFERENCIA, TEXTO FROM DEDICATORIAS ' +
+            'WHERE UPPER(REFERENCIA) CONTAINING :T OR UPPER(TEXTO) CONTAINING :T OR UPPER(TITULO) CONTAINING :T';
+          qr.ParamByName('T').AsString := Termo;
+          qr.Open;
+          if not qr.IsEmpty then
+          begin
+            AHeadline := Trim(qr.FieldByName('REFERENCIA').AsString);
+            if AHeadline = '' then
+              AHeadline := Trim(qr.FieldByName('TITULO').AsString);
+            ASubhead := Trim(qr.FieldByName('TEXTO').AsString);
+            Result := True;
+          end;
+        end;
       end;
     end;
     qr.Close;
@@ -1010,10 +1114,9 @@ end;
 initialization
 
 finalization
-  if G_GdipReady and Assigned(fnGdiplusShutdown) and (G_GdipToken <> 0) then
-  try
-    fnGdiplusShutdown(G_GdipToken);
-  except
-  end;
+  G_GdipFinalized := True;
+  G_GdipReady := False;
+  G_GdipToken := 0;
+  G_GdipLib := 0;
 
 end.

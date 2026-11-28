@@ -31,7 +31,7 @@ object FormAgendaCulto: TFormAgendaCulto
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clWindowText
     Font.Height = -12
-    Font.Name = 'Inter'
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ParentBackground = False
     ParentFont = False
@@ -40,28 +40,32 @@ object FormAgendaCulto: TFormAgendaCulto
     object lblTitulo: TWebLabel
       Left = 18
       Top = 10
-      Width = 340
-      Height = 22
+      Width = 288
+      Height = 21
       Caption = 'AGENDA E FILA UNIFICADA DO CULTO'
       Font.Charset = DEFAULT_CHARSET
       Font.Color = 2758415
       Font.Height = -16
-      Font.Name = 'Inter'
+      Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      ShowAccelChar = False
     end
     object lblSub: TWebLabel
       Left = 18
       Top = 36
-      Width = 640
-      Height = 16
-      Caption = 'Organize Hinos, Vers'#237'culos, Mensagens WMB, Destaques e M'#237'dias em ordem sequencial.'
+      Width = 464
+      Height = 15
+      Caption = 
+        'Organize Hinos, Vers'#237'culos, Mensagens WMB, Destaques e M'#237'dias em' +
+        ' ordem sequencial.'
       Font.Charset = DEFAULT_CHARSET
       Font.Color = 9139300
       Font.Height = -12
-      Font.Name = 'Inter'
+      Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
+      ShowAccelChar = False
     end
   end
   object pnlAddBar: TWebPanel
@@ -70,11 +74,31 @@ object FormAgendaCulto: TFormAgendaCulto
     Width = 1120
     Height = 48
     Align = alTop
-    BevelOuter = bvNone
-    Color = 16777215
+    Color = clWhite
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Segoe UI'
+    Font.Style = []
     ParentBackground = False
+    ParentFont = False
     TabOrder = 1
     PanelRole = wprCard
+    object lblResumoFila: TWebLabel
+      Left = 1027
+      Top = 16
+      Width = 73
+      Height = 15
+      Alignment = taRightJustify
+      Caption = '0 itens na fila'
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = 6974058
+      Font.Height = -12
+      Font.Name = 'Segoe UI'
+      Font.Style = [fsBold]
+      ParentFont = False
+      ShowAccelChar = False
+    end
     object btnAddHino: TWebButton
       Left = 18
       Top = 9
@@ -84,7 +108,7 @@ object FormAgendaCulto: TFormAgendaCulto
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clWhite
       Font.Height = -12
-      Font.Name = 'Inter'
+      Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
       TabOrder = 0
@@ -99,7 +123,7 @@ object FormAgendaCulto: TFormAgendaCulto
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clWhite
       Font.Height = -12
-      Font.Name = 'Inter'
+      Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
       TabOrder = 1
@@ -114,7 +138,7 @@ object FormAgendaCulto: TFormAgendaCulto
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clWhite
       Font.Height = -12
-      Font.Name = 'Inter'
+      Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
       TabOrder = 2
@@ -129,7 +153,7 @@ object FormAgendaCulto: TFormAgendaCulto
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clWhite
       Font.Height = -12
-      Font.Name = 'Inter'
+      Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
       TabOrder = 3
@@ -144,25 +168,11 @@ object FormAgendaCulto: TFormAgendaCulto
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clWhite
       Font.Height = -12
-      Font.Name = 'Inter'
+      Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
       TabOrder = 4
       OnClick = btnAddMateriaClick
-    end
-    object lblResumoFila: TWebLabel
-      Left = 740
-      Top = 16
-      Width = 360
-      Height = 16
-      Alignment = taRightJustify
-      Caption = '0 itens na fila'
-      Font.Charset = DEFAULT_CHARSET
-      Font.Color = 6974058
-      Font.Height = -12
-      Font.Name = 'Inter'
-      Font.Style = [fsBold]
-      ParentFont = False
     end
   end
   object pnlCorpo: TWebPanel
@@ -171,9 +181,14 @@ object FormAgendaCulto: TFormAgendaCulto
     Width = 1120
     Height = 496
     Align = alClient
-    BevelOuter = bvNone
     Color = 16579320
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Segoe UI'
+    Font.Style = []
     ParentBackground = False
+    ParentFont = False
     TabOrder = 2
     PanelRole = wprPlain
     object lbAgenda: TListBox
@@ -181,6 +196,7 @@ object FormAgendaCulto: TFormAgendaCulto
       Top = 14
       Width = 820
       Height = 468
+      Style = lbOwnerDrawFixed
       BorderStyle = bsNone
       Color = clWhite
       Font.Charset = DEFAULT_CHARSET
@@ -190,7 +206,6 @@ object FormAgendaCulto: TFormAgendaCulto
       Font.Style = []
       ItemHeight = 52
       ParentFont = False
-      Style = lbOwnerDrawFixed
       TabOrder = 0
       OnClick = lbAgendaClick
       OnDblClick = lbAgendaDblClick
@@ -201,23 +216,29 @@ object FormAgendaCulto: TFormAgendaCulto
       Top = 14
       Width = 248
       Height = 468
-      BevelOuter = bvNone
       Color = clWhite
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = clWindowText
+      Font.Height = -12
+      Font.Name = 'Segoe UI'
+      Font.Style = []
       ParentBackground = False
+      ParentFont = False
       TabOrder = 1
       PanelRole = wprCard
       object lblAcoesTit: TWebLabel
         Left = 16
         Top = 14
-        Width = 216
-        Height = 16
+        Width = 104
+        Height = 13
         Caption = 'EXECU'#199#195'O AO VIVO'
         Font.Charset = DEFAULT_CHARSET
         Font.Color = 6974058
         Font.Height = -11
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentFont = False
+        ShowAccelChar = False
       end
       object btnAbrirItem: TWebButton
         Left = 16
@@ -228,7 +249,7 @@ object FormAgendaCulto: TFormAgendaCulto
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
         Font.Height = -12
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentFont = False
         TabOrder = 0
@@ -243,7 +264,7 @@ object FormAgendaCulto: TFormAgendaCulto
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
         Font.Height = -12
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentFont = False
         TabOrder = 1
@@ -258,7 +279,7 @@ object FormAgendaCulto: TFormAgendaCulto
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
         Font.Height = -12
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentFont = False
         TabOrder = 2
@@ -273,7 +294,7 @@ object FormAgendaCulto: TFormAgendaCulto
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
         Font.Height = -12
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentFont = False
         TabOrder = 3
@@ -288,7 +309,7 @@ object FormAgendaCulto: TFormAgendaCulto
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
         Font.Height = -12
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentFont = False
         TabOrder = 4
@@ -303,7 +324,7 @@ object FormAgendaCulto: TFormAgendaCulto
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
         Font.Height = -12
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentFont = False
         TabOrder = 5
@@ -318,7 +339,7 @@ object FormAgendaCulto: TFormAgendaCulto
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
         Font.Height = -12
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentFont = False
         TabOrder = 6
@@ -333,7 +354,7 @@ object FormAgendaCulto: TFormAgendaCulto
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
         Font.Height = -12
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentFont = False
         TabOrder = 7
@@ -348,7 +369,7 @@ object FormAgendaCulto: TFormAgendaCulto
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
         Font.Height = -12
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = [fsBold]
         ParentFont = False
         TabOrder = 8

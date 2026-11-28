@@ -1,11 +1,11 @@
 object FormBibliaMens: TFormBibliaMens
-  Left = 140
-  Top = 70
+  Left = 372
+  Top = 72
   AutoScroll = False
   Caption = 
     'B'#237'blia Sagrada & Mensagens (William M. Branham) - Tabern'#225'culo da' +
     ' F'#233
-  ClientHeight = 701
+  ClientHeight = 753
   ClientWidth = 1164
   Color = 16579320
   Font.Charset = DEFAULT_CHARSET
@@ -42,7 +42,7 @@ object FormBibliaMens: TFormBibliaMens
     object lblTitulo: TWebLabel
       Left = 16
       Top = 8
-      Width = 365
+      Width = 378
       Height = 20
       Caption = 'B'#205'BLIA SAGRADA & MENSAGENS (W. M. BRANHAM)'
       Font.Charset = DEFAULT_CHARSET
@@ -51,6 +51,7 @@ object FormBibliaMens: TFormBibliaMens
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      ShowAccelChar = False
     end
     object lblSubTitulo: TWebLabel
       Left = 16
@@ -66,6 +67,7 @@ object FormBibliaMens: TFormBibliaMens
       Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
+      ShowAccelChar = False
     end
     object lblBuscaRapida: TWebLabel
       Left = 398
@@ -79,6 +81,7 @@ object FormBibliaMens: TFormBibliaMens
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      ShowAccelChar = False
     end
     object lblMonitor: TWebLabel
       Left = 794
@@ -92,6 +95,7 @@ object FormBibliaMens: TFormBibliaMens
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      ShowAccelChar = False
     end
     object edtBuscaRapida: TWebEdit
       Left = 480
@@ -152,8 +156,8 @@ object FormBibliaMens: TFormBibliaMens
       Left = 834
       Top = 15
       Width = 130
-      Height = 23
-      Style = csDropDownList
+      Height = 24
+      Style = csOwnerDrawFixed
       Color = clWhite
       Ctl3D = False
       Font.Charset = DEFAULT_CHARSET
@@ -161,7 +165,7 @@ object FormBibliaMens: TFormBibliaMens
       Font.Height = -12
       Font.Name = 'Segoe UI'
       Font.Style = []
-      ItemHeight = 15
+      ItemHeight = 28
       ParentCtl3D = False
       ParentFont = False
       TabOrder = 3
@@ -279,6 +283,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
       end
       object pnlBoxPreview: TWebPanel
@@ -336,6 +341,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
       end
     end
@@ -369,6 +375,7 @@ object FormBibliaMens: TFormBibliaMens
         Font.Name = 'Segoe UI'
         Font.Style = []
         ParentFont = False
+        ShowAccelChar = False
       end
       object btnProjetar: TWebButton
         Left = 12
@@ -462,6 +469,12 @@ object FormBibliaMens: TFormBibliaMens
         Height = 20
         Caption = 'Atualizar Tel'#227'o ao clicar'
         Checked = True
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = 5587251
+        Font.Height = -12
+        Font.Name = 'Segoe UI'
+        Font.Style = []
+        ParentFont = False
         State = cbChecked
         TabOrder = 5
       end
@@ -509,6 +522,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
       end
       object pnlBoxProgram: TWebPanel
@@ -565,15 +579,16 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
       end
     end
   end
   object pgcBibliaMens: TPageControl
     Left = 0
-    Top = 310
+    Top = 337
     Width = 1164
-    Height = 391
+    Height = 416
     ActivePage = tsBiblia
     Align = alClient
     TabOrder = 2
@@ -584,7 +599,7 @@ object FormBibliaMens: TFormBibliaMens
         Left = 0
         Top = 0
         Width = 1156
-        Height = 361
+        Height = 386
         Align = alClient
         Color = 16579320
         Font.Charset = DEFAULT_CHARSET
@@ -600,7 +615,7 @@ object FormBibliaMens: TFormBibliaMens
           Left = 0
           Top = 0
           Width = 265
-          Height = 361
+          Height = 386
           Align = alLeft
           Color = clWhite
           Font.Charset = DEFAULT_CHARSET
@@ -640,6 +655,7 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
             object btnTestTodos: TWebButton
               Left = 8
@@ -714,7 +730,7 @@ object FormBibliaMens: TFormBibliaMens
             Left = 0
             Top = 76
             Width = 265
-            Height = 285
+            Height = 310
             CustomGlyphsSupplied = []
             DataSource = dsLivros
             Align = alClient
@@ -754,7 +770,7 @@ object FormBibliaMens: TFormBibliaMens
           Left = 265
           Top = 0
           Width = 215
-          Height = 361
+          Height = 386
           Align = alLeft
           Color = clWhite
           Font.Charset = DEFAULT_CHARSET
@@ -794,13 +810,14 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
           end
           object dgCapitulos: TDrawGrid
             Left = 0
             Top = 40
             Width = 215
-            Height = 321
+            Height = 346
             Align = alClient
             BorderStyle = bsNone
             DefaultColWidth = 37
@@ -821,7 +838,7 @@ object FormBibliaMens: TFormBibliaMens
           Left = 480
           Top = 0
           Width = 676
-          Height = 361
+          Height = 386
           Align = alClient
           Color = clWhite
           Font.Charset = DEFAULT_CHARSET
@@ -864,6 +881,7 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
             object lblRoteiro: TWebLabel
               Left = 335
@@ -878,13 +896,14 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
             object cboRoteiroCulto: TWebComboBox
               Left = 392
               Top = 8
               Width = 196
-              Height = 23
-              Style = csDropDownList
+              Height = 24
+              Style = csOwnerDrawFixed
               Anchors = [akTop, akRight]
               Color = clWhite
               Ctl3D = False
@@ -893,7 +912,7 @@ object FormBibliaMens: TFormBibliaMens
               Font.Height = -12
               Font.Name = 'Segoe UI'
               Font.Style = []
-              ItemHeight = 15
+              ItemHeight = 28
               ParentCtl3D = False
               ParentFont = False
               TabOrder = 0
@@ -921,7 +940,7 @@ object FormBibliaMens: TFormBibliaMens
             Left = 0
             Top = 40
             Width = 676
-            Height = 321
+            Height = 346
             CustomGlyphsSupplied = []
             DataSource = dsVersiculos
             Align = alClient
@@ -990,6 +1009,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblModoBuscaBib: TWebLabel
           Left = 514
@@ -1003,6 +1023,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblEscopoBuscaBib: TWebLabel
           Left = 14
@@ -1016,6 +1037,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object edtTermoBuscaBib: TWebEdit
           Left = 84
@@ -1106,7 +1128,7 @@ object FormBibliaMens: TFormBibliaMens
           Top = 46
           Width = 280
           Height = 23
-          Style = csDropDownList
+          Style = csOwnerDrawFixed
           Color = clWhite
           Ctl3D = False
           Font.Charset = DEFAULT_CHARSET
@@ -1114,7 +1136,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Height = -12
           Font.Name = 'Segoe UI'
           Font.Style = []
-          ItemHeight = 15
+          ItemHeight = 28
           ParentCtl3D = False
           ParentFont = False
           TabOrder = 5
@@ -1200,18 +1222,25 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
       end
       object lbResultadosBuscaBiblia: TWebListBox
         Left = 0
         Top = 110
         Width = 1156
-        Height = 251
+        Height = 276
         Style = lbOwnerDrawFixed
         Align = alClient
         BorderStyle = bsNone
         Color = 16316664
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = 5587251
+        Font.Height = -12
+        Font.Name = 'Segoe UI'
+        Font.Style = []
         ItemHeight = 68
+        ParentFont = False
         TabOrder = 2
         OnClick = lbResultadosBuscaBibliaClick
         OnDblClick = btnBibBuscaProjetarClick
@@ -1226,7 +1255,7 @@ object FormBibliaMens: TFormBibliaMens
         Left = 0
         Top = 0
         Width = 1156
-        Height = 363
+        Height = 386
         Align = alClient
         Color = 16579320
         Font.Charset = DEFAULT_CHARSET
@@ -1242,7 +1271,7 @@ object FormBibliaMens: TFormBibliaMens
           Left = 0
           Top = 0
           Width = 350
-          Height = 363
+          Height = 386
           Align = alLeft
           Color = clWhite
           Font.Charset = DEFAULT_CHARSET
@@ -1282,6 +1311,7 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
             object lblAnoCatMsg: TWebLabel
               Left = 178
@@ -1295,6 +1325,7 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
             object lblFiltroCatMsg: TWebLabel
               Left = 10
@@ -1308,13 +1339,14 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
             object cboAnoMensagens: TWebComboBox
               Left = 210
               Top = 8
               Width = 130
               Height = 22
-              Style = csDropDownList
+              Style = csOwnerDrawFixed
               Color = clWhite
               Ctl3D = False
               Font.Charset = DEFAULT_CHARSET
@@ -1322,7 +1354,7 @@ object FormBibliaMens: TFormBibliaMens
               Font.Height = -12
               Font.Name = 'Segoe UI'
               Font.Style = []
-              ItemHeight = 0
+              ItemHeight = 28
               ParentCtl3D = False
               ParentFont = False
               TabOrder = 0
@@ -1385,12 +1417,18 @@ object FormBibliaMens: TFormBibliaMens
             Left = 0
             Top = 108
             Width = 350
-            Height = 253
+            Height = 278
             Style = lbOwnerDrawFixed
             Align = alClient
             BorderStyle = bsNone
             Color = clWhite
+            Font.Charset = DEFAULT_CHARSET
+            Font.Color = 5587251
+            Font.Height = -12
+            Font.Name = 'Segoe UI'
+            Font.Style = []
             ItemHeight = 58
+            ParentFont = False
             TabOrder = 1
             OnClick = lbCatMensagensClick
             OnDrawItem = lbCatMensagensDrawItem
@@ -1400,7 +1438,7 @@ object FormBibliaMens: TFormBibliaMens
           Left = 350
           Top = 0
           Width = 806
-          Height = 361
+          Height = 386
           Align = alClient
           Color = clWhite
           Font.Charset = DEFAULT_CHARSET
@@ -1441,6 +1479,7 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
             object lblIrParaPar: TWebLabel
               Left = 320
@@ -1454,6 +1493,7 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
             object edtIrParaPar: TWebEdit
               Left = 368
@@ -1564,12 +1604,18 @@ object FormBibliaMens: TFormBibliaMens
             Left = 0
             Top = 42
             Width = 806
-            Height = 321
+            Height = 344
             Style = lbOwnerDrawFixed
             Align = alClient
             BorderStyle = bsNone
             Color = 16316664
+            Font.Charset = DEFAULT_CHARSET
+            Font.Color = 5587251
+            Font.Height = -12
+            Font.Name = 'Segoe UI'
+            Font.Style = []
             ItemHeight = 76
+            ParentFont = False
             TabOrder = 1
             OnClick = lbParagrafosMensagemClick
             OnDblClick = btnMsgProjetarParClick
@@ -1610,6 +1656,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblModoBuscaMsg: TWebLabel
           Left = 532
@@ -1623,6 +1670,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblAnosBuscaMsg: TWebLabel
           Left = 14
@@ -1636,6 +1684,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblAteAnoMsg: TWebLabel
           Left = 174
@@ -1649,6 +1698,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object lblOrdemBuscaMsg: TWebLabel
           Left = 328
@@ -1662,6 +1712,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
         object edtTermoBuscaMsg: TWebEdit
           Left = 84
@@ -1754,7 +1805,7 @@ object FormBibliaMens: TFormBibliaMens
           Top = 46
           Width = 82
           Height = 23
-          Style = csDropDownList
+          Style = csOwnerDrawFixed
           Color = clWhite
           Ctl3D = False
           Font.Charset = DEFAULT_CHARSET
@@ -1762,7 +1813,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Height = -12
           Font.Name = 'Segoe UI'
           Font.Style = []
-          ItemHeight = 0
+          ItemHeight = 28
           ParentCtl3D = False
           ParentFont = False
           TabOrder = 5
@@ -1772,7 +1823,7 @@ object FormBibliaMens: TFormBibliaMens
           Top = 46
           Width = 82
           Height = 23
-          Style = csDropDownList
+          Style = csOwnerDrawFixed
           Color = clWhite
           Ctl3D = False
           Font.Charset = DEFAULT_CHARSET
@@ -1780,7 +1831,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Height = -12
           Font.Name = 'Segoe UI'
           Font.Style = []
-          ItemHeight = 0
+          ItemHeight = 28
           ParentCtl3D = False
           ParentFont = False
           TabOrder = 6
@@ -1790,7 +1841,7 @@ object FormBibliaMens: TFormBibliaMens
           Top = 46
           Width = 160
           Height = 23
-          Style = csDropDownList
+          Style = csOwnerDrawFixed
           Color = clWhite
           Ctl3D = False
           Font.Charset = DEFAULT_CHARSET
@@ -1798,7 +1849,7 @@ object FormBibliaMens: TFormBibliaMens
           Font.Height = -12
           Font.Name = 'Segoe UI'
           Font.Style = []
-          ItemHeight = 0
+          ItemHeight = 28
           ParentCtl3D = False
           ParentFont = False
           TabOrder = 7
@@ -1899,21 +1950,27 @@ object FormBibliaMens: TFormBibliaMens
           Font.Name = 'Segoe UI'
           Font.Style = [fsBold]
           ParentFont = False
+          ShowAccelChar = False
         end
       end
       object lbResultadosBuscaMsg: TWebListBox
         Left = 0
         Top = 110
         Width = 1156
-        Height = 251
+        Height = 276
         Style = lbOwnerDrawFixed
         Align = alClient
         BorderStyle = bsNone
         Color = 16316664
+        Font.Charset = DEFAULT_CHARSET
+        Font.Color = 5587251
+        Font.Height = -12
+        Font.Name = 'Segoe UI'
+        Font.Style = []
         ItemHeight = 78
+        ParentFont = False
         TabOrder = 2
-        OnClick = lbResultadosBuscaMsgClick
-            OnDblClick = btnAbrirSelecaoParClick
+        OnClick = lbResultadosBuscaMsgClick
         OnDblClick = btnBuscaMsgProjetarClick
         OnDrawItem = lbResultadosBuscaMsgDrawItem
         OnKeyDown = lbResultadosBuscaMsgKeyDown
@@ -1926,7 +1983,7 @@ object FormBibliaMens: TFormBibliaMens
         Left = 0
         Top = 0
         Width = 1156
-        Height = 363
+        Height = 386
         Align = alClient
         Color = 16579320
         Font.Charset = DEFAULT_CHARSET
@@ -1942,7 +1999,7 @@ object FormBibliaMens: TFormBibliaMens
           Left = 0
           Top = 0
           Width = 310
-          Height = 363
+          Height = 386
           Align = alLeft
           Color = clWhite
           Font.Charset = DEFAULT_CHARSET
@@ -1982,6 +2039,7 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
             object btnNovoEstudo: TWebButton
               Left = 122
@@ -2036,12 +2094,18 @@ object FormBibliaMens: TFormBibliaMens
             Left = 0
             Top = 42
             Width = 310
-            Height = 321
+            Height = 344
             Style = lbOwnerDrawFixed
             Align = alClient
             BorderStyle = bsNone
             Color = clWhite
+            Font.Charset = DEFAULT_CHARSET
+            Font.Color = 5587251
+            Font.Height = -12
+            Font.Name = 'Segoe UI'
+            Font.Style = []
             ItemHeight = 54
+            ParentFont = False
             TabOrder = 1
             OnClick = lbEstudosClick
             OnDrawItem = lbEstudosDrawItem
@@ -2051,7 +2115,7 @@ object FormBibliaMens: TFormBibliaMens
           Left = 310
           Top = 0
           Width = 846
-          Height = 361
+          Height = 386
           Align = alClient
           Color = clWhite
           Font.Charset = DEFAULT_CHARSET
@@ -2092,6 +2156,7 @@ object FormBibliaMens: TFormBibliaMens
               Font.Name = 'Segoe UI'
               Font.Style = [fsBold]
               ParentFont = False
+              ShowAccelChar = False
             end
             object btnEstudoAddComentario: TWebButton
               Left = 300
@@ -2210,12 +2275,18 @@ object FormBibliaMens: TFormBibliaMens
             Left = 0
             Top = 42
             Width = 846
-            Height = 321
+            Height = 344
             Style = lbOwnerDrawFixed
             Align = alClient
             BorderStyle = bsNone
             Color = 16316664
+            Font.Charset = DEFAULT_CHARSET
+            Font.Color = 5587251
+            Font.Height = -12
+            Font.Name = 'Segoe UI'
+            Font.Style = []
             ItemHeight = 82
+            ParentFont = False
             TabOrder = 1
             OnClick = lbItensEstudoClick
             OnDblClick = btnEstudoProjetarItemClick
@@ -2232,7 +2303,7 @@ object FormBibliaMens: TFormBibliaMens
         Left = 0
         Top = 0
         Width = 1156
-        Height = 363
+        Height = 386
         Align = alClient
         Color = 16579320
         Font.Charset = DEFAULT_CHARSET
@@ -2263,7 +2334,7 @@ object FormBibliaMens: TFormBibliaMens
           object lblPromptIA: TWebLabel
             Left = 14
             Top = 18
-            Width = 135
+            Width = 132
             Height = 15
             Caption = 'Contexto / Pergunta IA:'
             Font.Charset = DEFAULT_CHARSET
@@ -2272,6 +2343,7 @@ object FormBibliaMens: TFormBibliaMens
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
           end
           object edtPromptIA: TWebEdit
             Left = 156
@@ -2279,8 +2351,8 @@ object FormBibliaMens: TFormBibliaMens
             Width = 610
             Height = 28
             Hint = 
-              'Digite o contexto, hist'#243'ria ou d'#250'vida em linguagem natural (ex: E' +
-              'm qual mensagem o irm'#227'o Branham fala...)'
+              'Digite o contexto, hist'#243'ria ou d'#250'vida em linguagem natural (ex: ' +
+              'Em qual mensagem o irm'#227'o Branham fala...)'
             Color = clWhite
             Ctl3D = False
             Font.Charset = DEFAULT_CHARSET
@@ -2347,16 +2419,16 @@ object FormBibliaMens: TFormBibliaMens
           object lblTituloResumoIA: TWebLabel
             Left = 14
             Top = 7
-            Width = 420
-            Height = 15
-            Caption = 
-              'S'#205'NTESE DO GEMINI 3.8 FLASH '#149' RASTREIO NO BANCO FIREBIRD:'
+            Width = 336
+            Height = 13
+            Caption = 'S'#205'NTESE DO GEMINI 3.8 FLASH ? RASTREIO NO BANCO FIREBIRD:'
             Font.Charset = DEFAULT_CHARSET
-            Font.Color = 10040115
+            Font.Color = 2758415
             Font.Height = -11
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
           end
           object lblTextoResumoIA: TWebLabel
             Left = 14
@@ -2365,14 +2437,15 @@ object FormBibliaMens: TFormBibliaMens
             Height = 24
             AutoSize = False
             Caption = 
-              'Digite sua pergunta acima e clique em "Consultar IA (Gemini)" par' +
-              'a pesquisar em todos os serm'#245'es.'
+              'Digite sua pergunta acima e clique em "Consultar IA (Gemini)" pa' +
+              'ra pesquisar em todos os serm'#245'es.'
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 2758415
             Font.Height = -11
             Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
           end
         end
         object pnlAcoesResultadoIA: TWebPanel
@@ -2394,7 +2467,7 @@ object FormBibliaMens: TFormBibliaMens
           object lblStatsResultadosIA: TWebLabel
             Left = 14
             Top = 12
-            Width = 320
+            Width = 272
             Height = 15
             Caption = 'Mensagens identificadas (duplo clique para abrir):'
             Font.Charset = DEFAULT_CHARSET
@@ -2403,6 +2476,7 @@ object FormBibliaMens: TFormBibliaMens
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
           end
           object btnAbrirSermaoFocadoIA: TWebButton
             Left = 680
@@ -2441,21 +2515,45 @@ object FormBibliaMens: TFormBibliaMens
           Left = 0
           Top = 150
           Width = 1156
-          Height = 213
-          Style = lbOwnerDrawVariable
+          Height = 236
+          Style = lbOwnerDrawFixed
           Align = alClient
           BorderStyle = bsNone
           Color = 16316664
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = 5587251
+          Font.Height = -12
+          Font.Name = 'Segoe UI'
+          Font.Style = []
           ItemHeight = 78
+          ParentFont = False
           TabOrder = 3
           OnClick = lbResultadosIAClick
           OnDblClick = btnAbrirSermaoFocadoIAClick
           OnDrawItem = lbResultadosIADrawItem
-          OnMeasureItem = lbResultadosIAMeasureItem
           OnKeyDown = lbResultadosIAKeyDown
+          OnMeasureItem = lbResultadosIAMeasureItem
         end
       end
     end
+  end
+  object btnEscondeProjetor: TWebButton
+    Left = 0
+    Top = 310
+    Width = 1164
+    Height = 27
+    Align = alTop
+    ButtonStyle = wbsDarkSlate
+    Caption = 'Esconder Projetor'
+    Font.Charset = DEFAULT_CHARSET
+    Font.Color = clWindowText
+    Font.Height = -12
+    Font.Name = 'Segoe UI'
+    Font.Style = [fsBold]
+    IconKind = wikArrowUp
+    ParentFont = False
+    TabOrder = 4
+    OnClick = btnEscondeProjetorClick
   end
   object qrLivros: TIB_Query
     FieldsAlignment.Strings = (

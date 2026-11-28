@@ -107,6 +107,9 @@ procedure DrawChevronDownGdip(ACanvas: TCanvas; CX, CY, HalfW: Single;
 function LoadImageGdip(const ACaminho: string; APicture: TPicture;
   ABackColor: TColor = clBlack): Boolean;
 
+function DrawScan0SmoothBicubicGdip(ADC: HDC; ADestW, ADestH: Integer;
+  ASrcBits: Pointer; ASrcW, ASrcH, ASrcStride: Integer): Boolean;
+
 procedure DrawWebIcon(ACanvas: TCanvas; const ARect: TRect; AKind: TWebIconKind;
   AColor: TColor; AOnSolidBg: Boolean = False; AStyle: TWebIconStyle = wisDuotone);
 
@@ -135,10 +138,14 @@ function ResolveTabAccentColor(const ACaption: string; AIndex: Integer): TColor;
 
 implementation
 
+uses
+  ActiveX;
+
 var
   GdipLib: HMODULE = 0;
   GdipToken: Cardinal = 0;
   GdipReady: Boolean = False;
+  GdipFinalized: Boolean = False;
 
   GdiplusStartup: function(out Token: Cardinal; const Input: TGdiplusStartupInput; Output: Pointer): Integer; stdcall;
   GdiplusShutdown: procedure(Token: Cardinal); stdcall;
@@ -166,13 +173,27 @@ var
   GdipFillPath: function(graphics: PGpGraphics; brush: PGpBrush; path: PGpPath): Integer; stdcall;
   GdipDrawPath: function(graphics: PGpGraphics; pen: PGpPen; path: PGpPath): Integer; stdcall;
   GdipCreateBitmapFromFile: function(filename: PWideChar; out bitmap: PGpBitmap): Integer; stdcall;
+  GdipCreateBitmapFromStream: function(stream: IStream; out bitmap: PGpBitmap): Integer; stdcall;
   GdipCreateHBITMAPFromBitmap: function(bitmap: PGpBitmap; out hbmReturn: HBITMAP; background: ARGB): Integer; stdcall;
   GdipDisposeImage: function(image: PGpBitmap): Integer; stdcall;
+  GdipSetInterpolationMode: function(graphics: PGpGraphics; interpolationMode: Integer): Integer; stdcall;
+  GdipCreateBitmapFromScan0: function(width, height, stride, format: Integer; scan0: Pointer; out bitmap: PGpBitmap): Integer; stdcall;
+  GdipCreateImageAttributes: function(out imageattr: Pointer): Integer; stdcall;
+  GdipDisposeImageAttributes: function(imageattr: Pointer): Integer; stdcall;
+  GdipSetImageAttributesWrapMode: function(imageattr: Pointer; wrap: Integer; argb: ARGB; clamp: BOOL): Integer; stdcall;
+  GdipDrawImageRectRectI: function(graphics: PGpGraphics; image: PGpBitmap;
+    dstx, dsty, dstwidth, dstheight, srcx, srcy, srcwidth, srcheight, srcUnit: Integer;
+    imageAttributes, callback, callbackData: Pointer): Integer; stdcall;
 
 function InitGdiPlus: Boolean;
 var
   Input: TGdiplusStartupInput;
 begin
+  if GdipFinalized then
+  begin
+    Result := False;
+    Exit;
+  end;
   if GdipLib = 0 then
   begin
     GdipLib := LoadLibrary('gdiplus.dll');
@@ -203,8 +224,15 @@ begin
       @GdipFillPath := GetProcAddress(GdipLib, 'GdipFillPath');
       @GdipDrawPath := GetProcAddress(GdipLib, 'GdipDrawPath');
       @GdipCreateBitmapFromFile := GetProcAddress(GdipLib, 'GdipCreateBitmapFromFile');
+      @GdipCreateBitmapFromStream := GetProcAddress(GdipLib, 'GdipCreateBitmapFromStream');
       @GdipCreateHBITMAPFromBitmap := GetProcAddress(GdipLib, 'GdipCreateHBITMAPFromBitmap');
       @GdipDisposeImage := GetProcAddress(GdipLib, 'GdipDisposeImage');
+      @GdipSetInterpolationMode := GetProcAddress(GdipLib, 'GdipSetInterpolationMode');
+      @GdipCreateBitmapFromScan0 := GetProcAddress(GdipLib, 'GdipCreateBitmapFromScan0');
+      @GdipCreateImageAttributes := GetProcAddress(GdipLib, 'GdipCreateImageAttributes');
+      @GdipDisposeImageAttributes := GetProcAddress(GdipLib, 'GdipDisposeImageAttributes');
+      @GdipSetImageAttributesWrapMode := GetProcAddress(GdipLib, 'GdipSetImageAttributesWrapMode');
+      @GdipDrawImageRectRectI := GetProcAddress(GdipLib, 'GdipDrawImageRectRectI');
 
       if Assigned(GdiplusStartup) and Assigned(GdipCreateFromHDC) and
          Assigned(GdipCreatePath) and Assigned(GdipFillPath) then
@@ -447,39 +475,190 @@ end;
 
 function LoadImageGdip(const ACaminho: string; APicture: TPicture;
   ABackColor: TColor = clBlack): Boolean;
+const
+  MAX_MEM_IMG_BYTES = 64 * 1024 * 1024;
+  READ_CHUNK_BYTES  = 512 * 1024;
 var
   WPath: WideString;
   GpBmp: PGpBitmap;
   HBmp: HBITMAP;
+  hFile: THandle;
+  FileSizeLo, FileSizeHi, Remaining, ToRead, GotBytes: DWORD;
+  HMem: HGLOBAL;
+  PData: PByte;
+  Stm: IStream;
+  ReadOk: Boolean;
 begin
   Result := False;
-  if (APicture = nil) or (not FileExists(ACaminho)) then Exit;
+  if (APicture = nil) or (Trim(ACaminho) = '') then Exit;
 
-  if InitGdiPlus and Assigned(GdipCreateBitmapFromFile) and
-     Assigned(GdipCreateHBITMAPFromBitmap) and Assigned(GdipDisposeImage) then
+  if InitGdiPlus and Assigned(GdipCreateHBITMAPFromBitmap) and Assigned(GdipDisposeImage) then
   begin
     WPath := WideString(ACaminho);
-    GpBmp := nil;
-    if GdipCreateBitmapFromFile(PWideChar(WPath), GpBmp) = 0 then
-    try
-      HBmp := 0;
-      if (GdipCreateHBITMAPFromBitmap(GpBmp, HBmp, ColorToARGB(ABackColor, 255)) = 0) and
-         (HBmp <> 0) then
+
+    { Caminho preferencial: leitura sequencial unica para RAM + fechamento imediato do handle
+      antes da decodificacao GDI+ (evita lock/oplock break e leituras fragmentadas em SMB/NAS). }
+    if Assigned(GdipCreateBitmapFromStream) then
+    begin
+      hFile := CreateFileW(PWideChar(WPath), GENERIC_READ,
+        FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil,
+        OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, 0);
+      if hFile <> INVALID_HANDLE_VALUE then
       begin
-        APicture.Bitmap.Handle := HBmp;
-        Result := True;
-        Exit;
+        FileSizeHi := 0;
+        FileSizeLo := GetFileSize(hFile, @FileSizeHi);
+        if (FileSizeLo <> INVALID_FILE_SIZE) and (FileSizeHi = 0) and
+           (FileSizeLo > 0) and (FileSizeLo <= MAX_MEM_IMG_BYTES) then
+        begin
+          HMem := GlobalAlloc(GMEM_MOVEABLE, FileSizeLo);
+          if HMem <> 0 then
+          begin
+            ReadOk := False;
+            PData := GlobalLock(HMem);
+            if PData <> nil then
+            try
+              Remaining := FileSizeLo;
+              ReadOk := True;
+              while Remaining > 0 do
+              begin
+                if Remaining > READ_CHUNK_BYTES then
+                  ToRead := READ_CHUNK_BYTES
+                else
+                  ToRead := Remaining;
+                GotBytes := 0;
+                if (not ReadFile(hFile, PData^, ToRead, GotBytes, nil)) or (GotBytes = 0) then
+                begin
+                  ReadOk := False;
+                  Break;
+                end;
+                Inc(PData, GotBytes);
+                Dec(Remaining, GotBytes);
+              end;
+            finally
+              GlobalUnlock(HMem);
+            end;
+            CloseHandle(hFile);
+            hFile := INVALID_HANDLE_VALUE;
+
+            if ReadOk then
+            begin
+              Stm := nil;
+              if Succeeded(CreateStreamOnHGlobal(HMem, True, Stm)) and (Stm <> nil) then
+              begin
+                HMem := 0; { IStream assume a posse e libera HGlobal ao soltar }
+                try
+                  GpBmp := nil;
+                  if (GdipCreateBitmapFromStream(Stm, GpBmp) = 0) and (GpBmp <> nil) then
+                  try
+                    HBmp := 0;
+                    if (GdipCreateHBITMAPFromBitmap(GpBmp, HBmp, ColorToARGB(ABackColor, 255)) = 0) and
+                       (HBmp <> 0) then
+                    begin
+                      APicture.Bitmap.Handle := HBmp;
+                      Result := True;
+                      Exit;
+                    end;
+                  finally
+                    GdipDisposeImage(GpBmp);
+                  end;
+                finally
+                  Stm := nil;
+                end;
+              end;
+            end;
+            if HMem <> 0 then
+              GlobalFree(HMem);
+          end;
+        end;
+        if hFile <> INVALID_HANDLE_VALUE then
+          CloseHandle(hFile);
+      end
+      else
+        Exit; { Arquivo inexistente ou inacessivel }
+    end;
+
+    { Fallback direto por arquivo (somente se > 64MB ou sem GdipCreateBitmapFromStream) }
+    if Assigned(GdipCreateBitmapFromFile) then
+    begin
+      GpBmp := nil;
+      if (GdipCreateBitmapFromFile(PWideChar(WPath), GpBmp) = 0) and (GpBmp <> nil) then
+      try
+        HBmp := 0;
+        if (GdipCreateHBITMAPFromBitmap(GpBmp, HBmp, ColorToARGB(ABackColor, 255)) = 0) and
+           (HBmp <> 0) then
+        begin
+          APicture.Bitmap.Handle := HBmp;
+          Result := True;
+          Exit;
+        end;
+      finally
+        GdipDisposeImage(GpBmp);
       end;
-    finally
-      GdipDisposeImage(GpBmp);
     end;
   end;
 
+  if GetFileAttributesW(PWideChar(WideString(ACaminho))) = DWORD(-1) then Exit;
   try
     APicture.LoadFromFile(ACaminho);
     Result := True;
   except
     Result := False;
+  end;
+end;
+
+function DrawScan0SmoothBicubicGdip(ADC: HDC; ADestW, ADestH: Integer;
+  ASrcBits: Pointer; ASrcW, ASrcH, ASrcStride: Integer): Boolean;
+const
+  PixelFormat32bppRGB = $00022009;
+  InterpolationModeHighQualityBicubic = 7;
+  PixelOffsetModeHalf = 4;
+  WrapModeTileFlipXY = 3;
+  UnitPixel = 2;
+var
+  G: PGpGraphics;
+  GpBmp: PGpBitmap;
+  Attr: Pointer;
+begin
+  Result := False;
+  if (ADC = 0) or (ADestW <= 0) or (ADestH <= 0) or (ASrcBits = nil) or
+     (ASrcW < 2) or (ASrcH < 2) or (ASrcStride <= 0) then Exit;
+  if not InitGdiPlus then Exit;
+  if (not Assigned(GdipCreateFromHDC)) or (not Assigned(GdipDeleteGraphics)) or
+     (not Assigned(GdipSetInterpolationMode)) or (not Assigned(GdipSetPixelOffsetMode)) or
+     (not Assigned(GdipCreateBitmapFromScan0)) or (not Assigned(GdipDrawImageRectRectI)) or
+     (not Assigned(GdipDisposeImage)) then
+    Exit;
+
+  G := nil;
+  if GdipCreateFromHDC(ADC, G) <> 0 then Exit;
+  try
+    GdipSetInterpolationMode(G, InterpolationModeHighQualityBicubic);
+    GdipSetPixelOffsetMode(G, PixelOffsetModeHalf);
+    GpBmp := nil;
+    if (GdipCreateBitmapFromScan0(ASrcW, ASrcH, ASrcStride, PixelFormat32bppRGB, ASrcBits, GpBmp) = 0) and
+       (GpBmp <> nil) then
+    try
+      Attr := nil;
+      if Assigned(GdipCreateImageAttributes) and Assigned(GdipDisposeImageAttributes) and
+         Assigned(GdipSetImageAttributesWrapMode) then
+      begin
+        if GdipCreateImageAttributes(Attr) = 0 then
+          GdipSetImageAttributesWrapMode(Attr, WrapModeTileFlipXY, 0, False);
+      end;
+      try
+        Result := GdipDrawImageRectRectI(
+          G, GpBmp, 0, 0, ADestW, ADestH, 0, 0, ASrcW, ASrcH,
+          UnitPixel, Attr, nil, nil
+        ) = 0;
+      finally
+        if (Attr <> nil) and Assigned(GdipDisposeImageAttributes) then
+          GdipDisposeImageAttributes(Attr);
+      end;
+    finally
+      GdipDisposeImage(GpBmp);
+    end;
+  finally
+    GdipDeleteGraphics(G);
   end;
 end;
 
@@ -1742,9 +1921,18 @@ end;
 initialization
 
 finalization
-  if GdipReady and Assigned(GdiplusShutdown) then
+  GdipFinalized := True;
+  if GdipReady and Assigned(GdiplusShutdown) and (GdipToken <> 0) then
+  try
     GdiplusShutdown(GdipToken);
+  except
+  end;
+  GdipReady := False;
+  GdipToken := 0;
   if GdipLib <> 0 then
+  begin
     FreeLibrary(GdipLib);
+    GdipLib := 0;
+  end;
 
 end.

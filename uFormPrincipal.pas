@@ -5,7 +5,8 @@ interface
 uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, ExtCtrls, ComCtrls, IB_Components, IB_Access, IB_Session,
-  uWebButton, uWebLabel, uWebPanel, uWebInput, uWebTabBar, uWebController;
+  uWebButton, uWebLabel, uWebPanel, uWebInput, uWebTabBar, uWebController,
+  uApiMobileService;
 
 const
   WM_TELEMETRIA_DONE = WM_APP + 247;
@@ -176,9 +177,17 @@ type
     procedure tmrRelogioTimer(Sender: TObject);
   private
     FKPIs: TSistemaKPIs;
-    FKpiDotCor: array[1..5] of TColor;
-    FKpiDotHalo: array[1..5] of TColor;
+    FKpiDotCor: array[1..6] of TColor;
+    FKpiDotHalo: array[1..6] of TColor;
     FTickStatus: Integer;
+    FTickApiPoll: Integer;
+    FpnlKpiApiMobile: TWebPanel;
+    FpbKpiDotApi: TPaintBox;
+    FlblKpiTitApi: TWebLabel;
+    FlblKpiValApi: TWebLabel;
+    FlblKpiSubApi: TWebLabel;
+    FTmrPromptApiMobile: TTimer;
+    FJaPerguntouApiMobile: Boolean;
     FBentoAtivo: Boolean;
     FpnlBoxModulos: TWebPanel;
     FpnlBoxRecentes: TWebPanel;
@@ -198,6 +207,8 @@ type
     FbtnQuickEstudos: TWebButton;
     FbtnAbrirFilaCompleta: TWebButton;
     FbtnAbrirAgenda: TWebButton;
+    FbtnAbrirVisualizadorImg: TWebButton;
+    FbtnAbrirHistorico: TWebButton;
     FCheckRects: array[0..3] of TRect;
     FCheckHover: Integer;
     FFilaRects: array[0..4] of TRect;
@@ -213,8 +224,23 @@ type
     FTelemetriaGen: Integer;
     FTelemetriaEmAndamento: Boolean;
     FTelemetriaUltimoTick: Cardinal;
+    FTelemetriaThread: TThread;
+    FEncerrando: Boolean;
+    FExecutandoAcaoRemota: Boolean;
+    FUltimaImgExternaPath: string;
+    FUltimaImgExternaTick: Cardinal;
+    FTmrWebDrain: TTimer;
+    procedure FinalizarThreadTelemetria;
+    procedure OnTmrWebDrain(Sender: TObject);
+    procedure TrazerJanelaPrincipalFoco;
+    procedure PrepararEncerramento;
     procedure ConfigurarTemaEstiloA;
     procedure InicializarBentoCockpit;
+    procedure InicializarKpiApiMobile;
+    procedure btnAbrirStatusApiMobileClick(Sender: TObject);
+    procedure AtualizarCardKpiApiMobile;
+    procedure WMApiMobileStatus(var Msg: TMessage); message WM_API_MOBILE_STATUS;
+    procedure OnTmrPromptApiMobile(Sender: TObject);
     procedure LimparHoverBento;
     procedure BentoContainerMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure CarregarMensagemDoDia;
@@ -233,6 +259,9 @@ type
     procedure QuickNovoDestaqueClick(Sender: TObject);
     procedure QuickEstudosClick(Sender: TObject);
     procedure btnAbrirAgendaClick(Sender: TObject);
+    procedure btnAbrirVisualizadorImgClick(Sender: TObject);
+    procedure btnAbrirHistoricoClick(Sender: TObject);
+    procedure WMCopyData(var Msg: TWMCopyData); message WM_COPYDATA;
     procedure pbModulosHdrPaint(Sender: TObject);
     procedure pbChecklistPaint(Sender: TObject);
     procedure pbChecklistMouseMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
@@ -250,6 +279,7 @@ type
     procedure FormGlobalKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure OnGlobalStudioAction(const AAcao, AParam: string);
   public
+    procedure PublicarEstadoTelaoGlobal;
     property TelemetryKPIs: TSistemaKPIs read FKPIs write FKPIs;
     procedure RefreshCockpitUI;
   end;
@@ -260,9 +290,13 @@ var
 implementation
 
 uses
+  Math,
+  IniFiles,
   udmDados,
   uFormLogin,
   uFormHinos,
+  uFormApresentadorHino,
+  uHinoSlideEngine,
   uFormBibliaMens,
   uFormMaterias,
   uFormDestaques,
@@ -275,7 +309,21 @@ uses
   uVMixContracts,
   uShortcutsMidi,
   uProjectionManager,
-  uFormAgendaCulto;
+  uFormAgendaCulto,
+  uImagemAssociacaoIPC,
+  uFormVisualizadorImagens,
+  uHistoricoCultoService,
+  uFormHistoricoCulto,
+  uWebIcons,
+  uStreamRecorder,
+  uNdiOmtBridge,
+  uAudioMixer,
+  uFormMiniplayerHino,
+  uPtzControl,
+  uGtTitler,
+  uCriptografia,
+  uFormStatusApiMobile,
+  uAtemSwitcher;
 
 {$R *.dfm}
 
@@ -533,7 +581,8 @@ begin
         begin
           Chave := Trim(Copy(Linha, 1, P - 1));
           Valor := Trim(Copy(Linha, P + 1, MaxInt));
-          if (SameText(Chave, 'GeminiApiKey') or SameText(Chave, 'ApiKey')) and (Valor <> '') then
+          if (SameText(Chave, 'GeminiApiKey') or SameText(Chave, 'ApiKey')) and
+             (Trim(DesprotegerSegredo(Valor, 'LETRAS_GEMINI_SEC_2026')) <> '') then
           begin
             Result := True;
             Exit;
@@ -581,7 +630,7 @@ constructor TTelemetriaThread.Create(AOwnerWnd: HWND; AGeneration: Integer;
   const AInput: TTelemetriaSnapInput);
 begin
   inherited Create(True);
-  FreeOnTerminate := True;
+  FreeOnTerminate := False;
   FOwnerWnd := AOwnerWnd;
   FGeneration := AGeneration;
   FIn := AInput;
@@ -621,6 +670,7 @@ var
   end;
 begin
   Payload := TTelemetriaPayload.Create;
+  Finalize(Payload.KPIs);
   FillChar(Payload.KPIs, SizeOf(TSistemaKPIs), 0);
   Payload.KPIs.VersaoSistema := VERSAO_SISTEMA_ATUAL;
   Payload.KPIs.ReleaseBanco := ULTIMA_RELEASE_CODIGO;
@@ -1001,6 +1051,38 @@ begin
     FbtnAbrirAgenda.OnClick := btnAbrirAgendaClick;
   end;
 
+  if FbtnAbrirVisualizadorImg = nil then
+  begin
+    FbtnAbrirVisualizadorImg := TWebButton.Create(Self);
+    FbtnAbrirVisualizadorImg.Parent := pnlHeader;
+    FbtnAbrirVisualizadorImg.Width := 162;
+    FbtnAbrirVisualizadorImg.Height := 36;
+    FbtnAbrirVisualizadorImg.Caption := 'Visualizador Imagens';
+    FbtnAbrirVisualizadorImg.ButtonStyle := wbsPrimary;
+    FbtnAbrirVisualizadorImg.CornerRadius := 8;
+    FbtnAbrirVisualizadorImg.Font.Name := ObterNomeFonte;
+    FbtnAbrirVisualizadorImg.Font.Size := 9;
+    FbtnAbrirVisualizadorImg.Font.Style := [fsBold];
+    FbtnAbrirVisualizadorImg.OnClick := btnAbrirVisualizadorImgClick;
+  end;
+
+  if FbtnAbrirHistorico = nil then
+  begin
+    FbtnAbrirHistorico := TWebButton.Create(Self);
+    FbtnAbrirHistorico.Parent := pnlHeader;
+    FbtnAbrirHistorico.Width := 148;
+    FbtnAbrirHistorico.Height := 36;
+    FbtnAbrirHistorico.Caption := 'Hist'#243'rico Cultos';
+    FbtnAbrirHistorico.ButtonStyle := wbsSky;
+    FbtnAbrirHistorico.IconKind := wikCalendar;
+    FbtnAbrirHistorico.IconStyle := wisDuotone;
+    FbtnAbrirHistorico.CornerRadius := 8;
+    FbtnAbrirHistorico.Font.Name := ObterNomeFonte;
+    FbtnAbrirHistorico.Font.Size := 9;
+    FbtnAbrirHistorico.Font.Style := [fsBold];
+    FbtnAbrirHistorico.OnClick := btnAbrirHistoricoClick;
+  end;
+
   tabBarPrincipal.DarkMode := True;
 
   pnlCardDedicatoria.PanelRole := wprCockpitCanvas;
@@ -1164,6 +1246,276 @@ begin
   FBentoAtivo := True;
 end;
 
+procedure TFormPrincipal.InicializarKpiApiMobile;
+begin
+  if (pnlKpiStrip = nil) or (FpnlKpiApiMobile <> nil) then Exit;
+
+  FpnlKpiApiMobile := TWebPanel.Create(Self);
+  FpnlKpiApiMobile.Parent := pnlKpiStrip;
+  FpnlKpiApiMobile.PanelRole := wprKpiCard;
+  FpnlKpiApiMobile.AccentColor := CLR_DOT_RED_FG;
+  FpnlKpiApiMobile.CornerRadius := 10;
+  FpnlKpiApiMobile.Cursor := crHandPoint;
+  FpnlKpiApiMobile.ShowHint := True;
+  FpnlKpiApiMobile.OnClick := btnAbrirStatusApiMobileClick;
+
+  FpbKpiDotApi := TPaintBox.Create(Self);
+  FpbKpiDotApi.Parent := FpnlKpiApiMobile;
+  FpbKpiDotApi.Tag := 6;
+  FpbKpiDotApi.Width := 14;
+  FpbKpiDotApi.Height := 14;
+  FpbKpiDotApi.Cursor := crHandPoint;
+  FpbKpiDotApi.ShowHint := True;
+  FpbKpiDotApi.OnClick := btnAbrirStatusApiMobileClick;
+  FpbKpiDotApi.OnPaint := pbKpiDotPaint;
+
+  FlblKpiTitApi := TWebLabel.Create(Self);
+  FlblKpiTitApi.Parent := FpnlKpiApiMobile;
+  FlblKpiTitApi.LabelStyle := wlsCustom;
+  FlblKpiTitApi.AutoSize := False;
+  FlblKpiTitApi.Height := 14;
+  FlblKpiTitApi.Cursor := crHandPoint;
+  FlblKpiTitApi.ShowAccelChar := False;
+  FlblKpiTitApi.ShowHint := True;
+  FlblKpiTitApi.Font.Name := ObterNomeFonte;
+  FlblKpiTitApi.Font.Size := 8;
+  FlblKpiTitApi.Font.Style := [fsBold];
+  FlblKpiTitApi.Font.Color := CLR_TXT_MUTED;
+  FlblKpiTitApi.Caption := 'API MOBILE / WEB';
+  FlblKpiTitApi.OnClick := btnAbrirStatusApiMobileClick;
+
+  FlblKpiValApi := TWebLabel.Create(Self);
+  FlblKpiValApi.Parent := FpnlKpiApiMobile;
+  FlblKpiValApi.LabelStyle := wlsCustom;
+  FlblKpiValApi.AutoSize := False;
+  FlblKpiValApi.Height := 28;
+  FlblKpiValApi.Cursor := crHandPoint;
+  FlblKpiValApi.ShowAccelChar := False;
+  FlblKpiValApi.ShowHint := True;
+  FlblKpiValApi.Font.Name := ObterNomeFonte;
+  FlblKpiValApi.Font.Size := 16;
+  FlblKpiValApi.Font.Style := [fsBold];
+  FlblKpiValApi.Font.Color := CLR_TXT_TITULO;
+  FlblKpiValApi.Caption := 'Desligada';
+  FlblKpiValApi.OnClick := btnAbrirStatusApiMobileClick;
+
+  FlblKpiSubApi := TWebLabel.Create(Self);
+  FlblKpiSubApi.Parent := FpnlKpiApiMobile;
+  FlblKpiSubApi.LabelStyle := wlsCustom;
+  FlblKpiSubApi.AutoSize := False;
+  FlblKpiSubApi.Height := 16;
+  FlblKpiSubApi.Cursor := crHandPoint;
+  FlblKpiSubApi.ShowAccelChar := False;
+  FlblKpiSubApi.ShowHint := True;
+  FlblKpiSubApi.Font.Name := ObterNomeFonte;
+  FlblKpiSubApi.Font.Size := 8;
+  FlblKpiSubApi.Font.Style := [];
+  FlblKpiSubApi.Font.Color := CLR_TXT_MUTED;
+  FlblKpiSubApi.Caption := 'Clique para gerenciar API';
+  FlblKpiSubApi.OnClick := btnAbrirStatusApiMobileClick;
+
+  AtualizarCardKpiApiMobile;
+end;
+
+procedure TFormPrincipal.btnAbrirStatusApiMobileClick(Sender: TObject);
+var
+  Frm: TForm;
+begin
+  GerenciadorAbas.AbrirAba(TFormStatusApiMobile, 'API Mobile / Web (LAN)', Frm);
+  if Frm is TFormStatusApiMobile then
+    TFormStatusApiMobile(Frm).AtualizarAgora;
+end;
+
+procedure TFormPrincipal.AtualizarCardKpiApiMobile;
+var
+  Snap: TApiMobileDiagSnapshot;
+  DotCor, HaloCor, SubCor: TColor;
+  ValTxt, SubTxt, HintTxt, BridgeTxt, FbTxt, WebUrlTxt, WebStTxt: string;
+begin
+  if FpnlKpiApiMobile = nil then Exit;
+
+  if ApiMobileServiceAtivo then
+    ApiMobileService.ObterSnapshot(Snap)
+  else
+  begin
+    Finalize(Snap);
+    FillChar(Snap, SizeOf(Snap), 0);
+    Snap.Estado := amsOffline;
+    Snap.ServerPort := 3001;
+    Snap.WebPort := 3002;
+  end;
+
+  if Snap.WebPort <= 0 then
+    Snap.WebPort := 3002;
+
+  case Snap.Estado of
+    amsOnline:
+      begin
+        DotCor  := CLR_DOT_EMERALD_FG;
+        HaloCor := CLR_DOT_EMERALD_BG;
+        SubCor  := CLR_SUCESSO;
+        if Snap.WebRunning then
+        begin
+          ValTxt := 'Mob + Web ON';
+          if Snap.PrimaryLanIp <> '' then
+            SubTxt := Format(':%d/:%d %s %d cli. %s %s',
+              [Snap.ServerPort, Snap.WebPort, #149, Snap.WsClients, #149, Snap.PrimaryLanIp])
+          else
+            SubTxt := Format(':%d/:%d %s %d cliente(s)', [Snap.ServerPort, Snap.WebPort, #149, Snap.WsClients]);
+        end
+        else
+        begin
+          ValTxt := Format('Mobile (:%d)', [Snap.ServerPort]);
+          if Snap.PrimaryLanIp <> '' then
+            SubTxt := Format('Web off %s %d cli. %s %s', [#149, Snap.WsClients, #149, Snap.PrimaryLanIp])
+          else
+            SubTxt := Format('Web off %s %d cliente(s)', [#149, Snap.WsClients]);
+        end;
+      end;
+    amsIniciando:
+      begin
+        DotCor  := CLR_DOT_AMBER_FG;
+        HaloCor := CLR_DOT_AMBER_BG;
+        SubCor  := CLR_AMBER_DARK;
+        ValTxt  := 'Iniciando...';
+        SubTxt  := 'Subindo Node.js (:3001/:3002)...';
+      end;
+    amsErro:
+      begin
+        DotCor  := CLR_DOT_RED_FG;
+        HaloCor := CLR_DOT_RED_BG;
+        SubCor  := CLR_PERIGO;
+        ValTxt  := 'Erro API';
+        if Snap.UltimoErro <> '' then
+          SubTxt := Copy(Snap.UltimoErro, 1, 34)
+        else
+          SubTxt := 'Clique para diagnosticar';
+      end;
+  else
+    begin
+      DotCor  := CLR_DOT_RED_FG;
+      HaloCor := CLR_DOT_RED_BG;
+      SubCor  := CLR_TXT_MUTED;
+      ValTxt  := 'Desligada';
+      SubTxt  := 'Clique para iniciar / monitorar';
+    end;
+  end;
+
+  if Snap.DesktopBridgeOnline then BridgeTxt := 'OK (:8088)' else BridgeTxt := 'Offline';
+  if Snap.FirebirdOnline then FbTxt := Format('OK (%d ms)', [Snap.FirebirdLatencyMs]) else FbTxt := 'Sem leitura';
+  if Snap.WebRunning then
+    WebStTxt := Format('Online (:%d)', [Snap.WebPort])
+  else
+    WebStTxt := 'Desligada';
+  if Snap.PrimaryLanIp <> '' then
+    WebUrlTxt := Format('http://%s:%d', [Snap.PrimaryLanIp, Snap.WebPort])
+  else
+    WebUrlTxt := Format('http://<IP-LAN>:%d', [Snap.WebPort]);
+
+  HintTxt := Format(
+    'API Mobile LAN (:%d) & API Web LAN (:%d)'#13#10 +
+    'Status: %s | Web: %s'#13#10 +
+    'Clientes WS: %d (Mobile: %d | Web: %d)'#13#10 +
+    'URL Web LAN: %s'#13#10 +
+    'Firebird: %s | Ponte Tel'#227'o: %s'#13#10 +
+    'Comandos executados: %d OK / %d erro(s)'#13#10 +
+    'Clique para abrir o Monitor da API Mobile & Web',
+    [Snap.ServerPort, Snap.WebPort, ValTxt, WebStTxt,
+     Snap.WsClients, Snap.WsMobileClients, Snap.WsWebClients,
+     WebUrlTxt, FbTxt, BridgeTxt,
+     Max(0, Snap.TotalDispatched - Snap.TotalFailed), Snap.TotalFailed]);
+
+  FpnlKpiApiMobile.AccentColor := DotCor;
+  DefinirEstadoCardKPI(6, DotCor, HaloCor, ValTxt, SubTxt, HintTxt, SubCor,
+    FpnlKpiApiMobile, FlblKpiValApi, FlblKpiSubApi, FpbKpiDotApi);
+end;
+
+procedure TFormPrincipal.WMApiMobileStatus(var Msg: TMessage);
+begin
+  if FEncerrando or Application.Terminated or (csDestroying in ComponentState) then
+    Exit;
+  AtualizarCardKpiApiMobile;
+end;
+
+procedure TFormPrincipal.OnTmrPromptApiMobile(Sender: TObject);
+var
+  Det, DetWeb, Erro: string;
+  Resp: TModalResult;
+begin
+  if FTmrPromptApiMobile <> nil then
+    FTmrPromptApiMobile.Enabled := False;
+  FJaPerguntouApiMobile := True;
+
+  if FEncerrando or Application.Terminated or (csDestroying in ComponentState) then
+    Exit;
+
+  // Se a API ja estiver rodando na porta 3001 (externa), apenas sincroniza a telemetria sem perguntar
+  if ApiMobileService.VerificarOnlineRapido(500) then
+  begin
+    if HandleAllocated then
+      ApiMobileService.SolicitarSondagemAsync(Handle);
+    Exit;
+  end;
+
+  if not ApiMobileService.ApiProntaParaIniciar(Det) then
+  begin
+    AtualizarCardKpiApiMobile;
+    Exit;
+  end;
+
+  if ApiMobileService.WebProntoParaIniciar(DetWeb) then
+  begin
+    Resp := WebPerguntar3Opcoes(
+      'Iniciar API Mobile e Web',
+      'Os servi'#231'os de rede local est'#227'o prontos para iniciar:'#13#10 +
+      '  '#149' API Mobile (App Android): porta ' + IntToStr(ApiMobileService.Port) + #13#10 +
+      '  '#149' API Web (Navegador PC/Celular): porta ' + IntToStr(ApiMobileService.WebPort) + #13#10#13#10 +
+      'Para acessar pelo navegador de outro PC ou celular, conecte na mesma rede e digite http://<IP-deste-PC>:' +
+      IntToStr(ApiMobileService.WebPort) + '.',
+      'Mobile + Web', 'S'#243' Mobile', 'Agora N'#227'o', wdkConfirm);
+
+    if Resp = mrYes then
+    begin
+      if not ApiMobileService.IniciarServidor(Erro, True) then
+        WebErro(Erro, 'Erro ao Iniciar API Mobile + Web')
+      else
+      begin
+        AtualizarCardKpiApiMobile;
+        if HandleAllocated then
+          ApiMobileService.SolicitarSondagemAsync(Handle);
+      end;
+    end
+    else if Resp = mrNo then
+    begin
+      if not ApiMobileService.IniciarServidor(Erro, False) then
+        WebErro(Erro, 'Erro ao Iniciar API Mobile')
+      else
+      begin
+        AtualizarCardKpiApiMobile;
+        if HandleAllocated then
+          ApiMobileService.SolicitarSondagemAsync(Handle);
+      end;
+    end
+    else
+      AtualizarCardKpiApiMobile;
+  end
+  else if WebConfirmar('Iniciar API Mobile',
+     'API Mobile pronta para ser iniciada, deseja executar a API?',
+     'Sim, Iniciar API', 'Agora N'#227'o', wdkConfirm) then
+  begin
+    if not ApiMobileService.IniciarServidor(Erro, False) then
+      WebErro(Erro, 'Erro ao Iniciar API Mobile')
+    else
+    begin
+      AtualizarCardKpiApiMobile;
+      if HandleAllocated then
+        ApiMobileService.SolicitarSondagemAsync(Handle);
+    end;
+  end
+  else
+    AtualizarCardKpiApiMobile;
+end;
+
 procedure TFormPrincipal.LimparHoverBento;
 begin
   if FCheckHover <> -1 then
@@ -1198,7 +1550,11 @@ var
   I: Integer;
   WebErr: string;
 begin
-  for I := 1 to 5 do
+  FEncerrando := False;
+  FExecutandoAcaoRemota := False;
+  FJaPerguntouApiMobile := False;
+  FTickApiPoll := 0;
+  for I := 1 to 6 do
   begin
     FKpiDotCor[I] := CLR_PRIMARIA;
     FKpiDotHalo[I] := CLR_DOT_BLUE_BG;
@@ -1215,12 +1571,25 @@ begin
   OnDestroy := FormDestroy;
   ConfigurarTemaEstiloA;
   InicializarBentoCockpit;
+  InicializarKpiApiMobile;
+
+  // Garante ProjectionManager inicializado desde o boot para comandos remotos da API Mobile
+  ProjectionManager.ObterMonitorProgram;
 
   ShortcutsMidiManager.OnExecuteAction := OnGlobalStudioAction;
   ShortcutsMidiManager.RecarregarDoBanco;
   WebControllerServer.OnAction := OnGlobalStudioAction;
-  if G_VMixCfg.WebCtrlEnabled and (Trim(G_VMixCfg.WebCtrlPinHash) <> '') then
-    WebControllerServer.Iniciar(G_VMixCfg.WebCtrlPort, Handle, WebErr);
+  if G_VMixCfg.WebCtrlPort < 1024 then
+    G_VMixCfg.WebCtrlPort := 8088;
+  WebControllerServer.Iniciar(G_VMixCfg.WebCtrlPort, Handle, WebErr);
+
+  FTmrWebDrain := TTimer.Create(Self);
+  FTmrWebDrain.Interval := 60;
+  FTmrWebDrain.OnTimer := OnTmrWebDrain;
+  FTmrWebDrain.Enabled := True;
+
+  PublicarEstadoTelaoGlobal;
+  AtemSwitcher.ConectarSeConfigurado;
 end;
 
 procedure TFormPrincipal.FormResize(Sender: TObject);
@@ -1314,6 +1683,33 @@ begin
             FbtnAbrirAgenda.Left := lblPerfilInfo.Left - 18 - FbtnAbrirAgenda.Width;
         end;
         FbtnAbrirAgenda.Visible := FbtnAbrirAgenda.Left >= 515;
+      end;
+
+      if FbtnAbrirVisualizadorImg <> nil then
+      begin
+        FbtnAbrirVisualizadorImg.Height := btnFecharAba.Height;
+        FbtnAbrirVisualizadorImg.Top := btnFecharAba.Top;
+        if (FbtnAbrirAgenda <> nil) and FbtnAbrirAgenda.Visible then
+          FbtnAbrirVisualizadorImg.Left := FbtnAbrirAgenda.Left - 10 - FbtnAbrirVisualizadorImg.Width
+        else
+          FbtnAbrirVisualizadorImg.Left := lblOperadorInfo.Left - 18 - FbtnAbrirVisualizadorImg.Width;
+        FbtnAbrirVisualizadorImg.Visible := FbtnAbrirVisualizadorImg.Left >= 350;
+      end;
+
+      if FbtnAbrirHistorico <> nil then
+      begin
+        FbtnAbrirHistorico.Height := btnFecharAba.Height;
+        FbtnAbrirHistorico.Top := btnFecharAba.Top;
+        if (FbtnAbrirVisualizadorImg <> nil) and FbtnAbrirVisualizadorImg.Visible then
+          FbtnAbrirHistorico.Left := FbtnAbrirVisualizadorImg.Left - 10 - FbtnAbrirHistorico.Width
+        else if (FbtnAbrirAgenda <> nil) and FbtnAbrirAgenda.Visible then
+          FbtnAbrirHistorico.Left := FbtnAbrirAgenda.Left - 10 - FbtnAbrirHistorico.Width
+        else
+          FbtnAbrirHistorico.Left := lblOperadorInfo.Left - 18 - FbtnAbrirHistorico.Width;
+        if lblAppSub <> nil then
+          FbtnAbrirHistorico.Visible := FbtnAbrirHistorico.Left >= (lblAppSub.Left + lblAppSub.Width + 14)
+        else
+          FbtnAbrirHistorico.Visible := FbtnAbrirHistorico.Left >= 400;
       end;
     end;
   end;
@@ -1461,11 +1857,11 @@ var
   end;
 begin
   if pnlKpiStrip = nil then Exit;
-  Gap := 12;
+  Gap := 10;
   AreaW := pnlKpiStrip.ClientWidth - 32;
-  CardW := (AreaW - (Gap * 4)) div 5;
-  if CardW < 150 then CardW := 150;
-  Rem := AreaW - ((CardW * 5) + (Gap * 4));
+  CardW := (AreaW - (Gap * 5)) div 6;
+  if CardW < 130 then CardW := 130;
+  Rem := AreaW - ((CardW * 6) + (Gap * 5));
   if Rem < 0 then Rem := 0;
 
   PosicionarCard(pnlKpiHinos, lblKpiTitHinos, lblKpiValHinos, lblKpiSubHinos, pbKpiDotHinos,
@@ -1477,7 +1873,9 @@ begin
   PosicionarCard(pnlKpiDestaques, lblKpiTitDestaques, lblKpiValDestaques, lblKpiSubDestaques, pbKpiDotDestaques,
     16 + (CardW + Gap) * 3, CardW);
   PosicionarCard(pnlKpiSaude, lblKpiTitSaude, lblKpiValSaude, lblKpiSubSaude, pbKpiDotSaude,
-    16 + (CardW + Gap) * 4, CardW + Rem);
+    16 + (CardW + Gap) * 4, CardW);
+  PosicionarCard(FpnlKpiApiMobile, FlblKpiTitApi, FlblKpiValApi, FlblKpiSubApi, FpbKpiDotApi,
+    16 + (CardW + Gap) * 5, CardW + Rem);
 end;
 
 procedure TFormPrincipal.AjustarLayoutModulos;
@@ -1643,7 +2041,9 @@ end;
 
 procedure TFormPrincipal.FormShow(Sender: TObject);
 var
-  LogoPath: string;
+  LogoPath, ParamVal, ImgCmdPath: string;
+  I: Integer;
+  FrmImg: TForm;
 begin
   WindowState := wsMaximized;
 
@@ -1665,7 +2065,82 @@ begin
 
   CarregarMensagemDoDia;
   AtualizarStatus;
+  AtualizarCardKpiApiMobile;
   FormResize(Self);
+  if WebControllerAtivo and HandleAllocated then
+    WebControllerServer.AtualizarNotifyHwnd(Handle);
+
+  // Crash Recovery (< 3s): se a sessao anterior encerrou abruptamente com hino no ar ha menos de 3h
+  try
+    if FileExists(ExtractFilePath(ParamStr(0)) + 'LetrasRecovery.ini') then
+    begin
+      with TIniFile.Create(ExtractFilePath(ParamStr(0)) + 'LetrasRecovery.ini') do
+      try
+        if (not ReadBool('RECOVERY', 'CleanExit', True)) and
+           ((Now - ReadFloat('RECOVERY', 'UpdatedAt', 0)) < (3.0 / 24.0)) and
+           (ReadInteger('RECOVERY', 'HinoId', 0) > 0) then
+        begin
+          WriteBool('RECOVERY', 'CleanExit', True);
+          if WebConfirmar('Recupera'#231#227'o Instant'#226'nea de Culto',
+               'O Letras Utility detectou que o culto anterior foi interrompido com o hino "' +
+               ReadString('RECOVERY', 'HinoTitulo', 'Hino') + '" em proje'#231#227'o (slide ' +
+               IntToStr(ReadInteger('RECOVERY', 'HinoSlideIdx', 0) + 1) + ').'#13#10#13#10 +
+               'Deseja restaurar imediatamente este slide no Tel'#227'o?',
+               'Restaurar Agora', 'Ignorar', wdkConfirm) then
+          begin
+            OnGlobalStudioAction('HINO_ABRIR', Format('%d|%d', [
+              ReadInteger('RECOVERY', 'HinoId', 0),
+              ReadInteger('RECOVERY', 'HinoSlideIdx', 0)
+            ]));
+          end;
+        end;
+      finally
+        Free;
+      end;
+    end;
+  except
+  end;
+
+  if not FJaPerguntouApiMobile then
+  begin
+    if FTmrPromptApiMobile = nil then
+    begin
+      FTmrPromptApiMobile := TTimer.Create(Self);
+      FTmrPromptApiMobile.Interval := 400;
+      FTmrPromptApiMobile.OnTimer := OnTmrPromptApiMobile;
+    end;
+    FTmrPromptApiMobile.Enabled := True;
+  end;
+
+  // Verifica se o sistema foi aberto via LetrasImgLoader.exe ou argumento de imagem
+  ImgCmdPath := '';
+  for I := 1 to ParamCount do
+  begin
+    ParamVal := Trim(ParamStr(I));
+    if SameText(ParamVal, '--open-image') and (I < ParamCount) then
+    begin
+      ImgCmdPath := Trim(ParamStr(I + 1));
+      Break;
+    end
+    else if FileExists(ParamVal) and EhExtensaoImagemSuportada(ParamVal) then
+    begin
+      ImgCmdPath := ParamVal;
+      Break;
+    end;
+  end;
+
+  if (ImgCmdPath <> '') and FileExists(ImgCmdPath) then
+  begin
+    if not (SameText(ImgCmdPath, FUltimaImgExternaPath) and
+            (DWORD(GetTickCount - FUltimaImgExternaTick) < 1500)) then
+    begin
+      FUltimaImgExternaPath := ImgCmdPath;
+      FUltimaImgExternaTick := GetTickCount;
+      GerenciadorAbas.AbrirAba(TFormVisualizadorImagens, 'Visualizador de Imagens', FrmImg);
+      if FrmImg is TFormVisualizadorImagens then
+        TFormVisualizadorImagens(FrmImg).AbrirImagemExterna(ImgCmdPath, False);
+    end;
+  end;
 end;
 
 procedure TFormPrincipal.CarregarMensagemDoDia;
@@ -1991,11 +2466,14 @@ var
 begin
   Payload := TTelemetriaPayload(Msg.LParam);
   try
-    if Integer(Msg.WParam) <> FTelemetriaGen then
+    if FEncerrando or Application.Terminated or (csDestroying in ComponentState) or
+       (Integer(Msg.WParam) <> FTelemetriaGen) then
       Exit;
 
     FTelemetriaEmAndamento := False;
     FTelemetriaUltimoTick := GetTickCount;
+    if (FTelemetriaThread <> nil) and (WaitForSingleObject(FTelemetriaThread.Handle, 50) = WAIT_OBJECT_0) then
+      FreeAndNil(FTelemetriaThread);
 
     TelaoLive := (FormExibicao <> nil) and FormExibicao.Visible;
     QtdMon := FKPIs.QtdMonitores;
@@ -2018,6 +2496,9 @@ procedure TFormPrincipal.AtualizarStatus(AForcar: Boolean);
 var
   Snap: TTelemetriaSnapInput;
 begin
+  if FEncerrando or Application.Terminated or (csDestroying in ComponentState) then
+    Exit;
+
   AtualizarStatusTelaoInstantaneo;
 
   if (not AForcar) and (FTelemetriaUltimoTick <> 0) and
@@ -2027,6 +2508,7 @@ begin
   if FTelemetriaEmAndamento and (not AForcar) then
     Exit;
 
+  FinalizarThreadTelemetria;
   Inc(FTelemetriaGen);
   FTelemetriaEmAndamento := True;
 
@@ -2043,7 +2525,7 @@ begin
   else
     Snap.SelPipe := '';
 
-  TTelemetriaThread.Create(Handle, FTelemetriaGen, Snap);
+  FTelemetriaThread := TTelemetriaThread.Create(Handle, FTelemetriaGen, Snap);
 end;
 
 procedure TFormPrincipal.pbKpiDotPaint(Sender: TObject);
@@ -2054,7 +2536,7 @@ begin
   if not (Sender is TPaintBox) then Exit;
   Pb := TPaintBox(Sender);
   Idx := Pb.Tag;
-  if (Idx < 1) or (Idx > 5) then Idx := 1;
+  if (Idx < 1) or (Idx > 6) then Idx := 1;
 
   Pb.Canvas.Brush.Color := clWhite;
   Pb.Canvas.Brush.Style := bsSolid;
@@ -2240,6 +2722,57 @@ begin
   GerenciadorAbas.AbrirAba(TFormAgendaCulto, 'Agenda do Culto', Frm);
   if Frm is TFormAgendaCulto then
     TFormAgendaCulto(Frm).Recarregar;
+end;
+
+procedure TFormPrincipal.btnAbrirVisualizadorImgClick(Sender: TObject);
+var
+  Frm: TForm;
+begin
+  GerenciadorAbas.AbrirAba(TFormVisualizadorImagens, 'Visualizador de Imagens', Frm);
+end;
+
+procedure TFormPrincipal.btnAbrirHistoricoClick(Sender: TObject);
+var
+  Frm: TForm;
+begin
+  GerenciadorAbas.AbrirAba(TFormHistoricoCulto, 'Hist'#243'rico de Cultos', Frm);
+  if Frm is TFormHistoricoCulto then
+    TFormHistoricoCulto(Frm).RecarregarHistorico;
+end;
+
+procedure TFormPrincipal.WMCopyData(var Msg: TWMCopyData);
+var
+  CaminhoImg: string;
+  Frm: TForm;
+begin
+  Msg.Result := 0;
+  if (Msg.CopyDataStruct <> nil) and
+     (Msg.CopyDataStruct^.dwData = LETRAS_IPC_MAGIC_IMAGE) and
+     (Msg.CopyDataStruct^.lpData <> nil) and
+     (Msg.CopyDataStruct^.cbData > 0) then
+  begin
+    CaminhoImg := Trim(PChar(Msg.CopyDataStruct^.lpData));
+    if (CaminhoImg <> '') and FileExists(CaminhoImg) then
+    begin
+      if SameText(CaminhoImg, FUltimaImgExternaPath) and
+         (DWORD(GetTickCount - FUltimaImgExternaTick) < 1500) then
+      begin
+        Msg.Result := 1;
+        Exit;
+      end;
+      FUltimaImgExternaPath := CaminhoImg;
+      FUltimaImgExternaTick := GetTickCount;
+      if IsIconic(Application.Handle) then
+        Application.Restore;
+      if IsIconic(Handle) then
+        ShowWindow(Handle, SW_RESTORE);
+      BringToFront;
+      GerenciadorAbas.AbrirAba(TFormVisualizadorImagens, 'Visualizador de Imagens', Frm);
+      if Frm is TFormVisualizadorImagens then
+        TFormVisualizadorImagens(Frm).AbrirImagemExterna(CaminhoImg, False);
+      Msg.Result := 1;
+    end;
+  end;
 end;
 
 procedure TFormPrincipal.pbModulosHdrPaint(Sender: TObject);
@@ -2764,7 +3297,7 @@ begin
   C := BmpBufferParaCanvas(FpbAcervo, Bmp);
   try
     FAcervoBarCount := 0;
-    BentoDrawHeader(C, W, 'Hin'#225'rios & Auditoria',
+    BentoDrawHeader(C, W, 'Hinarios & Auditoria',
       Format('%s hinos', [FormatarMilhar(FKPIs.TotalHinos)]),
       RGB(219, 234, 254), RGB(191, 219, 254), RGB(29, 78, 216), TopY);
 
@@ -2910,14 +3443,21 @@ end;
 procedure TFormPrincipal.btnAtualizarStatusClick(Sender: TObject);
 begin
   AtualizarStatus(True);
+  if HandleAllocated then
+    ApiMobileService.SolicitarSondagemAsync(Handle);
 end;
 
 procedure TFormPrincipal.pgcAbasChange(Sender: TObject);
 begin
+  if FEncerrando or Application.Terminated or (csDestroying in ComponentState) then
+    Exit;
   if (pgcAbas <> nil) and (pgcAbas.ActivePage = tabPrincipal) then
   begin
     FTickStatus := 0;
     AtualizarStatus(False);
+    AtualizarCardKpiApiMobile;
+    if HandleAllocated then
+      ApiMobileService.SolicitarSondagemAsync(Handle);
   end;
 end;
 
@@ -3005,51 +3545,1054 @@ begin
   end;
 end;
 
+procedure TFormPrincipal.FinalizarThreadTelemetria;
+begin
+  if FTelemetriaThread <> nil then
+  begin
+    try
+      FTelemetriaThread.Terminate;
+      WaitForSingleObject(FTelemetriaThread.Handle, 1500);
+    except
+    end;
+    FreeAndNil(FTelemetriaThread);
+  end;
+  FTelemetriaEmAndamento := False;
+end;
+
+procedure TFormPrincipal.PrepararEncerramento;
+var
+  BkpPath, BkpErr: string;
+begin
+  if FEncerrando then Exit;
+  FEncerrando := True;
+
+  FTelemetriaGen := -1;
+  FinalizarThreadTelemetria;
+
+  if tmrRelogio <> nil then
+    tmrRelogio.Enabled := False;
+  if FTmrWebDrain <> nil then
+    FTmrWebDrain.Enabled := False;
+  if FTmrPromptApiMobile <> nil then
+    FTmrPromptApiMobile.Enabled := False;
+
+  OnResize := nil;
+  OnKeyDown := nil;
+  if pgcAbas <> nil then
+    pgcAbas.OnChange := nil;
+
+  if ApiMobileServiceAtivo then
+  try
+    ApiMobileService.FinalizarAoEncerrar;
+  except
+  end;
+
+  if AtemSwitcherAtivo then
+  try
+    AtemSwitcher.FinalizarAoEncerrar;
+  except
+  end;
+
+  if WebControllerAtivo then
+  try
+    WebControllerServer.OnAction := nil;
+    WebControllerServer.Parar;
+  except
+  end;
+
+  if ShortcutsMidiAtivo then
+  try
+    ShortcutsMidiManager.OnExecuteAction := nil;
+    ShortcutsMidiManager.AtivarGlobalHotKeys(False, False);
+    ShortcutsMidiManager.FecharMidiDevice;
+  except
+  end;
+
+  if StreamRecorderAtivo then
+  try
+    if StreamRecorderEngine.EstaAtivo then
+      StreamRecorderEngine.Parar;
+  except
+  end;
+
+  if NdiOmtBridgeAtivo then
+  try
+    NdiOmtBridge.PararPublicacao;
+  except
+  end;
+
+  try
+    MiniplayerHinoLiberar(True);
+  except
+  end;
+
+  if ProjectionManagerAtivo then
+  try
+    ProjectionManager.UnregisterStudioHandler(nil);
+    ProjectionManager.PararProgram(False);
+  except
+  end;
+
+  if FormExibicao <> nil then
+  try
+    FreeAndNil(FormExibicao);
+  except
+  end;
+
+  if GerenciadorAbasAtivo then
+  try
+    GerenciadorAbas.Finalizar;
+  except
+  end;
+
+  try
+    with TIniFile.Create(ExtractFilePath(ParamStr(0)) + 'LetrasRecovery.ini') do
+    try
+      WriteBool('RECOVERY', 'CleanExit', True);
+      WriteFloat('RECOVERY', 'UpdatedAt', Now);
+    finally
+      Free;
+    end;
+  except
+  end;
+
+  if (dmDados <> nil) and dmDados.cnMestre.Connected then
+  try
+    dmDados.ExecutarBackupGbakAutomatico(False, BkpPath, BkpErr);
+  except
+  end;
+end;
+
 procedure TFormPrincipal.FormClose(Sender: TObject; var Action: TCloseAction);
 begin
+  PrepararEncerramento;
   Action := caFree;
   Application.Terminate;
 end;
 
 procedure TFormPrincipal.WMVmixWebAction(var Msg: TMessage);
 begin
+  if FEncerrando or FExecutandoAcaoRemota or (not WebControllerAtivo) then Exit;
   WebControllerServer.ProcessarFilaAcoes;
 end;
 
 procedure TFormPrincipal.FormGlobalKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
+  if FEncerrando or (not ShortcutsMidiAtivo) then Exit;
   if ShortcutsMidiManager.ProcessarTeclaFormulario(Key, Shift) then
     Key := 0;
 end;
 
-procedure TFormPrincipal.OnGlobalStudioAction(const AAcao, AParam: string);
+procedure TFormPrincipal.OnTmrWebDrain(Sender: TObject);
 begin
-  ProjectionManager.DespacharAcaoRemota(AAcao, AParam);
+  if FEncerrando or FExecutandoAcaoRemota or Application.Terminated or (csDestroying in ComponentState) then
+    Exit;
+  if WebControllerAtivo then
+  begin
+    if HandleAllocated then
+      WebControllerServer.AtualizarNotifyHwnd(Handle);
+    if WebControllerServer.TemAcoesPendentes then
+      WebControllerServer.ProcessarFilaAcoes;
+  end;
+end;
+
+procedure TFormPrincipal.TrazerJanelaPrincipalFoco;
+begin
+  if IsIconic(Application.Handle) then
+    Application.Restore;
+  if HandleAllocated then
+  begin
+    if IsIconic(Handle) then
+      ShowWindow(Handle, SW_RESTORE)
+    else if not IsWindowVisible(Handle) then
+      ShowWindow(Handle, SW_SHOWNOACTIVATE);
+  end;
+end;
+
+function HinoDeckSlideKindStr(ASlide: THinoDeckSlide): string;
+begin
+  Result := '';
+  if ASlide = nil then Exit;
+  case ASlide.Kind of
+    hskCapa:       Result := 'capa';
+    hskCoro:       Result := 'coro';
+    hskBlankFinal: Result := 'blank';
+  else
+    Result := 'estrofe';
+  end;
+end;
+
+function HinoDeckSlideTextStr(ASlide: THinoDeckSlide): string;
+begin
+  Result := '';
+  if ASlide = nil then Exit;
+  if ASlide.Kind = hskCapa then
+  begin
+    Result := Trim(ASlide.TituloCapa);
+    if Trim(ASlide.AutorCapa) <> '' then
+    begin
+      if Result <> '' then
+        Result := Result + #10 + 'Autor: ' + Trim(ASlide.AutorCapa)
+      else
+        Result := 'Autor: ' + Trim(ASlide.AutorCapa);
+    end;
+  end
+  else if ASlide.Kind <> hskBlankFinal then
+    Result := Trim(StringReplace(ASlide.Linhas.Text, #13#10, #10, [rfReplaceAll]));
+end;
+
+procedure TFormPrincipal.PublicarEstadoTelaoGlobal;
+var
+  Live: TMobileLiveSnapshot;
+  PresHino: TFormApresentadorHino;
+  SlideCur, SlideNext: THinoDeckSlide;
+begin
+  if not WebControllerAtivo then Exit;
+  Finalize(Live);
+  FillChar(Live, SizeOf(Live), 0);
+  Live.TelaoVisivel := ProjectionManagerAtivo and ProjectionManager.TelaoVisivel;
+  Live.FtbGlobal := ProjectionManagerAtivo and ProjectionManager.FTBAtivo;
+  Live.MasterAudioMuted := AudioMixerEngineAtivo and AudioMixerEngine.GetBus(busMaster).Muted;
+
+  if ProjectionManagerAtivo then
+  begin
+    case ProjectionManager.ProgramOwner of
+      poHino:     Live.ProgramOwner := 'hino';
+      poBiblia:   Live.ProgramOwner := 'biblia';
+      poMensagem: Live.ProgramOwner := 'mensagem';
+      poMateria:  Live.ProgramOwner := 'materia';
+      poImagem:   Live.ProgramOwner := 'imagem';
+    else
+      Live.ProgramOwner := 'none';
+    end;
+  end
+  else
+    Live.ProgramOwner := 'none';
+
+  PresHino := ObterApresentadorHinoAtivo;
+  if (PresHino <> nil) and (PresHino.Pres <> nil) then
+  begin
+    Live.HinoAtivo := PresHino.EstaNoAr;
+    Live.HinoId := PresHino.Pres.IdHino;
+    Live.HinoTitulo := Trim(PresHino.Pres.Numero + ' - ' + PresHino.Pres.Titulo);
+    Live.HinoSlideIdx := PresHino.LiveSlideIdx;
+    Live.HinoSlideTotal := PresHino.Pres.SlideCount;
+    Live.HinoBlackout := PresHino.BlackoutAtivo;
+    Live.HinoSoFundo := PresHino.FundoLimpoAtivo;
+
+    SlideCur := PresHino.Pres.ObterSlide(PresHino.LiveSlideIdx);
+    if SlideCur <> nil then
+    begin
+      Live.HinoSlideKind := HinoDeckSlideKindStr(SlideCur);
+      Live.HinoSlideLabel := SlideCur.RotuloCurto;
+      Live.HinoSlideText := HinoDeckSlideTextStr(SlideCur);
+    end;
+
+    SlideNext := PresHino.Pres.ObterSlide(PresHino.LiveSlideIdx + 1);
+    if SlideNext <> nil then
+    begin
+      Live.HinoNextKind := HinoDeckSlideKindStr(SlideNext);
+      Live.HinoNextLabel := SlideNext.RotuloCurto;
+      Live.HinoNextText := HinoDeckSlideTextStr(SlideNext);
+    end;
+  end;
+
+  WebControllerServer.AtualizarLiveSnapshot(Live);
+
+  try
+    with TIniFile.Create(ExtractFilePath(ParamStr(0)) + 'LetrasRecovery.ini') do
+    try
+      WriteBool('RECOVERY', 'CleanExit', (not Live.TelaoVisivel) and (not Live.HinoAtivo));
+      WriteFloat('RECOVERY', 'UpdatedAt', Now);
+      WriteBool('RECOVERY', 'TelaoVisivel', Live.TelaoVisivel);
+      WriteString('RECOVERY', 'ProgramOwner', Live.ProgramOwner);
+      WriteBool('RECOVERY', 'HinoAtivo', Live.HinoAtivo);
+      WriteInteger('RECOVERY', 'HinoId', Live.HinoId);
+      WriteString('RECOVERY', 'HinoTitulo', Live.HinoTitulo);
+      WriteInteger('RECOVERY', 'HinoSlideIdx', Live.HinoSlideIdx);
+    finally
+      Free;
+    end;
+  except
+  end;
+end;
+
+function SplitPipeField(const S: string; AIndex: Integer): string;
+var
+  Cur, P, Idx: Integer;
+  Rem: string;
+begin
+  Result := '';
+  Rem := S;
+  Idx := 0;
+  while True do
+  begin
+    P := Pos('|', Rem);
+    if P = 0 then
+    begin
+      if Idx = AIndex then
+        Result := Rem;
+      Exit;
+    end;
+    if Idx = AIndex then
+    begin
+      Result := Copy(Rem, 1, P - 1);
+      Exit;
+    end;
+    Rem := Copy(Rem, P + 1, MaxInt);
+    Inc(Idx);
+    Cur := Idx;
+    if Cur > 16 then Exit;
+  end;
+end;
+
+function ParseDotFloat(const S: string; ADefault: Double): Double;
+var
+  Norm: string;
+begin
+  Norm := Trim(S);
+  if DecimalSeparator <> '.' then
+    Norm := StringReplace(Norm, '.', DecimalSeparator, [rfReplaceAll]);
+  Result := StrToFloatDef(Norm, ADefault);
+end;
+
+function PathComecaComDir(const ACaminhoFull, ADiretorioBase: string): Boolean;
+var
+  BaseNorm, PathNorm: string;
+begin
+  Result := False;
+  if Trim(ADiretorioBase) = '' then Exit;
+  BaseNorm := UpperCase(IncludeTrailingPathDelimiter(ExpandFileName(Trim(ADiretorioBase))));
+  PathNorm := UpperCase(ExpandFileName(Trim(ACaminhoFull)));
+  Result := (Copy(PathNorm, 1, Length(BaseNorm)) = BaseNorm);
+end;
+
+function CaminhoImagemRemotaPermitido(const ACaminho: string): Boolean;
+var
+  Limpo, FullPath, Ext, AppDir, UploadsDir: string;
+  qrImg: TIB_Query;
+begin
+  Result := False;
+  Limpo := Trim(ACaminho);
+  if (Limpo = '') or (Pos('..', Limpo) > 0) then Exit;
+  if not FileExists(Limpo) then Exit;
+
+  Ext := LowerCase(ExtractFileExt(Limpo));
+  if (Ext <> '.jpg') and (Ext <> '.jpeg') and (Ext <> '.png') and
+     (Ext <> '.bmp') and (Ext <> '.gif') and (Ext <> '.webp') and
+     (Ext <> '.tif') and (Ext <> '.tiff') then
+    Exit;
+
+  FullPath := ExpandFileName(Limpo);
+  AppDir := ExtractFilePath(ParamStr(0));
+  UploadsDir := IncludeTrailingPathDelimiter(AppDir) + 'MOBILE_UPLOADS';
+  if PathComecaComDir(FullPath, UploadsDir) or
+     PathComecaComDir(FullPath, AppDir) or
+     PathComecaComDir(FullPath, G_CaminhoDestaques) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  if (dmDados <> nil) and dmDados.cnMestre.Connected then
+  begin
+    qrImg := TIB_Query.Create(nil);
+    try
+      qrImg.IB_Connection := dmDados.cnMestre;
+      qrImg.IB_Transaction := dmDados.IB_Transaction1;
+      qrImg.SQL.Text := 'SELECT FIRST 1 1 FROM MATERIAS WHERE UPPER(CAMINHO_ARQUIVO) = UPPER(:P_CAM)';
+      qrImg.ParamByName('P_CAM').AsString := FullPath;
+      qrImg.Open;
+      Result := not qrImg.IsEmpty;
+      qrImg.Close;
+    except
+      Result := False;
+    end;
+    qrImg.Free;
+  end;
+end;
+
+procedure GravarDesktopTrace(const AMsg: string);
+var
+  LogPath: string;
+  F: TextFile;
+begin
+  try
+    LogPath := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + 'mobile\server\desktop_trace.log';
+    if not DirectoryExists(ExtractFilePath(LogPath)) then Exit;
+    if FileExists(LogPath) and (ObterTamanhoArquivoBytes(LogPath) > 5 * 1024 * 1024) then
+    begin
+      DeleteFile(LogPath + '.old');
+      RenameFile(LogPath, LogPath + '.old');
+    end;
+    AssignFile(F, LogPath);
+    if FileExists(LogPath) then
+      Append(F)
+    else
+      Rewrite(F);
+    try
+      WriteLn(F, FormatDateTime('hh:nn:ss.zzz', Now) + ' | ' + AMsg);
+    finally
+      CloseFile(F);
+    end;
+  except
+  end;
+end;
+
+procedure TFormPrincipal.OnGlobalStudioAction(const AAcao, AParam: string);
+var
+  Acao, P0, P1, P2, P3: string;
+  Frm: TForm;
+  PresHino: TFormApresentadorHino;
+  qr: TIB_Query;
+  IdHino, SlideIdx, IdMsg, NumPar, IdAgenda, Canal, TplId: Integer;
+  Num, Tit, Aut, Pas, Cam, LetraTxt, CodMsg, DataF, LocMsg, TextoPar, TipoMod, RefCh: string;
+  RefIdVal: Integer;
+  PayloadGt: TGtTitlePayload;
+  Cams: TPtzCameraArray;
+  PtzCmd: TPtzCommand;
+  PtzSpeed, PtzSlot: Byte;
+  PtzErr: string;
+  I: Integer;
+  VisImg: TFormVisualizadorImagens;
+  WasExecutando, AchouCam: Boolean;
+begin
+  if FEncerrando or Application.Terminated or (csDestroying in ComponentState) then Exit;
+  WasExecutando := FExecutandoAcaoRemota;
+  FExecutandoAcaoRemota := True;
+  Acao := UpperCase(Trim(AAcao));
+  if (Acao <> 'IMG_LASER') and (Acao <> 'IMG_ZOOM_PAN') then
+    GravarDesktopTrace('IN  act=' + Acao + ' param="' + AParam + '"');
+
+  try
+   try
+    { ---- NAVEGACAO / FOCO DE MODULO NO DESKTOP ---- }
+    if Acao = 'MODULO_FOCAR' then
+    begin
+      P0 := LowerCase(Trim(SplitPipeField(AParam, 0)));
+      RefIdVal := StrToIntDef(SplitPipeField(AParam, 1), 0);
+      TrazerJanelaPrincipalFoco;
+      if (P0 = 'cockpit') or (P0 = 'painel') then
+      begin
+        if (tabBarPrincipal <> nil) then
+          tabBarPrincipal.ActivateTab(0)
+        else if (pgcAbas <> nil) and (tabPrincipal <> nil) then
+          pgcAbas.ActivePage := tabPrincipal;
+      end
+      else if P0 = 'hinos' then
+        GerenciadorAbas.AbrirAba(TFormHinos, 'Letras de Hinos', Frm)
+      else if (P0 = 'biblia') or (P0 = 'biblia-wmb') then
+        AbrirBibliaAba(0)
+      else if P0 = 'wmb' then
+        AbrirBibliaAba(2)
+      else if P0 = 'ia' then
+        AbrirBibliaAba(3)
+      else if P0 = 'estudos' then
+      begin
+        AbrirBibliaAba(4);
+        if (RefIdVal > 0) then
+        begin
+          GerenciadorAbas.AbrirAba(TFormBibliaMens, 'B'#237'blia & Mensagens', Frm);
+          if Frm is TFormBibliaMens then
+            TFormBibliaMens(Frm).AbrirEstudoPorID(RefIdVal);
+        end;
+      end
+      else if P0 = 'destaques' then
+      begin
+        if RefIdVal > 0 then
+        begin
+          GerenciadorAbas.AbrirAbaMultipla(TFormCadDestaque,
+            'Destaque #' + IntToStr(RefIdVal), 'DESTAQUE_' + IntToStr(RefIdVal), Frm);
+          if (Frm is TFormCadDestaque) and (TFormCadDestaque(Frm).IdDestaque <> RefIdVal) then
+          begin
+            if (TFormCadDestaque(Frm).IdDestaque > 0) and (not Frm.CloseQuery) then
+              Exit;
+            TFormCadDestaque(Frm).CarregarDestaque(RefIdVal);
+          end;
+        end
+        else
+          GerenciadorAbas.AbrirAba(TFormDestaques, 'Destaques do Culto', Frm);
+      end
+      else if P0 = 'agenda' then
+      begin
+        GerenciadorAbas.AbrirAba(TFormAgendaCulto, 'Agenda do Culto', Frm);
+        if Frm is TFormAgendaCulto then
+          TFormAgendaCulto(Frm).Recarregar;
+      end
+      else if P0 = 'historico' then
+        GerenciadorAbas.AbrirAba(TFormHistoricoCulto, 'Hist'#243'rico de Cultos', Frm)
+      else if (P0 = 'materias') or (P0 = 'estudio-vmix') or (P0 = 'vmix') then
+      begin
+        GerenciadorAbas.AbrirAba(TFormMaterias, 'Mat'#233'rias Separadas', Frm);
+        if Frm is TFormMaterias then
+          TFormMaterias(Frm).GarantirListaCarregadaLeve;
+      end
+      else if P0 = 'imagens' then
+        GerenciadorAbas.AbrirAba(TFormVisualizadorImagens, 'Visualizador de Imagens', Frm)
+      else if (P0 = 'config') or (P0 = 'configuracoes') then
+        GerenciadorAbas.AbrirAba(TFormConfiguracoes, 'Configura'#231#245'es', Frm)
+      else if (P0 = 'api-mobile') or (P0 = 'status-api') then
+        btnAbrirStatusApiMobileClick(nil);
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+
+    { ---- CONTROLE GLOBAL DO TELAO ---- }
+    else if Acao = 'TELAO_PARAR' then
+    begin
+      ProjectionManager.PararProgram(False);
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if Acao = 'OVERLAY_OFF_ALL' then
+    begin
+      ProjectionManager.DesativarTodosOverlays;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+
+    { ---- APRESENTADOR DE HINOS AO VIVO ---- }
+    else if Acao = 'HINO_ABRIR' then
+    begin
+      TrazerJanelaPrincipalFoco;
+      IdHino := StrToIntDef(SplitPipeField(AParam, 0), 0);
+      SlideIdx := Max(0, StrToIntDef(SplitPipeField(AParam, 1), 0));
+      if IdHino > 0 then
+      begin
+        { Se este hino ja esta aberto em uma aba do apresentador, apenas foca e projeta sem recarregar PPTX }
+        PresHino := nil;
+        for I := 0 to Screen.FormCount - 1 do
+          if (Screen.Forms[I] is TFormApresentadorHino) and
+             (TFormApresentadorHino(Screen.Forms[I]).Pres <> nil) and
+             (TFormApresentadorHino(Screen.Forms[I]).Pres.IdHino = IdHino) and
+             (TFormApresentadorHino(Screen.Forms[I]).Pres.SlideCount > 0) then
+          begin
+            PresHino := TFormApresentadorHino(Screen.Forms[I]);
+            Break;
+          end;
+
+        if PresHino <> nil then
+        begin
+          GerenciadorAbas.AbrirAbaMultipla(TFormApresentadorHino,
+            'Hino: ' + PresHino.Pres.Numero + ' - ' + PresHino.Pres.Titulo,
+            'HINO_PRES_' + IntToStr(IdHino), Frm);
+          Application.ProcessMessages;
+          PresHino.MiniplayerIrParaSlide(SlideIdx, True);
+        end
+        else if (dmDados <> nil) and dmDados.cnMestre.Connected then
+        begin
+          qr := TIB_Query.Create(nil);
+          try
+            qr.IB_Connection := dmDados.cnMestre;
+            qr.IB_Transaction := dmDados.IB_Transaction1;
+            qr.SQL.Text := 'SELECT FIRST 1 ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE ID_HINO = :ID';
+            qr.ParamByName('ID').AsInteger := IdHino;
+            qr.Open;
+            if not qr.IsEmpty then
+            begin
+              Num := Trim(qr.FieldByName('NUMERO').AsString);
+              Tit := Trim(qr.FieldByName('TITULO').AsString);
+              Aut := Trim(qr.FieldByName('AUTOR').AsString);
+              Pas := Trim(qr.FieldByName('PASTA').AsString);
+              Cam := Trim(qr.FieldByName('CAMINHO_ARQUIVO').AsString);
+              LetraTxt := qr.FieldByName('LETRA_TEXTO').AsString;
+              qr.Close;
+              PresHino := AbrirApresentadorHinoEmAba(IdHino, Cam, Num, Tit, Aut, Pas, LetraTxt, True);
+              Application.ProcessMessages;
+              if PresHino <> nil then
+                PresHino.MiniplayerIrParaSlide(SlideIdx, True);
+            end;
+          finally
+            qr.Free;
+          end;
+        end;
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if (Acao = 'HINO_SLIDE') or (Acao = 'HINO_PROXIMO') or (Acao = 'HINO_ANTERIOR') or
+            (Acao = 'HINO_NEXT') or (Acao = 'HINO_PREV') or (Acao = 'HINO_OVERLAY_GC') or
+            (Acao = 'HINO_CORO') or (Acao = 'HINO_BLACKOUT') or (Acao = 'HINO_SO_FUNDO') then
+    begin
+      TrazerJanelaPrincipalFoco;
+      PresHino := ObterApresentadorHinoAtivo;
+      if PresHino <> nil then
+      begin
+        if (PresHino.Pres <> nil) and (PresHino.Pres.IdHino > 0) then
+          GerenciadorAbas.AbrirAbaMultipla(TFormApresentadorHino,
+            'Hino: ' + PresHino.Pres.Numero + ' - ' + PresHino.Pres.Titulo,
+            'HINO_PRES_' + IntToStr(PresHino.Pres.IdHino), Frm);
+        if Acao = 'HINO_SLIDE' then
+          PresHino.MiniplayerIrParaSlide(Max(0, StrToIntDef(Trim(AParam), 0)), True)
+        else if (Acao = 'HINO_PROXIMO') or (Acao = 'HINO_NEXT') then
+          PresHino.ProximoSlideRemoto
+        else if (Acao = 'HINO_ANTERIOR') or (Acao = 'HINO_PREV') then
+          PresHino.SlideAnteriorRemoto
+        else if Acao = 'HINO_OVERLAY_GC' then
+          PresHino.AlternarOverlayGcRemoto
+        else if Acao = 'HINO_CORO' then
+          PresHino.MiniplayerPularCoro
+        else if Acao = 'HINO_BLACKOUT' then
+          PresHino.MiniplayerAlternarBlackout
+        else if Acao = 'HINO_SO_FUNDO' then
+          PresHino.MiniplayerAlternarSoFundo;
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+
+    { ---- BIBLIA ARC & MENSAGENS WMB AO VIVO ---- }
+    else if Acao = 'BIBLIA_PROJETAR' then
+    begin
+      TrazerJanelaPrincipalFoco;
+      if Trim(AParam) <> '' then
+      begin
+        GerenciadorAbas.AbrirAba(TFormBibliaMens, 'B'#237'blia & Mensagens', Frm);
+        Application.ProcessMessages;
+        if Frm is TFormBibliaMens then
+          TFormBibliaMens(Frm).AbrirReferenciaBiblia(Trim(AParam), True);
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if Acao = 'WMB_PROJETAR' then
+    begin
+      TrazerJanelaPrincipalFoco;
+      IdMsg := StrToIntDef(SplitPipeField(AParam, 0), 0);
+      NumPar := Max(1, StrToIntDef(SplitPipeField(AParam, 1), 1));
+      if (IdMsg > 0) and (dmDados <> nil) and dmDados.cnMestre.Connected then
+      begin
+        qr := TIB_Query.Create(nil);
+        try
+          qr.IB_Connection := dmDados.cnMestre;
+          qr.IB_Transaction := dmDados.IB_Transaction1;
+          qr.SQL.Text :=
+            'SELECT FIRST 1 m.CODIGO, m.TITULO, m.DATA_FORMATADA, m.LOCAL_SERMAO, m.ANO, p.TEXTO ' +
+            'FROM WMB_MENSAGENS m ' +
+            'JOIN WMB_PARAGRAFOS p ON p.ID_MENSAGEM = m.ID_MENSAGEM ' +
+            'WHERE m.ID_MENSAGEM = :ID AND p.NUM_PARAGRAFO = :PAR';
+          qr.ParamByName('ID').AsInteger := IdMsg;
+          qr.ParamByName('PAR').AsInteger := NumPar;
+          qr.Open;
+          if not qr.IsEmpty then
+          begin
+            CodMsg := Trim(qr.FieldByName('CODIGO').AsString);
+            Tit := Trim(qr.FieldByName('TITULO').AsString);
+            DataF := Trim(qr.FieldByName('DATA_FORMATADA').AsString);
+            LocMsg := Trim(qr.FieldByName('LOCAL_SERMAO').AsString);
+            TplId := qr.FieldByName('ANO').AsInteger;
+            if TplId <= 0 then
+              TplId := StrToIntDef(Copy(DataF, 1, 4), 0);
+            TextoPar := Trim(qr.FieldByName('TEXTO').AsString);
+            qr.Close;
+            GerenciadorAbas.AbrirAba(TFormBibliaMens, 'B'#237'blia & Mensagens', Frm);
+            Application.ProcessMessages;
+            if Frm is TFormBibliaMens then
+            begin
+              TFormBibliaMens(Frm).DefinirItemPreview(
+                Format('%s (%s) - '#167'%d', [Tit, DataF, NumPar]),
+                'WMB ' + #149 + ' ' + CodMsg,
+                Tit,
+                TplId,
+                NumPar,
+                TextoPar,
+                IdMsg);
+              TFormBibliaMens(Frm).ProjetarPreviewAtual(False);
+            end;
+          end;
+        finally
+          qr.Free;
+        end;
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+
+    { ---- AGENDA DO CULTO & REFRESH DE DADOS ---- }
+    else if Acao = 'AGENDA_DISPARAR' then
+    begin
+      TrazerJanelaPrincipalFoco;
+      IdAgenda := StrToIntDef(Trim(AParam), 0);
+      if (IdAgenda > 0) and (dmDados <> nil) and dmDados.cnMestre.Connected then
+      begin
+        qr := TIB_Query.Create(nil);
+        try
+          qr.IB_Connection := dmDados.cnMestre;
+          qr.IB_Transaction := dmDados.IB_Transaction1;
+          qr.SQL.Text := 'SELECT FIRST 1 TIPO_MODULO, TITULO, REF_ID, REF_CHAVE FROM AGENDA_CULTO WHERE ID_AGENDA = :ID';
+          qr.ParamByName('ID').AsInteger := IdAgenda;
+          qr.Open;
+          if not qr.IsEmpty then
+          begin
+            TipoMod := UpperCase(Trim(qr.FieldByName('TIPO_MODULO').AsString));
+            Tit := Trim(qr.FieldByName('TITULO').AsString);
+            RefIdVal := qr.FieldByName('REF_ID').AsInteger;
+            RefCh := Trim(qr.FieldByName('REF_CHAVE').AsString);
+            qr.Close;
+
+            if TipoMod = 'HINO' then
+              OnGlobalStudioAction('HINO_ABRIR', IntToStr(RefIdVal) + '|0')
+            else if TipoMod = 'BIBLIA' then
+              OnGlobalStudioAction('BIBLIA_PROJETAR', RefCh)
+            else if TipoMod = 'MENSAGEM' then
+            begin
+              if UpperCase(Copy(RefCh, 1, 7)) = 'ESTUDO:' then
+              begin
+                GerenciadorAbas.AbrirAba(TFormBibliaMens, 'B'#237'blia & Mensagens', Frm);
+                Application.ProcessMessages;
+                if Frm is TFormBibliaMens then
+                  TFormBibliaMens(Frm).AbrirEstudoPorID(RefIdVal, True);
+              end
+              else if Pos(':', RefCh) > 0 then
+                OnGlobalStudioAction('WMB_PROJETAR', IntToStr(RefIdVal) + '|' + Copy(RefCh, Pos(':', RefCh) + 1, 10))
+              else
+                OnGlobalStudioAction('WMB_PROJETAR', IntToStr(RefIdVal) + '|' + RefCh);
+            end
+            else if TipoMod = 'MATERIA' then
+              OnGlobalStudioAction('MATERIA_PROJETAR', IntToStr(RefIdVal))
+            else if TipoMod = 'IMAGEM' then
+              OnGlobalStudioAction('IMG_PROJETAR', RefCh)
+            else if TipoMod = 'DESTAQUE' then
+            begin
+              if RefIdVal > 0 then
+              begin
+                GerenciadorAbas.AbrirAbaMultipla(TFormCadDestaque,
+                  'Destaque: ' + Tit, 'DESTAQUE_' + IntToStr(RefIdVal), Frm);
+                if Frm is TFormCadDestaque then
+                begin
+                  if TFormCadDestaque(Frm).IdDestaque <> RefIdVal then
+                  begin
+                    if (TFormCadDestaque(Frm).IdDestaque > 0) and (not Frm.CloseQuery) then
+                      Exit;
+                    TFormCadDestaque(Frm).CarregarDestaque(RefIdVal);
+                  end;
+                  TFormCadDestaque(Frm).ProjetarLowerThirdOvl3;
+                end;
+              end;
+            end;
+          end;
+        finally
+          qr.Free;
+        end;
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if Acao = 'DB_REFRESH' then
+    begin
+      P0 := LowerCase(Trim(AParam));
+      if (dmDados <> nil) and dmDados.cnMestre.Connected then
+      begin
+        if ((P0 = '') or (P0 = 'hinos')) and dmDados.qrHinos.Active then
+          dmDados.qrHinos.Refresh;
+        if ((P0 = '') or (P0 = 'destaques')) and dmDados.qrDestaques.Active then
+          dmDados.qrDestaques.Refresh;
+        if ((P0 = '') or (P0 = 'operadores')) and dmDados.qrOperadores.Active then
+          dmDados.qrOperadores.Refresh;
+        if (P0 = '') or (P0 = 'materias') then
+        begin
+          if dmDados.qrMaterias.Active then
+            dmDados.qrMaterias.Refresh;
+          for I := 0 to Screen.FormCount - 1 do
+            if Screen.Forms[I] is TFormMaterias then
+              TFormMaterias(Screen.Forms[I]).RecarregarListaRemota;
+        end;
+      end;
+      if (P0 = '') or (P0 = 'agenda') then
+      begin
+        for I := 0 to Screen.FormCount - 1 do
+          if Screen.Forms[I] is TFormAgendaCulto then
+            TFormAgendaCulto(Screen.Forms[I]).Recarregar;
+      end;
+      if (P0 = '') or (P0 = 'cultos_semana') then
+      begin
+        for I := 0 to Screen.FormCount - 1 do
+          if Screen.Forms[I] is TFormHistoricoCulto then
+            TFormHistoricoCulto(Screen.Forms[I]).RecarregarHistorico;
+      end;
+      if (P0 = '') or (P0 = 'estudos') then
+      begin
+        for I := 0 to Screen.FormCount - 1 do
+          if Screen.Forms[I] is TFormBibliaMens then
+            TFormBibliaMens(Screen.Forms[I]).AbrirEstudoPorID(0, False);
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+
+    { ---- ESTUDIO VMIX PRO, MATERIAS SEPARADAS, GT TITLES & PTZ ---- }
+    else if Acao = 'VMIX_ABRIR' then
+    begin
+      TrazerJanelaPrincipalFoco;
+      GerenciadorAbas.AbrirAba(TFormMaterias, 'Mat'#233'rias Separadas', Frm);
+      if Frm is TFormMaterias then
+        TFormMaterias(Frm).GarantirListaCarregadaLeve;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if (Acao = 'MATERIA_PROJETAR') or (Acao = 'MATERIA_CUT') then
+    begin
+      TrazerJanelaPrincipalFoco;
+      RefIdVal := StrToIntDef(Trim(SplitPipeField(AParam, 0)), 0);
+      P2 := Trim(SplitPipeField(AParam, 1));
+      P3 := Trim(SplitPipeField(AParam, 2));
+      GerenciadorAbas.AbrirAba(TFormMaterias, 'Mat'#233'rias Separadas', Frm);
+      if (Frm is TFormMaterias) and (RefIdVal > 0) then
+        TFormMaterias(Frm).ProjetarMateriaPorIDRemoto(RefIdVal, Acao = 'MATERIA_CUT', P2, StrToIntDef(P3, 0));
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if Acao = 'SELECT_PREVIEW' then
+    begin
+      TrazerJanelaPrincipalFoco;
+      RefIdVal := StrToIntDef(Trim(SplitPipeField(AParam, 0)), 0);
+      GerenciadorAbas.AbrirAba(TFormMaterias, 'Mat'#233'rias Separadas', Frm);
+      if (Frm is TFormMaterias) and (RefIdVal > 0) then
+        TFormMaterias(Frm).SelecionarMateriaPorID(RefIdVal, True);
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if Acao = 'GT_TITLE' then
+    begin
+      TrazerJanelaPrincipalFoco;
+      Canal := EnsureRange(StrToIntDef(SplitPipeField(AParam, 0), 3), 1, 4);
+      TplId := StrToIntDef(SplitPipeField(AParam, 1), 0);
+      P2 := SplitPipeField(AParam, 2);
+      P3 := SplitPipeField(AParam, 3);
+      PayloadGt := DefaultGtTitlePayload(gtkLowerThird);
+      if TplId > 0 then
+        CarregarTemplatePorId(TplId, PayloadGt);
+      if Trim(P2) <> '' then
+        PayloadGt.Headline := Trim(P2);
+      PayloadGt.Subhead := Trim(P3);
+      if ProjectionManager.AlternarTituloOverlayGT(Canal, PayloadGt, -1) then
+        RegistrarHistoricoCulto('MATERIA', 'PROJETOU_GT_TITLE',
+          PayloadGt.Headline, 'Overlay ' + IntToStr(Canal) + ' | ' + PayloadGt.Subhead,
+          '', TplId, '');
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if Acao = 'PTZ_CMD' then
+    begin
+      P0 := Trim(SplitPipeField(AParam, 0));
+      TplId := StrToIntDef(P0, 0);
+      if TplId > 0 then
+      begin
+        // Formato camId|cmd|param
+        P0 := UpperCase(Trim(SplitPipeField(AParam, 1)));
+        P1 := Trim(SplitPipeField(AParam, 2));
+        if (P0 = 'PRESET_RECALL') or (P0 = 'PRESET_SAVE') then
+        begin
+          PtzSpeed := 7;
+          PtzSlot := EnsureRange(StrToIntDef(P1, 1), 1, 16);
+        end
+        else
+        begin
+          PtzSpeed := EnsureRange(StrToIntDef(P1, 7), 1, 24);
+          PtzSlot := EnsureRange(StrToIntDef(SplitPipeField(AParam, 3), 0), 0, 16);
+        end;
+      end
+      else
+      begin
+        // Formato legado cmd|speed|slot
+        P0 := UpperCase(P0);
+        PtzSpeed := EnsureRange(StrToIntDef(SplitPipeField(AParam, 1), 7), 1, 24);
+        PtzSlot := EnsureRange(StrToIntDef(SplitPipeField(AParam, 2), 0), 0, 16);
+      end;
+
+      if P0 = 'LEFT' then PtzCmd := ptzPanLeft
+      else if P0 = 'RIGHT' then PtzCmd := ptzPanRight
+      else if P0 = 'UP' then PtzCmd := ptzTiltUp
+      else if P0 = 'DOWN' then PtzCmd := ptzTiltDown
+      else if P0 = 'ZOOM_IN' then PtzCmd := ptzZoomIn
+      else if P0 = 'ZOOM_OUT' then PtzCmd := ptzZoomOut
+      else if P0 = 'HOME' then PtzCmd := ptzHome
+      else if P0 = 'FOCUS' then PtzCmd := ptzFocusAuto
+      else if P0 = 'PRESET_RECALL' then PtzCmd := ptzPresetRecall
+      else if P0 = 'PRESET_SAVE' then PtzCmd := ptzPresetSave
+      else PtzCmd := ptzStop;
+
+      PtzController.ListarCamerasDoBanco(Cams);
+      if Length(Cams) > 0 then
+      begin
+        AchouCam := False;
+        if TplId > 0 then
+        begin
+          for I := 0 to High(Cams) do
+            if Cams[I].IdCamera = TplId then
+            begin
+              PtzController.EnviarComando(Cams[I], PtzCmd, PtzSpeed, PtzSlot, PtzErr);
+              AchouCam := True;
+              Break;
+            end;
+        end;
+        if not AchouCam then
+        begin
+          for I := 0 to High(Cams) do
+            if Cams[I].Ativo then
+            begin
+              PtzController.EnviarComando(Cams[I], PtzCmd, PtzSpeed, PtzSlot, PtzErr);
+              Break;
+            end;
+        end;
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if Acao = 'AUDIO_BUS_GAIN' then
+    begin
+      if AudioMixerEngine <> nil then
+      begin
+        Canal := EnsureRange(StrToIntDef(SplitPipeField(AParam, 0), 0), 0, 4);
+        AudioMixerEngine.SetBusGainDb(TVMixAudioBusId(Canal),
+          EnsureRange(Round(ParseDotFloat(SplitPipeField(AParam, 1), 0.0)), -48, 12));
+        AudioMixerEngine.SalvarBusNoBanco(TVMixAudioBusId(Canal));
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if Acao = 'AUDIO_BUS_MUTE' then
+    begin
+      if AudioMixerEngine <> nil then
+      begin
+        Canal := EnsureRange(StrToIntDef(SplitPipeField(AParam, 0), 0), 0, 4);
+        P1 := UpperCase(Trim(SplitPipeField(AParam, 1)));
+        if P1 = 'TOGGLE' then
+          AudioMixerEngine.SetBusMute(TVMixAudioBusId(Canal),
+            not AudioMixerEngine.GetBus(TVMixAudioBusId(Canal)).Muted)
+        else
+          AudioMixerEngine.SetBusMute(TVMixAudioBusId(Canal), (P1 = '1') or (P1 = 'S') or (P1 = 'TRUE'));
+        AudioMixerEngine.SalvarBusNoBanco(TVMixAudioBusId(Canal));
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+
+    { ---- VISUALIZADOR DE IMAGENS PRO (UPLOAD / LASER / ZOOM / LEGENDA) ---- }
+    else if Acao = 'IMG_SELECIONAR' then
+    begin
+      TrazerJanelaPrincipalFoco;
+      if CaminhoImagemRemotaPermitido(AParam) then
+      begin
+        GerenciadorAbas.AbrirAba(TFormVisualizadorImagens, 'Visualizador de Imagens', Frm);
+        if Frm is TFormVisualizadorImagens then
+          TFormVisualizadorImagens(Frm).AbrirImagemExterna(ExpandFileName(Trim(AParam)), False);
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if Acao = 'IMG_PROJETAR' then
+    begin
+      TrazerJanelaPrincipalFoco;
+      if (Trim(AParam) = '') or CaminhoImagemRemotaPermitido(AParam) then
+      begin
+        GerenciadorAbas.AbrirAba(TFormVisualizadorImagens, 'Visualizador de Imagens', Frm);
+        if Frm is TFormVisualizadorImagens then
+        begin
+          if Trim(AParam) <> '' then
+            TFormVisualizadorImagens(Frm).AbrirImagemExterna(ExpandFileName(Trim(AParam)), True)
+          else
+            TFormVisualizadorImagens(Frm).RemotoProjetarAtual;
+        end;
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end
+    else if (Acao = 'IMG_LASER') or (Acao = 'IMG_ZOOM_PAN') or (Acao = 'IMG_LEGENDA') or
+            (Acao = 'IMG_BLUR') or (Acao = 'IMG_GIRAR') or (Acao = 'IMG_RESET_ZOOM') or
+            (Acao = 'IMG_PARAR') then
+    begin
+      VisImg := nil;
+      for I := 0 to Screen.FormCount - 1 do
+        if Screen.Forms[I] is TFormVisualizadorImagens then
+        begin
+          VisImg := TFormVisualizadorImagens(Screen.Forms[I]);
+          Break;
+        end;
+      if VisImg <> nil then
+      begin
+        if Acao = 'IMG_LASER' then
+          VisImg.RemotoAplicarLaser(
+            SplitPipeField(AParam, 0) = '1',
+            ParseDotFloat(SplitPipeField(AParam, 1), 0.5),
+            ParseDotFloat(SplitPipeField(AParam, 2), 0.5))
+        else if Acao = 'IMG_ZOOM_PAN' then
+          VisImg.RemotoAplicarZoomPan(
+            ParseDotFloat(SplitPipeField(AParam, 0), 1.0),
+            ParseDotFloat(SplitPipeField(AParam, 1), 0.5),
+            ParseDotFloat(SplitPipeField(AParam, 2), 0.5))
+        else if Acao = 'IMG_LEGENDA' then
+          VisImg.RemotoDefinirLegenda(AParam)
+        else if Acao = 'IMG_BLUR' then
+          VisImg.RemotoAlternarAmbientBlur
+        else if Acao = 'IMG_GIRAR' then
+          VisImg.RemotoGirar90
+        else if Acao = 'IMG_RESET_ZOOM' then
+          VisImg.RemotoResetarZoom
+        else if Acao = 'IMG_PARAR' then
+          VisImg.RemotoPararTelao;
+      end;
+      PublicarEstadoTelaoGlobal;
+      Exit;
+    end;
+
+    { ---- ACOES PADRAO DO ESTUDIO VMIX (CUT, TAKE_FADE, SET_TRANSITION, TRANS_SLOT, FULLSCREEN_TOGGLE, FTB, OVERLAY_TOGGLE, REC_TOGGLE) ---- }
+    if (Acao = 'CUT') or (Acao = 'TAKE_FADE') or (Acao = 'TAKE_TRANSITION') or
+       (Acao = 'SET_TRANSITION') or (Acao = 'TRANS_SLOT') or
+       (Acao = 'FULLSCREEN_TOGGLE') or (Acao = 'FULLSCREEN') or
+       (Acao = 'OVERLAY_TOGGLE') or (Acao = 'REC_TOGGLE') then
+    begin
+      TrazerJanelaPrincipalFoco;
+      GerenciadorAbas.AbrirAba(TFormMaterias, 'Mat'#233'rias Separadas', Frm);
+    end;
+    ProjectionManager.DespacharAcaoRemota(AAcao, AParam);
+   except
+     on E: Exception do
+       GravarDesktopTrace('ERR act=' + Acao + ' msg="' + E.Message + '"');
+   end;
+  finally
+    FExecutandoAcaoRemota := WasExecutando;
+    PublicarEstadoTelaoGlobal;
+    if (Acao <> 'IMG_LASER') and (Acao <> 'IMG_ZOOM_PAN') then
+      GravarDesktopTrace('OUT act=' + Acao + ' telao=' + BoolToStr(ProjectionManager.TelaoVisivel, True));
+  end;
 end;
 
 procedure TFormPrincipal.FormDestroy(Sender: TObject);
 begin
-  FTelemetriaGen := -1;
-  FTelemetriaEmAndamento := False;
-  ProjectionManager.UnregisterStudioHandler(nil);
-  WebControllerServer.OnAction := nil;
-  WebControllerServer.Parar;
-  ShortcutsMidiManager.OnExecuteAction := nil;
-  ShortcutsMidiManager.AtivarGlobalHotKeys(False);
-  ShortcutsMidiManager.FecharMidiDevice;
-  if GerenciadorAbas <> nil then
-    GerenciadorAbas.Finalizar;
+  PrepararEncerramento;
 end;
 
 procedure TFormPrincipal.tmrRelogioTimer(Sender: TObject);
 var
   TelaoAtivoAgora: Boolean;
+  SnapApi: TApiMobileDiagSnapshot;
+  IntervaloApi: Integer;
 begin
+  if FEncerrando or Application.Terminated or (csDestroying in ComponentState) then
+    Exit;
   lblHora.Caption := FormatDateTime('dd/mm/yyyy hh:nn:ss', Now);
+
+  // Atualiza KPI da API Mobile em segundo plano (1s iniciando, 3s em operacao normal)
+  if ApiMobileServiceAtivo and HandleAllocated then
+  begin
+    ApiMobileService.ObterSnapshot(SnapApi);
+    if SnapApi.Estado = amsIniciando then
+      IntervaloApi := 1
+    else
+      IntervaloApi := 3;
+    Inc(FTickApiPoll);
+    if FTickApiPoll >= IntervaloApi then
+    begin
+      FTickApiPoll := 0;
+      ApiMobileService.SolicitarSondagemAsync(Handle);
+    end;
+  end;
 
   // Atualiza status visual do Telao imediatamente se mudou
   TelaoAtivoAgora := (FormExibicao <> nil) and FormExibicao.Visible;
+  PublicarEstadoTelaoGlobal;
   if (TelaoAtivoAgora <> FKPIs.TelaoAoVivo) or (Screen.MonitorCount <> FKPIs.QtdMonitores) then
   begin
     AtualizarStatusTelaoInstantaneo;

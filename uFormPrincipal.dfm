@@ -1,8 +1,8 @@
 object FormPrincipal: TFormPrincipal
   Left = 100
   Top = 50
-  Width = 1024
-  Height = 720
+  Width = 1463
+  Height = 879
   Caption = 'Letras Utility - Painel de Controle de Culto | Somente Crer'
   Color = 16579320
   Font.Charset = DEFAULT_CHARSET
@@ -23,7 +23,7 @@ object FormPrincipal: TFormPrincipal
   object pnlHeader: TWebPanel
     Left = 0
     Top = 0
-    Width = 1008
+    Width = 1447
     Height = 85
     Align = alTop
     Color = clWhite
@@ -37,7 +37,7 @@ object FormPrincipal: TFormPrincipal
     TabOrder = 0
     PanelRole = wprTopHeader
     DesignSize = (
-      1008
+      1447
       85)
     object imgLogo: TImage
       Left = 16
@@ -60,11 +60,12 @@ object FormPrincipal: TFormPrincipal
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      ShowAccelChar = False
     end
     object lblAppSub: TWebLabel
       Left = 96
       Top = 44
-      Width = 377
+      Width = 362
       Height = 17
       Caption = 'Igreja Evang'#233'lica Tabern'#225'culo Crist'#227'o '#8226' Somente Crer Uberl'#226'ndia'
       Font.Charset = DEFAULT_CHARSET
@@ -73,9 +74,10 @@ object FormPrincipal: TFormPrincipal
       Font.Name = 'Segoe UI'
       Font.Style = [fsItalic]
       ParentFont = False
+      ShowAccelChar = False
     end
     object lblOperadorInfo: TWebLabel
-      Left = 580
+      Left = 1019
       Top = 20
       Width = 161
       Height = 17
@@ -88,9 +90,10 @@ object FormPrincipal: TFormPrincipal
       Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
+      ShowAccelChar = False
     end
     object lblPerfilInfo: TWebLabel
-      Left = 630
+      Left = 1069
       Top = 44
       Width = 109
       Height = 15
@@ -103,9 +106,10 @@ object FormPrincipal: TFormPrincipal
       Font.Name = 'Segoe UI'
       Font.Style = []
       ParentFont = False
+      ShowAccelChar = False
     end
     object btnFecharAba: TWebButton
-      Left = 760
+      Left = 1199
       Top = 20
       Width = 136
       Height = 42
@@ -122,7 +126,7 @@ object FormPrincipal: TFormPrincipal
       OnClick = btnFecharAbaClick
     end
     object btnLogout: TWebButton
-      Left = 890
+      Left = 1329
       Top = 20
       Width = 122
       Height = 42
@@ -142,7 +146,7 @@ object FormPrincipal: TFormPrincipal
   object tabBarPrincipal: TWebTabBar
     Left = 0
     Top = 85
-    Width = 1008
+    Width = 1447
     Height = 42
     Cursor = crHandPoint
     Font.Charset = DEFAULT_CHARSET
@@ -155,8 +159,8 @@ object FormPrincipal: TFormPrincipal
   object pgcAbas: TPageControl
     Left = 0
     Top = 127
-    Width = 1008
-    Height = 528
+    Width = 1447
+    Height = 677
     ActivePage = tabPrincipal
     Align = alClient
     Font.Charset = DEFAULT_CHARSET
@@ -173,7 +177,7 @@ object FormPrincipal: TFormPrincipal
       object pnlCardDedicatoria: TWebPanel
         Left = 0
         Top = 0
-        Width = 1000
+        Width = 1439
         Height = 122
         Align = alTop
         Color = clWhite
@@ -187,12 +191,12 @@ object FormPrincipal: TFormPrincipal
         TabOrder = 0
         PanelRole = wprSurface
         DesignSize = (
-          1000
+          1439
           122)
         object pnlBordaDedicatoria: TWebPanel
           Left = 16
           Top = 8
-          Width = 968
+          Width = 1407
           Height = 106
           Anchors = [akLeft, akTop, akRight, akBottom]
           Color = clWhite
@@ -207,12 +211,12 @@ object FormPrincipal: TFormPrincipal
           PanelRole = wprAccentLeft
           CornerRadius = 10
           DesignSize = (
-            968
+            1407
             106)
           object lblTagDedicatoria: TWebLabel
             Left = 16
             Top = 10
-            Width = 183
+            Width = 193
             Height = 15
             Caption = 'DEDICAT'#211'RIA & PALAVRA DO DIA:'
             Font.Charset = DEFAULT_CHARSET
@@ -221,11 +225,12 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
           end
           object lblRefDedicatoria: TWebLabel
             Left = 240
             Top = 10
-            Width = 256
+            Width = 695
             Height = 15
             Anchors = [akLeft, akTop, akRight]
             Caption = 'Jo'#227'o 3:16 (Almeida Revista e Corrigida - ARC)'
@@ -235,11 +240,12 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold, fsItalic]
             ParentFont = False
+            ShowAccelChar = False
           end
           object lblTextoDedicatoria: TWebLabel
             Left = 16
             Top = 33
-            Width = 816
+            Width = 1255
             Height = 62
             Anchors = [akLeft, akTop, akRight, akBottom]
             AutoSize = False
@@ -250,10 +256,11 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             WordWrap = True
           end
           object btnProximaMensagem: TWebButton
-            Left = 832
+            Left = 1271
             Top = 30
             Width = 120
             Height = 46
@@ -274,14 +281,14 @@ object FormPrincipal: TFormPrincipal
       object pnlKpiStrip: TWebPanel
         Left = 0
         Top = 122
-        Width = 1000
+        Width = 1439
         Height = 108
         Align = alTop
         Color = 16579320
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWindowText
         Font.Height = -12
-        Font.Name = 'Inter'
+        Font.Name = 'Segoe UI'
         Font.Style = []
         ParentBackground = False
         ParentFont = False
@@ -297,7 +304,7 @@ object FormPrincipal: TFormPrincipal
           Font.Charset = DEFAULT_CHARSET
           Font.Color = clWindowText
           Font.Height = -12
-          Font.Name = 'Inter'
+          Font.Name = 'Segoe UI'
           Font.Style = []
           ParentBackground = False
           ParentFont = False
@@ -327,9 +334,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 9147492
             Font.Height = -11
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirHinosClick
             LabelStyle = wlsCustom
           end
@@ -344,9 +352,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 2758415
             Font.Height = -22
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirHinosClick
             LabelStyle = wlsCustom
           end
@@ -361,9 +370,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 9147492
             Font.Height = -11
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirHinosClick
             LabelStyle = wlsCustom
           end
@@ -378,7 +388,7 @@ object FormPrincipal: TFormPrincipal
           Font.Charset = DEFAULT_CHARSET
           Font.Color = clWindowText
           Font.Height = -12
-          Font.Name = 'Inter'
+          Font.Name = 'Segoe UI'
           Font.Style = []
           ParentBackground = False
           ParentFont = False
@@ -408,9 +418,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 9147492
             Font.Height = -11
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirBibliaClick
             LabelStyle = wlsCustom
           end
@@ -425,9 +436,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 2758415
             Font.Height = -22
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirBibliaClick
             LabelStyle = wlsCustom
           end
@@ -442,9 +454,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 9147492
             Font.Height = -11
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirBibliaClick
             LabelStyle = wlsCustom
           end
@@ -459,7 +472,7 @@ object FormPrincipal: TFormPrincipal
           Font.Charset = DEFAULT_CHARSET
           Font.Color = clWindowText
           Font.Height = -12
-          Font.Name = 'Inter'
+          Font.Name = 'Segoe UI'
           Font.Style = []
           ParentBackground = False
           ParentFont = False
@@ -489,9 +502,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 9147492
             Font.Height = -11
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirMateriasClick
             LabelStyle = wlsCustom
           end
@@ -506,9 +520,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 2758415
             Font.Height = -22
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirMateriasClick
             LabelStyle = wlsCustom
           end
@@ -523,9 +538,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 9147492
             Font.Height = -11
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirMateriasClick
             LabelStyle = wlsCustom
           end
@@ -540,7 +556,7 @@ object FormPrincipal: TFormPrincipal
           Font.Charset = DEFAULT_CHARSET
           Font.Color = clWindowText
           Font.Height = -12
-          Font.Name = 'Inter'
+          Font.Name = 'Segoe UI'
           Font.Style = []
           ParentBackground = False
           ParentFont = False
@@ -570,9 +586,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 9147492
             Font.Height = -11
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirDestaquesClick
             LabelStyle = wlsCustom
           end
@@ -587,9 +604,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 2758415
             Font.Height = -22
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirDestaquesClick
             LabelStyle = wlsCustom
           end
@@ -604,9 +622,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 9147492
             Font.Height = -11
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirDestaquesClick
             LabelStyle = wlsCustom
           end
@@ -621,7 +640,7 @@ object FormPrincipal: TFormPrincipal
           Font.Charset = DEFAULT_CHARSET
           Font.Color = clWindowText
           Font.Height = -12
-          Font.Name = 'Inter'
+          Font.Name = 'Segoe UI'
           Font.Style = []
           ParentBackground = False
           ParentFont = False
@@ -651,9 +670,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 9147492
             Font.Height = -11
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirConfigClick
             LabelStyle = wlsCustom
           end
@@ -668,9 +688,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 2758415
             Font.Height = -22
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirConfigClick
             LabelStyle = wlsCustom
           end
@@ -685,9 +706,10 @@ object FormPrincipal: TFormPrincipal
             Font.Charset = DEFAULT_CHARSET
             Font.Color = 9147492
             Font.Height = -11
-            Font.Name = 'Inter'
+            Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             OnClick = btnAbrirConfigClick
             LabelStyle = wlsCustom
           end
@@ -696,8 +718,8 @@ object FormPrincipal: TFormPrincipal
       object pnlModulos: TWebPanel
         Left = 0
         Top = 230
-        Width = 1000
-        Height = 260
+        Width = 1439
+        Height = 409
         Align = alClient
         Color = 16579320
         Font.Charset = DEFAULT_CHARSET
@@ -740,7 +762,9 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             Layout = tlCenter
+            Visible = False
           end
           object lblTituloHinos: TWebLabel
             Left = 74
@@ -754,6 +778,7 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
           end
           object lblDescHinos: TWebLabel
             Left = 20
@@ -771,6 +796,7 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             WordWrap = True
           end
           object btnAbrirHinos: TWebButton
@@ -821,7 +847,9 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             Layout = tlCenter
+            Visible = False
           end
           object lblTituloMaterias: TWebLabel
             Left = 74
@@ -835,6 +863,7 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
           end
           object lblDescMaterias: TWebLabel
             Left = 20
@@ -851,6 +880,7 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             WordWrap = True
           end
           object btnAbrirMaterias: TWebButton
@@ -901,7 +931,9 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             Layout = tlCenter
+            Visible = False
           end
           object lblTituloDestaques: TWebLabel
             Left = 74
@@ -915,6 +947,7 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
           end
           object lblDescDestaques: TWebLabel
             Left = 20
@@ -931,6 +964,7 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             WordWrap = True
           end
           object btnAbrirDestaques: TWebButton
@@ -981,7 +1015,9 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             Layout = tlCenter
+            Visible = False
           end
           object lblTituloConfig: TWebLabel
             Left = 74
@@ -995,6 +1031,7 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
           end
           object lblDescConfig: TWebLabel
             Left = 20
@@ -1011,6 +1048,7 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             WordWrap = True
           end
           object btnAbrirConfig: TWebButton
@@ -1061,7 +1099,9 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
             Layout = tlCenter
+            Visible = False
           end
           object lblTituloBiblia: TWebLabel
             Left = 74
@@ -1075,6 +1115,7 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = [fsBold]
             ParentFont = False
+            ShowAccelChar = False
           end
           object lblDescBiblia: TWebLabel
             Left = 20
@@ -1092,6 +1133,7 @@ object FormPrincipal: TFormPrincipal
             Font.Name = 'Segoe UI'
             Font.Style = []
             ParentFont = False
+            ShowAccelChar = False
             WordWrap = True
           end
           object btnAbrirBiblia: TWebButton
@@ -1116,22 +1158,22 @@ object FormPrincipal: TFormPrincipal
   end
   object pnlStatus: TWebPanel
     Left = 0
-    Top = 645
-    Width = 1008
+    Top = 804
+    Width = 1447
     Height = 36
     Align = alBottom
     Color = clWhite
     Font.Charset = DEFAULT_CHARSET
     Font.Color = clWindowText
     Font.Height = -11
-    Font.Name = 'Inter'
+    Font.Name = 'Segoe UI'
     Font.Style = []
     ParentBackground = False
     ParentFont = False
     TabOrder = 2
     PanelRole = wprStatusBar
     DesignSize = (
-      1008
+      1447
       36)
     object pbStatusPills: TPaintBox
       Left = 12
@@ -1143,8 +1185,25 @@ object FormPrincipal: TFormPrincipal
       OnClick = btnAtualizarStatusClick
       OnPaint = pbStatusPillsPaint
     end
+    object lblHora: TWebLabel
+      Left = 1331
+      Top = 10
+      Width = 103
+      Height = 13
+      Alignment = taRightJustify
+      Anchors = [akTop, akRight]
+      Caption = '02/11/2026 00:00:00'
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = 9147492
+      Font.Height = -11
+      Font.Name = 'Segoe UI'
+      Font.Style = [fsBold]
+      ParentFont = False
+      ShowAccelChar = False
+      LabelStyle = wlsCustom
+    end
     object btnAtualizarStatus: TWebButton
-      Left = 810
+      Left = 1249
       Top = 6
       Width = 88
       Height = 24
@@ -1155,27 +1214,11 @@ object FormPrincipal: TFormPrincipal
       Font.Charset = DEFAULT_CHARSET
       Font.Color = clWindowText
       Font.Height = -11
-      Font.Name = 'Inter'
+      Font.Name = 'Segoe UI'
       Font.Style = [fsBold]
       ParentFont = False
       TabOrder = 0
       OnClick = btnAtualizarStatusClick
-    end
-    object lblHora: TWebLabel
-      Left = 892
-      Top = 10
-      Width = 103
-      Height = 15
-      Alignment = taRightJustify
-      Anchors = [akTop, akRight]
-      Caption = '02/11/2026 00:00:00'
-      Font.Charset = DEFAULT_CHARSET
-      Font.Color = 9147492
-      Font.Height = -11
-      Font.Name = 'Inter'
-      Font.Style = [fsBold]
-      ParentFont = False
-      LabelStyle = wlsCustom
     end
   end
   object tmrRelogio: TTimer

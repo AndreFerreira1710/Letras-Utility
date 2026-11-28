@@ -22,14 +22,36 @@ procedure ExecutarDialogoMultiView;
 procedure ExecutarDialogoPresetsCulto(const AOnRecarregarDeck: TNotifyEvent);
 procedure ExecutarDialogoPtzEControle(const ANotifyHwnd: HWND = 0);
 procedure ExecutarDialogoConfigAvancadaVMix;
+function ExecutarDialogoInputSettingsVMix(AIdMateria: Integer; const ATitulo, ATipo, ACaminho: string;
+  out AChanged: Boolean): Boolean;
+function ExecutarDialogoAddInputVMix(out ASubTipo, ASpec, ATitulo: string): Boolean;
+function ObterUltimoBrowserCfgAddInput(out ACfg: TInputBrowserCfg): Boolean;
+function ExecutarDialogoReplayVMix(const ACaminhoAtual: string; out APlayFile: string;
+  out ASpeedPct: Integer): Boolean;
+procedure ExecutarDialogoOverlayConfig(const ANotifyHwnd: HWND = 0);
+procedure ExecutarDialogoClocksStats(const ACpuPct, ARenderMs, AFps: Double;
+  const AAudioInfo, AStreamInfo: string);
 function ObterIPLocalLAN: string;
 
 implementation
 
 uses
-  udmDados, uAudioMixer, uCaptureDevice, uGtTitler, uTransicao,
+  IniFiles, udmDados, uAudioMixer, uCaptureDevice, uGtTitler, uTransicao,
   uStreamRecorder, uNdiOmtBridge, uWebController, uShortcutsMidi,
-  uPtzControl, uFormExibicao;
+  uPtzControl, uFormExibicao, uFormMaterias, uMediaNetCache, uProjectionManager, uWebBrowserEngine;
+
+var
+  G_LastAddInputHasBrowser: Boolean = False;
+  G_LastAddInputBrowserCfg: TInputBrowserCfg;
+
+function ObterUltimoBrowserCfgAddInput(out ACfg: TInputBrowserCfg): Boolean;
+begin
+  Result := G_LastAddInputHasBrowser;
+  if Result then
+    ACfg := G_LastAddInputBrowserCfg
+  else
+    ACfg := DefaultInputProProfile(0).Browser;
+end;
 
 const
   CLR_STUDIO_BG      = $00180D09; // RGB(9, 13, 24)
@@ -489,16 +511,24 @@ type
     edtDsRef: TWebEdit;
     edtJsonTit: TWebEdit;
     edtJsonSub: TWebEdit;
+    chkAutoRefresh: TWebToggle;
+    edtRefreshSec: TWebEdit;
     edtTimerMin: TWebEdit;
     pbPreview: TPaintBox;
     tmrPrev: TTimer;
     TimerPreviewSec: Integer;
     TimerPrevRunning: Boolean;
     TickerPrevPx: Double;
+    CurrentBindingId: Integer;
+    LastAutoRefreshTick: DWORD;
     CurrentPayload: TGtTitlePayload;
     procedure TemplateClick(Sender: TObject);
     procedure FieldsChange(Sender: TObject);
     procedure BuscarDataSourceClick(Sender: TObject);
+    procedure PuxarAtivoClick(Sender: TObject);
+    procedure CarregarBindingDoTemplate(AIdTpl: Integer);
+    procedure SalvarBindingClick(Sender: TObject);
+    procedure ExcluirBindingClick(Sender: TObject);
     procedure TimerStartClick(Sender: TObject);
     procedure TimerResetClick(Sender: TObject);
     procedure PaintPreview(Sender: TObject);
@@ -521,6 +551,123 @@ begin
   CurrentPayload.TimerRunning := TimerPrevRunning;
 end;
 
+procedure TDlgTitulosGC.CarregarBindingDoTemplate(AIdTpl: Integer);
+var
+  qr: TIB_Query;
+  Idx: Integer;
+begin
+  CurrentBindingId := 0;
+  if (AIdTpl <= 0) or (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+  qr := TIB_Query.Create(nil);
+  try
+    qr.IB_Connection := dmDados.cnMestre;
+    qr.IB_Transaction := dmDados.IB_Transaction1;
+    qr.SQL.Text :=
+      'SELECT FIRST 1 ID_BINDING, FONTE_TIPO, CAMINHO_OU_URL, CAMPO_TITULO, ' +
+      '       CAMPO_SUBTITULO, INTERVALO_MS, ATIVO ' +
+      'FROM TITULOS_DATA_BINDING WHERE ID_TEMPLATE = :IDT ORDER BY ID_BINDING DESC';
+    qr.ParamByName('IDT').AsInteger := AIdTpl;
+    try
+      qr.Open;
+      if not qr.Eof then
+      begin
+        CurrentBindingId := qr.FieldByName('ID_BINDING').AsInteger;
+        Idx := cboDsTipo.Items.IndexOf(UpperCase(Trim(qr.FieldByName('FONTE_TIPO').AsString)));
+        if Idx >= 0 then cboDsTipo.ItemIndex := Idx;
+        edtDsRef.Text := qr.FieldByName('CAMINHO_OU_URL').AsString;
+        edtJsonTit.Text := qr.FieldByName('CAMPO_TITULO').AsString;
+        edtJsonSub.Text := qr.FieldByName('CAMPO_SUBTITULO').AsString;
+        edtRefreshSec.Text := IntToStr(EnsureRange(qr.FieldByName('INTERVALO_MS').AsInteger div 1000, 2, 3600));
+        chkAutoRefresh.Checked := UpperCase(Trim(qr.FieldByName('ATIVO').AsString)) = 'S';
+      end
+      else
+        chkAutoRefresh.Checked := False;
+      qr.Close;
+    except
+    end;
+  finally
+    qr.Free;
+  end;
+end;
+
+procedure TDlgTitulosGC.SalvarBindingClick(Sender: TObject);
+var
+  qr: TIB_Query;
+  IdTpl, IntMs: Integer;
+begin
+  if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+  if lstTemplates.ItemIndex >= 0 then
+    IdTpl := StrToIntDef(TemplateIds[lstTemplates.ItemIndex], CurrentPayload.TemplateId)
+  else
+    IdTpl := CurrentPayload.TemplateId;
+  if IdTpl <= 0 then IdTpl := 1;
+  IntMs := EnsureRange(StrToIntDef(edtRefreshSec.Text, 5), 2, 3600) * 1000;
+
+  qr := TIB_Query.Create(nil);
+  try
+    qr.IB_Connection := dmDados.cnMestre;
+    qr.IB_Transaction := dmDados.IB_Transaction1;
+    try
+      if CurrentBindingId <= 0 then
+      begin
+        CurrentBindingId := dmDados.ObterProximoID('GEN_TITULOS_DATA_BINDING_ID');
+        qr.SQL.Text :=
+          'INSERT INTO TITULOS_DATA_BINDING (ID_BINDING, ID_TEMPLATE, FONTE_TIPO, CAMINHO_OU_URL, ' +
+          '  CAMPO_CHAVE, CAMPO_TITULO, CAMPO_SUBTITULO, INTERVALO_MS, ATIVO, ULTIMO_VALOR) ' +
+          'VALUES (:IDB, :IDT, :FT, :URL, '''', :CT, :CS, :INTV, :AT, :UV)';
+      end
+      else
+      begin
+        qr.SQL.Text :=
+          'UPDATE TITULOS_DATA_BINDING SET ID_TEMPLATE = :IDT, FONTE_TIPO = :FT, CAMINHO_OU_URL = :URL, ' +
+          '  CAMPO_TITULO = :CT, CAMPO_SUBTITULO = :CS, INTERVALO_MS = :INTV, ATIVO = :AT, ULTIMO_VALOR = :UV ' +
+          'WHERE ID_BINDING = :IDB';
+      end;
+      qr.ParamByName('IDB').AsInteger := CurrentBindingId;
+      qr.ParamByName('IDT').AsInteger := IdTpl;
+      qr.ParamByName('FT').AsString := Copy(UpperCase(Trim(cboDsTipo.Text)), 1, 20);
+      qr.ParamByName('URL').AsString := Copy(Trim(edtDsRef.Text), 1, 500);
+      qr.ParamByName('CT').AsString := Copy(Trim(edtJsonTit.Text), 1, 80);
+      qr.ParamByName('CS').AsString := Copy(Trim(edtJsonSub.Text), 1, 80);
+      qr.ParamByName('INTV').AsInteger := IntMs;
+      if chkAutoRefresh.Checked then qr.ParamByName('AT').AsString := 'S' else qr.ParamByName('AT').AsString := 'N';
+      qr.ParamByName('UV').AsString := Copy(Trim(edtHeadline.Text), 1, 500);
+      qr.ExecSQL;
+      dmDados.IB_Transaction1.CommitRetaining;
+      WebSucesso('Vinculo DataSource salvo com sucesso.');
+    except
+      on E: Exception do
+        WebErro('Erro ao salvar DataBinding GT: ' + E.Message);
+    end;
+  finally
+    qr.Free;
+  end;
+end;
+
+procedure TDlgTitulosGC.ExcluirBindingClick(Sender: TObject);
+var
+  qr: TIB_Query;
+begin
+  if (CurrentBindingId <= 0) or (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+  qr := TIB_Query.Create(nil);
+  try
+    qr.IB_Connection := dmDados.cnMestre;
+    qr.IB_Transaction := dmDados.IB_Transaction1;
+    try
+      qr.SQL.Text := 'DELETE FROM TITULOS_DATA_BINDING WHERE ID_BINDING = :IDB';
+      qr.ParamByName('IDB').AsInteger := CurrentBindingId;
+      qr.ExecSQL;
+      dmDados.IB_Transaction1.CommitRetaining;
+      CurrentBindingId := 0;
+      chkAutoRefresh.Checked := False;
+      WebSucesso('Vinculo DataSource removido.');
+    except
+    end;
+  finally
+    qr.Free;
+  end;
+end;
+
 procedure TDlgTitulosGC.TemplateClick(Sender: TObject);
 var
   IdTpl: Integer;
@@ -532,6 +679,7 @@ begin
     cboTipo.ItemIndex := Ord(CurrentPayload.Kind);
     cboAnim.ItemIndex := Ord(CurrentPayload.AnimStyle);
     if Trim(edtHeadline.Text) = '' then edtHeadline.Text := CurrentPayload.Headline;
+    CarregarBindingDoTemplate(IdTpl);
     pbPreview.Invalidate;
   end;
 end;
@@ -545,7 +693,9 @@ end;
 procedure TDlgTitulosGC.BuscarDataSourceClick(Sender: TObject);
 var
   DsTipo, H, S, B: string;
+  Silent: Boolean;
 begin
+  Silent := (Sender = nil);
   DsTipo := UpperCase(Trim(cboDsTipo.Text));
   H := '';
   S := '';
@@ -562,7 +712,7 @@ begin
       SyncPayloadFromUI;
       pbPreview.Invalidate;
     end
-    else
+    else if not Silent then
       WebAlerta('Nenhum registro encontrado no banco para a busca "' + edtDsRef.Text + '".');
   end
   else if DsTipo = 'TEXTO_TXT' then
@@ -574,7 +724,7 @@ begin
       SyncPayloadFromUI;
       pbPreview.Invalidate;
     end
-    else
+    else if not Silent then
       WebAlerta('Nao foi possivel ler o arquivo TXT: ' + edtDsRef.Text);
   end
   else if (DsTipo = 'JSON_URL') or (DsTipo = 'RSS_URL') then
@@ -586,9 +736,17 @@ begin
       SyncPayloadFromUI;
       pbPreview.Invalidate;
     end
-    else
+    else if not Silent then
       WebAlerta('Falha ao consultar URL DataSource: ' + edtDsRef.Text);
   end;
+end;
+
+procedure TDlgTitulosGC.PuxarAtivoClick(Sender: TObject);
+begin
+  if SameText(Trim(cboDsTipo.Text), 'MANUAL') then
+    cboDsTipo.ItemIndex := 3; // HINOS / Ativo
+  edtDsRef.Text := '@ATIVO';
+  BuscarDataSourceClick(Sender);
 end;
 
 procedure TDlgTitulosGC.TimerStartClick(Sender: TObject);
@@ -609,6 +767,9 @@ begin
 end;
 
 procedure TDlgTitulosGC.TimerTick(Sender: TObject);
+var
+  Canal: Integer;
+  IntMs: DWORD;
 begin
   if CurrentPayload.Kind = gtkTicker then
   begin
@@ -619,6 +780,21 @@ begin
   begin
     if TimerPreviewSec > 0 then Dec(TimerPreviewSec);
     pbPreview.Invalidate;
+  end;
+
+  if (chkAutoRefresh <> nil) and chkAutoRefresh.Checked and
+     (not SameText(Trim(cboDsTipo.Text), 'MANUAL')) then
+  begin
+    IntMs := DWORD(EnsureRange(StrToIntDef(edtRefreshSec.Text, 5), 2, 3600) * 1000);
+    if DWORD(GetTickCount - LastAutoRefreshTick) >= IntMs then
+    begin
+      LastAutoRefreshTick := GetTickCount;
+      BuscarDataSourceClick(nil);
+      Canal := cboCanal.ItemIndex + 1;
+      if (Canal >= 1) and (Canal <= 4) and (FormExibicao <> nil) and
+         FormExibicao.OverlayCanalAtivo(Canal) then
+        FormExibicao.ExibirTituloOverlayGT(Canal, CurrentPayload);
+    end;
   end;
 end;
 
@@ -644,15 +820,24 @@ procedure TDlgTitulosGC.EnviarLiveClick(Sender: TObject);
 var
   Canal: Integer;
 begin
-  if FormExibicao = nil then
+  SyncPayloadFromUI;
+  Canal := cboCanal.ItemIndex + 1;
+  if (Canal < 1) or (Canal > 4) then Canal := 3;
+  if ProjectionManagerAtivo then
+  begin
+    if (FormExibicao <> nil) and FormExibicao.OverlayCanalAtivo(Canal) and
+       SameText(FormExibicao.TituloOverlayCanal(Canal), CurrentPayload.Headline) then
+      FormExibicao.ExibirTituloOverlayGT(Canal, CurrentPayload)
+    else
+      ProjectionManager.AlternarTituloOverlayGT(Canal, CurrentPayload);
+  end
+  else if FormExibicao <> nil then
+    FormExibicao.ExibirTituloOverlayGT(Canal, CurrentPayload)
+  else
   begin
     WebErro('Janela de exibicao nao inicializada.');
     Exit;
   end;
-  SyncPayloadFromUI;
-  Canal := cboCanal.ItemIndex + 1;
-  if (Canal < 1) or (Canal > 4) then Canal := 3;
-  FormExibicao.ExibirTituloOverlayGT(Canal, CurrentPayload);
   WebSucesso(Format('Titulo GC enviado ao ar no Canal Overlay %d.', [Canal]));
 end;
 
@@ -660,10 +845,12 @@ procedure TDlgTitulosGC.DesligarCanalClick(Sender: TObject);
 var
   Canal: Integer;
 begin
-  if FormExibicao = nil then Exit;
   Canal := cboCanal.ItemIndex + 1;
   if (Canal < 1) or (Canal > 4) then Canal := 3;
-  FormExibicao.DesativarOverlayCanal(Canal);
+  if ProjectionManagerAtivo then
+    ProjectionManager.DesativarOverlay(Canal)
+  else if FormExibicao <> nil then
+    FormExibicao.DesativarOverlayCanal(Canal);
 end;
 
 procedure TDlgTitulosGC.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -687,13 +874,15 @@ begin
     D.TimerPreviewSec := 300;
     D.TimerPrevRunning := False;
     D.TickerPrevPx := 0.0;
+    D.CurrentBindingId := 0;
+    D.LastAutoRefreshTick := GetTickCount;
 
-    D.Frm := CreateStudioForm('Editor de Titulos Dinamicos GT & DataSources (Overlay GC)', 980, 560, Hdr);
+    D.Frm := CreateStudioForm('Editor de Titulos Dinamicos GT & DataSources (Overlay GC)', 980, 602, Hdr);
     D.Frm.OnKeyDown := D.FormKeyDown;
     try
-      PnlLeft  := CreateStudioPanel(D.Frm, D.Frm, 14, 64, 240, 442, wprDarkPreview);
-      PnlMid   := CreateStudioPanel(D.Frm, D.Frm, 264, 64, 372, 442, wprDarkPreview);
-      PnlRight := CreateStudioPanel(D.Frm, D.Frm, 646, 64, 320, 442, wprDarkPreview);
+      PnlLeft  := CreateStudioPanel(D.Frm, D.Frm, 14, 64, 240, 484, wprDarkPreview);
+      PnlMid   := CreateStudioPanel(D.Frm, D.Frm, 264, 64, 372, 484, wprDarkPreview);
+      PnlRight := CreateStudioPanel(D.Frm, D.Frm, 646, 64, 320, 484, wprDarkPreview);
 
       CreateStudioLabel(D.Frm, PnlLeft, 12, 12, 210, 'TEMPLATES DO BANCO (GT)', SColorSky, 8, True);
       D.lstTemplates := CreateDarkListBox(D.Frm, PnlLeft, 12, 32, 216, 260);
@@ -746,24 +935,30 @@ begin
       D.edtJsonTit := CreateStudioEdit(D.Frm, PnlMid, 12, 264, 170, 'title');
       D.edtJsonSub := CreateStudioEdit(D.Frm, PnlMid, 192, 264, 168, 'subtitle');
 
-      CreateStudioBtn(D.Frm, PnlMid, 12, 302, 348, 32, 'Buscar / Preencher do DataSource', wbsPrimary, D.BuscarDataSourceClick);
+      CreateStudioBtn(D.Frm, PnlMid, 12, 300, 214, 30, 'Buscar DataSource', wbsPrimary, D.BuscarDataSourceClick);
+      CreateStudioBtn(D.Frm, PnlMid, 232, 300, 128, 30, '1-Clique: Ativo', wbsSuccess, D.PuxarAtivoClick);
 
-      CreateStudioLabel(D.Frm, PnlMid, 12, 348, 340, 'CRONOMETRO / TIMER REGRESSIVO', SColorAmber, 8, True);
-      CreateStudioLabel(D.Frm, PnlMid, 12, 368, 70, 'Minutos:', SColorMuted, 8, False);
-      D.edtTimerMin := CreateStudioEdit(D.Frm, PnlMid, 72, 364, 60, '5');
-      CreateStudioBtn(D.Frm, PnlMid, 140, 362, 114, 30, 'Iniciar/Pausar', wbsWarning, D.TimerStartClick);
-      CreateStudioBtn(D.Frm, PnlMid, 260, 362, 100, 30, 'Zerar', wbsDarkSlate, D.TimerResetClick);
+      D.chkAutoRefresh := CreateStudioToggle(D.Frm, PnlMid, 12, 338, 126, 'Auto-Sync (s):', False);
+      D.edtRefreshSec := CreateStudioEdit(D.Frm, PnlMid, 140, 336, 44, '5');
+      CreateStudioBtn(D.Frm, PnlMid, 190, 336, 98, 28, 'Salvar Bind', wbsDarkSlate, D.SalvarBindingClick);
+      CreateStudioBtn(D.Frm, PnlMid, 294, 336, 66, 28, 'Excluir', wbsDarkDanger, D.ExcluirBindingClick);
+
+      CreateStudioLabel(D.Frm, PnlMid, 12, 378, 340, 'CRONOMETRO / TIMER REGRESSIVO', SColorAmber, 8, True);
+      CreateStudioLabel(D.Frm, PnlMid, 12, 400, 70, 'Minutos:', SColorMuted, 8, False);
+      D.edtTimerMin := CreateStudioEdit(D.Frm, PnlMid, 72, 396, 60, '5');
+      CreateStudioBtn(D.Frm, PnlMid, 140, 394, 114, 30, 'Iniciar/Pausar', wbsWarning, D.TimerStartClick);
+      CreateStudioBtn(D.Frm, PnlMid, 260, 394, 100, 30, 'Zerar', wbsDarkSlate, D.TimerResetClick);
 
       // Coluna Direita: Preview + Botoes ao Vivo
       CreateStudioLabel(D.Frm, PnlRight, 12, 12, 290, 'PREVIEW GDI+ 32BPP ALPHA', SColorSky, 8, True);
       D.pbPreview := TPaintBox.Create(D.Frm);
       D.pbPreview.Parent := PnlRight;
-      D.pbPreview.SetBounds(12, 34, 296, 290);
+      D.pbPreview.SetBounds(12, 34, 296, 326);
       D.pbPreview.OnPaint := D.PaintPreview;
 
-      CreateStudioBtn(D.Frm, PnlRight, 12, 340, 296, 38, 'Enviar para Overlay (Live)', wbsSuccess, D.EnviarLiveClick);
-      CreateStudioBtn(D.Frm, PnlRight, 12, 386, 296, 36, 'Desligar Canal Overlay', wbsDarkDanger, D.DesligarCanalClick);
-      CreateStudioBtn(D.Frm, D.Frm, 846, 514, 120, 34, 'Fechar', wbsDarkSlate).ModalResult := mrCancel;
+      CreateStudioBtn(D.Frm, PnlRight, 12, 378, 296, 38, 'Enviar para Overlay (Live)', wbsSuccess, D.EnviarLiveClick);
+      CreateStudioBtn(D.Frm, PnlRight, 12, 424, 296, 36, 'Desligar Canal Overlay', wbsDarkDanger, D.DesligarCanalClick);
+      CreateStudioBtn(D.Frm, D.Frm, 846, 556, 120, 34, 'Fechar', wbsDarkSlate).ModalResult := mrCancel;
 
       D.tmrPrev := TTimer.Create(D.Frm);
       D.tmrPrev.Interval := 1000;
@@ -847,6 +1042,8 @@ begin
   edtFolder.Text := Perfis[I].RecordFolder;
   Idx := cboFmt.Items.IndexOf(LowerCase(Perfis[I].RecordFormat));
   if Idx >= 0 then cboFmt.ItemIndex := Idx else cboFmt.ItemIndex := 0;
+  Idx := cboHw.Items.IndexOf(LowerCase(Trim(Perfis[I].HwEncoder)));
+  if Idx >= 0 then cboHw.ItemIndex := Idx;
 end;
 
 procedure TDlgStreamRec.FormToPerfil(var P: TStreamProfileInfo);
@@ -869,6 +1066,7 @@ begin
   P.Largura := StrToIntDef(edtLarg.Text, 1920);
   P.Altura := StrToIntDef(edtAlt.Text, 1080);
   P.PresetEncoder := Trim(cboPreset.Text);
+  P.HwEncoder := Trim(cboHw.Text);
   P.RecordFolder := Trim(edtFolder.Text);
   P.RecordFormat := Trim(cboFmt.Text);
   P.Ativo := True;
@@ -892,9 +1090,15 @@ end;
 procedure TDlgStreamRec.SalvarPerfilClick(Sender: TObject);
 var
   P: TStreamProfileInfo;
+  AudSel: string;
 begin
   FormToPerfil(P);
   G_VMixCfg.StreamHwEncoder := Trim(cboHw.Text);
+  AudSel := Trim(cboAudioDev.Text);
+  if SameText(AudSel, '(Silencio / anullsrc)') then
+    G_VMixCfg.StreamAudioDevice := 'NONE'
+  else
+    G_VMixCfg.StreamAudioDevice := AudSel;
   G_VMixCfg.RecordFolder := P.RecordFolder;
   G_VMixCfg.RecordFormat := P.RecordFormat;
   dmDados.SalvarConfigVMixIni;
@@ -948,7 +1152,14 @@ begin
   G_VMixCfg.StreamHwEncoder := Trim(cboHw.Text);
   AudioDev := Trim(cboAudioDev.Text);
   if SameText(AudioDev, '(Silencio / anullsrc)') then
+  begin
     AudioDev := '';
+    G_VMixCfg.StreamAudioDevice := 'NONE';
+  end
+  else
+    G_VMixCfg.StreamAudioDevice := AudioDev;
+  if dmDados <> nil then
+    dmDados.SalvarConfigVMixIni;
 
   if StreamRecorderEngine.IniciarGravacaoOuStream(P, MonitorIdx, AudioDev, chkDualRec.Checked) then
   begin
@@ -1005,6 +1216,7 @@ var
   D: TDlgStreamRec;
   Hdr, PnlLeft, PnlRight, PnlTel: TWebPanel;
   CapDevs: TWasapiDeviceArray;
+  MicDevs: TCaptureDeviceArray;
   I, Idx: Integer;
 begin
   D := TDlgStreamRec.Create;
@@ -1069,10 +1281,26 @@ begin
       CreateStudioLabel(D.Frm, PnlRight, 14, 240, 360, 'DISPOSITIVO DE AUDIO DSHOW (CAPTURA AO VIVO)', SColorMuted, 8, True);
       D.cboAudioDev := CreateStudioCombo(D.Frm, PnlRight, 14, 258, 360);
       D.cboAudioDev.Items.Add('(Silencio / anullsrc)');
+      ListarMicrofonesDirectShow(MicDevs);
+      for I := 0 to High(MicDevs) do
+        if D.cboAudioDev.Items.IndexOf(MicDevs[I].FriendlyName) < 0 then
+          D.cboAudioDev.Items.Add(MicDevs[I].FriendlyName);
       AudioMixerEngine.ListarDispositivos(True, CapDevs);
       for I := 0 to High(CapDevs) do
-        D.cboAudioDev.Items.Add(CapDevs[I].FriendlyName);
-      D.cboAudioDev.ItemIndex := 0;
+        if D.cboAudioDev.Items.IndexOf(CapDevs[I].FriendlyName) < 0 then
+          D.cboAudioDev.Items.Add(CapDevs[I].FriendlyName);
+      if SameText(Trim(G_VMixCfg.StreamAudioDevice), 'NONE') then
+        D.cboAudioDev.ItemIndex := 0
+      else
+      begin
+        Idx := D.cboAudioDev.Items.IndexOf(Trim(G_VMixCfg.StreamAudioDevice));
+        if Idx >= 0 then
+          D.cboAudioDev.ItemIndex := Idx
+        else if D.cboAudioDev.Items.Count > 1 then
+          D.cboAudioDev.ItemIndex := 1
+        else
+          D.cboAudioDev.ItemIndex := 0;
+      end;
 
       D.chkDualRec := CreateStudioToggle(D.Frm, PnlRight, 388, 260, 240, 'Gravar MP4 Local Simultaneo (tee)', True);
 
@@ -1115,16 +1343,24 @@ type
   public
     Frm: TForm;
     Preset: TMultiViewPreset;
+    ActivePresetId: Integer;
+    PresetMvIds: TStringList;
     MatIds: array of Integer;
     MatTitulos: array of string;
     MatCaminhos: array of string;
     MatTipos: array of string;
+    cboPresetMv: TWebComboBox;
+    edtPresetNomeMv: TWebEdit;
     cboSlot: TWebComboBox;
     chkVisivel, chkChroma: TWebToggle;
     cboInput, cboChromaCor: TWebComboBox;
     edtX, edtY, edtW, edtH, edtCropL, edtCropT, edtTol: TWebEdit;
     pbSchema: TPaintBox;
     FLoadingUI: Boolean;
+    procedure RecarregarListaPresetsMv(ASelectId: Integer = 0);
+    procedure PresetMvChanged(Sender: TObject);
+    procedure NovoPresetClick(Sender: TObject);
+    procedure ExcluirPresetClick(Sender: TObject);
     procedure CarregarMaterias;
     procedure SlotToUI;
     procedure UIToSlot(Sender: TObject);
@@ -1291,49 +1527,156 @@ var
   Legs: array[0..VMIX_MULTIVIEW_MAX_LAYERS - 1] of string;
   I, J: Integer;
 begin
+  for I := 0 to VMIX_MULTIVIEW_MAX_LAYERS - 1 do
+    DummyBmps[I] := nil;
   Bmp := TBitmap.Create;
   try
     Bmp.Width := Max(32, pbSchema.Width);
     Bmp.Height := Max(32, pbSchema.Height);
     for I := 0 to VMIX_MULTIVIEW_MAX_LAYERS - 1 do
     begin
-      DummyBmps[I] := nil;
       Legs[I] := Format('Camada %d', [I + 1]);
       for J := 0 to High(MatIds) do
         if MatIds[J] = Preset[I].InputId then
         begin
           Legs[I] := Format('L%d: %s', [I + 1, Copy(MatTitulos[J], 1, 22)]);
+          if Preset[I].Enabled and (FormMaterias <> nil) then
+          begin
+            DummyBmps[I] := TBitmap.Create;
+            if not FormMaterias.CopiarAmostraEntradaParaBitmap(MatIds[J], MatCaminhos[J], MatTipos[J], DummyBmps[I]) then
+              FreeAndNil(DummyBmps[I]);
+          end;
           Break;
         end;
     end;
     TMultiViewCompositor.RenderizarParaBitmap(Bmp, Preset, DummyBmps, Legs);
     pbSchema.Canvas.Draw(0, 0, Bmp);
   finally
+    for I := 0 to VMIX_MULTIVIEW_MAX_LAYERS - 1 do
+      FreeAndNil(DummyBmps[I]);
     Bmp.Free;
   end;
 end;
 
+function ExtrairNomePresetMultiView(const AItemText: string): string;
+var
+  P: Integer;
+begin
+  P := Pos(' - ', AItemText);
+  if P > 0 then
+    Result := Trim(Copy(AItemText, P + 3, MaxInt))
+  else
+    Result := Trim(AItemText);
+end;
+
+procedure TDlgMultiView.RecarregarListaPresetsMv(ASelectId: Integer);
+var
+  AlvoId, I, FoundIdx: Integer;
+begin
+  if (cboPresetMv = nil) or (PresetMvIds = nil) then Exit;
+  AlvoId := ASelectId;
+  if AlvoId <= 0 then
+    AlvoId := Max(1, ActivePresetId);
+
+  FLoadingUI := True;
+  try
+    TMultiViewCompositor.ListarPresetsNoBanco(cboPresetMv.Items, PresetMvIds);
+    if cboPresetMv.Items.Count = 0 then
+    begin
+      cboPresetMv.Items.Add('#1 - MultiView Padrao');
+      PresetMvIds.Add('1');
+    end;
+    FoundIdx := 0;
+    for I := 0 to PresetMvIds.Count - 1 do
+      if StrToIntDef(PresetMvIds[I], 0) = AlvoId then
+      begin
+        FoundIdx := I;
+        Break;
+      end;
+    cboPresetMv.ItemIndex := FoundIdx;
+    ActivePresetId := StrToIntDef(PresetMvIds[FoundIdx], 1);
+    if edtPresetNomeMv <> nil then
+      edtPresetNomeMv.Text := ExtrairNomePresetMultiView(cboPresetMv.Items[FoundIdx]);
+  finally
+    FLoadingUI := False;
+  end;
+end;
+
+procedure TDlgMultiView.PresetMvChanged(Sender: TObject);
+var
+  Idx: Integer;
+begin
+  if FLoadingUI or (cboPresetMv = nil) or (PresetMvIds = nil) then Exit;
+  Idx := cboPresetMv.ItemIndex;
+  if (Idx < 0) or (Idx >= PresetMvIds.Count) then Exit;
+  ActivePresetId := StrToIntDef(PresetMvIds[Idx], 1);
+  if edtPresetNomeMv <> nil then
+    edtPresetNomeMv.Text := ExtrairNomePresetMultiView(cboPresetMv.Items[Idx]);
+  TMultiViewCompositor.CarregarPresetDoBanco(ActivePresetId, Preset);
+  SlotToUI;
+end;
+
+procedure TDlgMultiView.NovoPresetClick(Sender: TObject);
+var
+  I, MaxId: Integer;
+  Nome: string;
+begin
+  MaxId := 1;
+  if PresetMvIds <> nil then
+    for I := 0 to PresetMvIds.Count - 1 do
+      MaxId := Max(MaxId, StrToIntDef(PresetMvIds[I], 1));
+  ActivePresetId := MaxId + 1;
+  Nome := Format('MultiView %d', [ActivePresetId]);
+  if edtPresetNomeMv <> nil then
+    edtPresetNomeMv.Text := Nome;
+  InitDefaultMultiViewPreset(Preset);
+  TMultiViewCompositor.SalvarPresetNoBanco(ActivePresetId, Nome, Preset);
+  RecarregarListaPresetsMv(ActivePresetId);
+  SlotToUI;
+end;
+
+procedure TDlgMultiView.ExcluirPresetClick(Sender: TObject);
+begin
+  if ActivePresetId <= 1 then
+  begin
+    WebAlerta('O preset #1 (MultiView Padrao) nao pode ser excluido.');
+    Exit;
+  end;
+  TMultiViewCompositor.ExcluirPresetNoBanco(ActivePresetId);
+  ActivePresetId := 1;
+  TMultiViewCompositor.CarregarPresetDoBanco(1, Preset);
+  RecarregarListaPresetsMv(1);
+  SlotToUI;
+end;
+
 procedure TDlgMultiView.SalvarClick(Sender: TObject);
+var
+  Nome: string;
 begin
   UIToSlot(nil);
-  TMultiViewCompositor.SalvarPresetNoBanco(1, 'MultiView Padrao', Preset);
-  WebSucesso('Configuracao de 10 camadas MultiView salva no banco.');
+  if ActivePresetId <= 0 then ActivePresetId := 1;
+  Nome := '';
+  if edtPresetNomeMv <> nil then
+    Nome := Trim(edtPresetNomeMv.Text);
+  if Nome = '' then
+    Nome := Format('MultiView %d', [ActivePresetId]);
+  TMultiViewCompositor.SalvarPresetNoBanco(ActivePresetId, Nome, Preset);
+  RecarregarListaPresetsMv(ActivePresetId);
+  WebSucesso(Format('Preset #%d (%s) com 10 camadas MultiView salvo no banco.', [ActivePresetId, Nome]));
 end;
 
 procedure TDlgMultiView.AtivarLiveClick(Sender: TObject);
 var
-  LayerBmps: array[0..VMIX_MULTIVIEW_MAX_LAYERS - 1] of TBitmap;
+  Fontes: array[0..VMIX_MULTIVIEW_MAX_LAYERS - 1] of string;
   Legs: array[0..VMIX_MULTIVIEW_MAX_LAYERS - 1] of string;
   I, J: Integer;
-  PathU: string;
-  Pic: TPicture;
 begin
   if FormExibicao = nil then Exit;
   UIToSlot(nil);
 
   for I := 0 to VMIX_MULTIVIEW_MAX_LAYERS - 1 do
   begin
-    LayerBmps[I] := nil;
+    Fontes[I] := '';
     Legs[I] := Format('Camada %d', [I + 1]);
     if not Preset[I].Enabled then Continue;
 
@@ -1341,41 +1684,12 @@ begin
       if MatIds[J] = Preset[I].InputId then
       begin
         Legs[I] := MatTitulos[J];
-        PathU := UpperCase(Trim(MatCaminhos[J]));
-        if (Pos('TELA://', PathU) = 1) or (Pos('JANELA://', PathU) = 1) then
-        begin
-          LayerBmps[I] := TBitmap.Create;
-          if not CapturarFonteTelaOuJanela(MatCaminhos[J], LayerBmps[I]) then
-            FreeAndNil(LayerBmps[I]);
-        end
-        else if FileExists(MatCaminhos[J]) and (SameText(MatTipos[J], 'IMAGEM') or
-                SameText(ExtractFileExt(MatCaminhos[J]), '.png') or
-                SameText(ExtractFileExt(MatCaminhos[J]), '.jpg') or
-                SameText(ExtractFileExt(MatCaminhos[J]), '.bmp')) then
-        begin
-          LayerBmps[I] := TBitmap.Create;
-          Pic := TPicture.Create;
-          try
-            try
-              Pic.LoadFromFile(MatCaminhos[J]);
-              LayerBmps[I].Assign(Pic.Graphic);
-            except
-              FreeAndNil(LayerBmps[I]);
-            end;
-          finally
-            Pic.Free;
-          end;
-        end;
+        Fontes[I] := MatCaminhos[J];
         Break;
       end;
   end;
 
-  try
-    FormExibicao.AtivarMultiViewTelao(Preset, LayerBmps, Legs);
-  finally
-    for I := 0 to VMIX_MULTIVIEW_MAX_LAYERS - 1 do
-      FreeAndNil(LayerBmps[I]);
-  end;
+  FormExibicao.AtivarMultiViewTelaoLive(Preset, Fontes, Legs);
 end;
 
 procedure TDlgMultiView.DesativarLiveClick(Sender: TObject);
@@ -1397,6 +1711,8 @@ var
   I: Integer;
 begin
   D := TDlgMultiView.Create;
+  D.PresetMvIds := TStringList.Create;
+  D.ActivePresetId := 1;
   try
     TMultiViewCompositor.CarregarPresetDoBanco(1, D.Preset);
     D.Frm := CreateStudioForm('MultiView Studio (Compositor Ate 10 Camadas / PIP / Chroma Key)', 940, 560, Hdr);
@@ -1451,22 +1767,32 @@ begin
 
       CreateStudioBtn(D.Frm, PnlLeft, 12, 392, 316, 34, 'Salvar Preset MultiView no Banco', wbsPrimary, D.SalvarClick);
 
-      CreateStudioLabel(D.Frm, PnlRight, 14, 12, 300, 'MAPA COMPOSITOR 16:9', SColorSky, 8, True);
+      CreateStudioLabel(D.Frm, PnlRight, 14, 10, 320, 'PRESET MULTIVIEW (SALVO NO BANCO)', SColorSky, 8, True);
+      D.cboPresetMv := CreateStudioCombo(D.Frm, PnlRight, 14, 28, 200);
+      D.edtPresetNomeMv := CreateStudioEdit(D.Frm, PnlRight, 220, 28, 170, 'MultiView Padrao');
+      CreateStudioBtn(D.Frm, PnlRight, 396, 28, 72, 26, '+ Novo', wbsDarkSlate, D.NovoPresetClick);
+      CreateStudioBtn(D.Frm, PnlRight, 474, 28, 74, 26, 'Excluir', wbsDarkDanger, D.ExcluirPresetClick);
+      D.RecarregarListaPresetsMv(1);
+      D.cboPresetMv.OnChange := D.PresetMvChanged;
+
+      CreateStudioLabel(D.Frm, PnlRight, 14, 60, 300, 'MAPA COMPOSITOR 16:9', SColorSky, 8, True);
       D.pbSchema := TPaintBox.Create(D.Frm);
       D.pbSchema.Parent := PnlRight;
-      D.pbSchema.SetBounds(14, 34, 534, 300);
+      D.pbSchema.SetBounds(14, 78, 534, 266);
       D.pbSchema.OnPaint := D.PaintSchema;
 
       CreateStudioBtn(D.Frm, PnlRight, 14, 356, 260, 40, 'ATIVAR MULTIVIEW NO TELAO', wbsSuccess, D.AtivarLiveClick);
       CreateStudioBtn(D.Frm, PnlRight, 286, 356, 262, 40, 'Desativar MultiView Telao', wbsDarkDanger, D.DesativarLiveClick);
       CreateStudioBtn(D.Frm, D.Frm, 806, 514, 120, 34, 'Fechar', wbsDarkSlate).ModalResult := mrCancel;
 
+      TMultiViewCompositor.CarregarPresetDoBanco(D.ActivePresetId, D.Preset);
       D.SlotToUI;
       D.Frm.ShowModal;
     finally
       D.Frm.Free;
     end;
   finally
+    D.PresetMvIds.Free;
     D.Free;
   end;
 end;
@@ -1515,17 +1841,46 @@ begin
   end;
 end;
 
+function TemColunaTabelaVMix(const ATabela, AColuna: string): Boolean;
+var
+  qr: TIB_Query;
+begin
+  Result := False;
+  if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+  qr := TIB_Query.Create(nil);
+  try
+    qr.IB_Connection := dmDados.cnMestre;
+    qr.IB_Transaction := dmDados.IB_Transaction1;
+    qr.SQL.Text :=
+      'SELECT COUNT(*) FROM RDB$RELATION_FIELDS ' +
+      'WHERE RDB$RELATION_NAME = :TAB AND RDB$FIELD_NAME = :COL';
+    qr.ParamByName('TAB').AsString := UpperCase(Trim(ATabela));
+    qr.ParamByName('COL').AsString := UpperCase(Trim(AColuna));
+    try
+      qr.Open;
+      Result := qr.Fields[0].AsInteger > 0;
+      qr.Close;
+    except
+      Result := False;
+    end;
+  finally
+    qr.Free;
+  end;
+end;
+
 procedure TDlgPresetsCulto.SalvarAtualClick(Sender: TObject);
 var
   qrSrc, qrIns: TIB_Query;
   IdPreset, IdItem, OrdemIdx: Integer;
   NomeP, DescP: string;
+  HasFullCols: Boolean;
 begin
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
   NomeP := Trim(edtNome.Text);
   if NomeP = '' then NomeP := 'Culto ' + FormatDateTime('dd/mm/yyyy hh:nn', Now);
   DescP := Trim(edtDesc.Text);
   if DescP = '' then DescP := 'Snapshot automatico do Deck de Materias';
+  HasFullCols := TemColunaTabelaVMix('CULTOS_PRESETS_ITENS', 'LOOP_ATIVO');
 
   IdPreset := dmDados.ObterProximoID('GEN_CULTOS_PRESETS_ID');
   qrSrc := TIB_Query.Create(nil);
@@ -1547,11 +1902,20 @@ begin
     qrSrc.SQL.Text := 'SELECT * FROM MATERIAS ORDER BY ORDEM, ID_MATERIA';
     qrSrc.Open;
     OrdemIdx := 1;
-    qrIns.SQL.Text :=
-      'INSERT INTO CULTOS_PRESETS_ITENS (ID_ITEM, ID_PRESET, ID_MATERIA, TITULO, TIPO, ' +
-      '  FONTE_SUBTIPO, CAMINHO_ARQUIVO, ORDEM, OVERLAY_CANAL, CHROMA_ATIVO, CHROMA_COR, ' +
-      '  AFV_ATIVO, BUS_DESTINO, GANHO_DB) ' +
-      'VALUES (:IDI, :IDP, :IDM, :TIT, :TP, :SUB, :CAM, :ORD, :OVL, :CA, :CC, :AFV, :BUS, :GAN)';
+    if HasFullCols then
+      qrIns.SQL.Text :=
+        'INSERT INTO CULTOS_PRESETS_ITENS (ID_ITEM, ID_PRESET, ID_MATERIA, TITULO, TIPO, ' +
+        '  FONTE_SUBTIPO, CAMINHO_ARQUIVO, ORDEM, OVERLAY_CANAL, CHROMA_ATIVO, CHROMA_COR, ' +
+        '  CHROMA_TOLERANCIA, AFV_ATIVO, BUS_DESTINO, GANHO_DB, VOLUME, AUDIO_ATIVO, ' +
+        '  LOOP_ATIVO, MARK_IN_SEG, MARK_OUT_SEG, VELOCIDADE, AUTO_NEXT, DISPOSITIVO_ID) ' +
+        'VALUES (:IDI, :IDP, :IDM, :TIT, :TP, :SUB, :CAM, :ORD, :OVL, :CA, :CC, ' +
+        '  :CTOL, :AFV, :BUS, :GAN, :VOL, :AUD, :LP, :MI, :MO, :VEL, :AN, :DEV)'
+    else
+      qrIns.SQL.Text :=
+        'INSERT INTO CULTOS_PRESETS_ITENS (ID_ITEM, ID_PRESET, ID_MATERIA, TITULO, TIPO, ' +
+        '  FONTE_SUBTIPO, CAMINHO_ARQUIVO, ORDEM, OVERLAY_CANAL, CHROMA_ATIVO, CHROMA_COR, ' +
+        '  AFV_ATIVO, BUS_DESTINO, GANHO_DB) ' +
+        'VALUES (:IDI, :IDP, :IDM, :TIT, :TP, :SUB, :CAM, :ORD, :OVL, :CA, :CC, :AFV, :BUS, :GAN)';
     while not qrSrc.Eof do
     begin
       IdItem := dmDados.ObterProximoID('GEN_CULTOS_PRESETS_ITENS_ID');
@@ -1590,6 +1954,47 @@ begin
         qrIns.ParamByName('GAN').AsFloat := qrSrc.FieldByName('GANHO_DB').AsFloat
       else
         qrIns.ParamByName('GAN').AsFloat := 0.0;
+
+      if HasFullCols then
+      begin
+        if qrSrc.FindField('CHROMA_TOLERANCIA') <> nil then
+          qrIns.ParamByName('CTOL').AsInteger := qrSrc.FieldByName('CHROMA_TOLERANCIA').AsInteger
+        else
+          qrIns.ParamByName('CTOL').AsInteger := 48;
+        if qrSrc.FindField('VOLUME') <> nil then
+          qrIns.ParamByName('VOL').AsInteger := qrSrc.FieldByName('VOLUME').AsInteger
+        else
+          qrIns.ParamByName('VOL').AsInteger := 100;
+        if qrSrc.FindField('AUDIO_ATIVO') <> nil then
+          qrIns.ParamByName('AUD').AsString := Copy(qrSrc.FieldByName('AUDIO_ATIVO').AsString, 1, 1)
+        else
+          qrIns.ParamByName('AUD').AsString := 'S';
+        if qrSrc.FindField('LOOP_ATIVO') <> nil then
+          qrIns.ParamByName('LP').AsString := Copy(qrSrc.FieldByName('LOOP_ATIVO').AsString, 1, 1)
+        else
+          qrIns.ParamByName('LP').AsString := 'N';
+        if qrSrc.FindField('MARK_IN_SEG') <> nil then
+          qrIns.ParamByName('MI').AsInteger := qrSrc.FieldByName('MARK_IN_SEG').AsInteger
+        else
+          qrIns.ParamByName('MI').AsInteger := 0;
+        if qrSrc.FindField('MARK_OUT_SEG') <> nil then
+          qrIns.ParamByName('MO').AsInteger := qrSrc.FieldByName('MARK_OUT_SEG').AsInteger
+        else
+          qrIns.ParamByName('MO').AsInteger := 0;
+        if qrSrc.FindField('VELOCIDADE') <> nil then
+          qrIns.ParamByName('VEL').AsInteger := qrSrc.FieldByName('VELOCIDADE').AsInteger
+        else
+          qrIns.ParamByName('VEL').AsInteger := 100;
+        if qrSrc.FindField('AUTO_NEXT') <> nil then
+          qrIns.ParamByName('AN').AsString := Copy(qrSrc.FieldByName('AUTO_NEXT').AsString, 1, 1)
+        else
+          qrIns.ParamByName('AN').AsString := 'N';
+        if qrSrc.FindField('DISPOSITIVO_ID') <> nil then
+          qrIns.ParamByName('DEV').AsString := Copy(qrSrc.FieldByName('DISPOSITIVO_ID').AsString, 1, 200)
+        else
+          qrIns.ParamByName('DEV').AsString := '';
+      end;
+
       qrIns.ExecSQL;
       Inc(OrdemIdx);
       qrSrc.Next;
@@ -1608,6 +2013,7 @@ procedure TDlgPresetsCulto.CarregarPresetClick(Sender: TObject);
 var
   IdPreset, NovoId: Integer;
   qrItens, qrExec: TIB_Query;
+  HasFullCols: Boolean;
 begin
   if lstPresets.ItemIndex < 0 then Exit;
   IdPreset := StrToIntDef(PresetIds[lstPresets.ItemIndex], 0);
@@ -1616,6 +2022,7 @@ begin
   if not WebConfirmar('Restaurar Preset de Culto',
     'Substituir o Deck atual de Materias pelos itens salvos neste preset?') then Exit;
 
+  HasFullCols := TemColunaTabelaVMix('CULTOS_PRESETS_ITENS', 'LOOP_ATIVO');
   qrItens := TIB_Query.Create(nil);
   qrExec := TIB_Query.Create(nil);
   try
@@ -1632,11 +2039,20 @@ begin
     qrItens.ParamByName('IDP').AsInteger := IdPreset;
     qrItens.Open;
 
-    qrExec.SQL.Text :=
-      'INSERT INTO MATERIAS (ID_MATERIA, TITULO, TIPO, FONTE_SUBTIPO, CAMINHO_ARQUIVO, ORDEM, ' +
-      '  DATA_CADASTRO, VOLUME, AUDIO_ATIVO, VELOCIDADE, OVERLAY_CANAL, CHROMA_ATIVO, CHROMA_COR, ' +
-      '  AFV_ATIVO, BUS_DESTINO, GANHO_DB) ' +
-      'VALUES (:IDM, :TIT, :TP, :SUB, :CAM, :ORD, CURRENT_TIMESTAMP, 100, ''S'', 100, :OVL, :CA, :CC, :AFV, :BUS, :GAN)';
+    if HasFullCols then
+      qrExec.SQL.Text :=
+        'INSERT INTO MATERIAS (ID_MATERIA, TITULO, TIPO, FONTE_SUBTIPO, CAMINHO_ARQUIVO, ORDEM, ' +
+        '  DATA_CADASTRO, VOLUME, AUDIO_ATIVO, LOOP_ATIVO, MARK_IN_SEG, MARK_OUT_SEG, VELOCIDADE, ' +
+        '  AUTO_NEXT, DISPOSITIVO_ID, OVERLAY_CANAL, CHROMA_ATIVO, CHROMA_COR, CHROMA_TOLERANCIA, ' +
+        '  AFV_ATIVO, BUS_DESTINO, GANHO_DB) ' +
+        'VALUES (:IDM, :TIT, :TP, :SUB, :CAM, :ORD, CURRENT_TIMESTAMP, :VOL, :AUD, :LP, :MI, :MO, :VEL, ' +
+        '  :AN, :DEV, :OVL, :CA, :CC, :CTOL, :AFV, :BUS, :GAN)'
+    else
+      qrExec.SQL.Text :=
+        'INSERT INTO MATERIAS (ID_MATERIA, TITULO, TIPO, FONTE_SUBTIPO, CAMINHO_ARQUIVO, ORDEM, ' +
+        '  DATA_CADASTRO, VOLUME, AUDIO_ATIVO, VELOCIDADE, OVERLAY_CANAL, CHROMA_ATIVO, CHROMA_COR, ' +
+        '  AFV_ATIVO, BUS_DESTINO, GANHO_DB) ' +
+        'VALUES (:IDM, :TIT, :TP, :SUB, :CAM, :ORD, CURRENT_TIMESTAMP, 100, ''S'', 100, :OVL, :CA, :CC, :AFV, :BUS, :GAN)';
 
     while not qrItens.Eof do
     begin
@@ -1653,6 +2069,47 @@ begin
       qrExec.ParamByName('AFV').AsString := qrItens.FieldByName('AFV_ATIVO').AsString;
       qrExec.ParamByName('BUS').AsString := qrItens.FieldByName('BUS_DESTINO').AsString;
       qrExec.ParamByName('GAN').AsFloat := qrItens.FieldByName('GANHO_DB').AsFloat;
+
+      if HasFullCols then
+      begin
+        if qrItens.FindField('VOLUME') <> nil then
+          qrExec.ParamByName('VOL').AsInteger := EnsureRange(qrItens.FieldByName('VOLUME').AsInteger, 0, 100)
+        else
+          qrExec.ParamByName('VOL').AsInteger := 100;
+        if (qrItens.FindField('AUDIO_ATIVO') <> nil) and (Trim(qrItens.FieldByName('AUDIO_ATIVO').AsString) <> '') then
+          qrExec.ParamByName('AUD').AsString := Copy(qrItens.FieldByName('AUDIO_ATIVO').AsString, 1, 1)
+        else
+          qrExec.ParamByName('AUD').AsString := 'S';
+        if (qrItens.FindField('LOOP_ATIVO') <> nil) and (Trim(qrItens.FieldByName('LOOP_ATIVO').AsString) <> '') then
+          qrExec.ParamByName('LP').AsString := Copy(qrItens.FieldByName('LOOP_ATIVO').AsString, 1, 1)
+        else
+          qrExec.ParamByName('LP').AsString := 'N';
+        if qrItens.FindField('MARK_IN_SEG') <> nil then
+          qrExec.ParamByName('MI').AsInteger := qrItens.FieldByName('MARK_IN_SEG').AsInteger
+        else
+          qrExec.ParamByName('MI').AsInteger := 0;
+        if qrItens.FindField('MARK_OUT_SEG') <> nil then
+          qrExec.ParamByName('MO').AsInteger := qrItens.FieldByName('MARK_OUT_SEG').AsInteger
+        else
+          qrExec.ParamByName('MO').AsInteger := 0;
+        if (qrItens.FindField('VELOCIDADE') <> nil) and (qrItens.FieldByName('VELOCIDADE').AsInteger > 0) then
+          qrExec.ParamByName('VEL').AsInteger := qrItens.FieldByName('VELOCIDADE').AsInteger
+        else
+          qrExec.ParamByName('VEL').AsInteger := 100;
+        if (qrItens.FindField('AUTO_NEXT') <> nil) and (Trim(qrItens.FieldByName('AUTO_NEXT').AsString) <> '') then
+          qrExec.ParamByName('AN').AsString := Copy(qrItens.FieldByName('AUTO_NEXT').AsString, 1, 1)
+        else
+          qrExec.ParamByName('AN').AsString := 'N';
+        if qrItens.FindField('DISPOSITIVO_ID') <> nil then
+          qrExec.ParamByName('DEV').AsString := qrItens.FieldByName('DISPOSITIVO_ID').AsString
+        else
+          qrExec.ParamByName('DEV').AsString := '';
+        if qrItens.FindField('CHROMA_TOLERANCIA') <> nil then
+          qrExec.ParamByName('CTOL').AsInteger := EnsureRange(qrItens.FieldByName('CHROMA_TOLERANCIA').AsInteger, 1, 120)
+        else
+          qrExec.ParamByName('CTOL').AsInteger := 48;
+      end;
+
       qrExec.ExecSQL;
       qrItens.Next;
     end;
@@ -1776,8 +2233,12 @@ type
     procedure TabBtn2(Sender: TObject);
     procedure CarregarCameras;
     procedure CamChanged(Sender: TObject);
+    procedure CarregarPresetsDaCamAtual;
+    procedure PresetSlotChanged(Sender: TObject);
     procedure SalvarCamClick(Sender: TObject);
     procedure PtzCmd(Cmd: TPtzCommand);
+    procedure PtzDpadDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure PtzDpadUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure PtzUpClick(Sender: TObject);
     procedure PtzDownClick(Sender: TObject);
     procedure PtzLeftClick(Sender: TObject);
@@ -1848,6 +2309,39 @@ begin
   edtCamPort.Text := IntToStr(Cameras[I].Porta);
   edtCamUser.Text := Cameras[I].Usuario;
   edtCamPass.Text := Cameras[I].Senha;
+  CarregarPresetsDaCamAtual;
+end;
+
+procedure TDlgPtzControle.CarregarPresetsDaCamAtual;
+var
+  I, CamId, PrevIdx: Integer;
+begin
+  if (cboPresetSlot = nil) then Exit;
+  CamId := 0;
+  I := cboCam.ItemIndex;
+  if (I >= 0) and (I <= High(Cameras)) then
+    CamId := Cameras[I].IdCamera;
+  PrevIdx := EnsureRange(cboPresetSlot.ItemIndex, 0, 8);
+  PtzController.ListarPresetsCamera(CamId, cboPresetSlot.Items);
+  if PrevIdx < cboPresetSlot.Items.Count then
+    cboPresetSlot.ItemIndex := PrevIdx
+  else if cboPresetSlot.Items.Count > 0 then
+    cboPresetSlot.ItemIndex := 0;
+  PresetSlotChanged(nil);
+end;
+
+procedure TDlgPtzControle.PresetSlotChanged(Sender: TObject);
+var
+  S: string;
+  P: Integer;
+begin
+  if (cboPresetSlot = nil) or (edtPresetNome = nil) or (cboPresetSlot.ItemIndex < 0) then Exit;
+  S := cboPresetSlot.Items[cboPresetSlot.ItemIndex];
+  P := Pos(' - ', S);
+  if P > 0 then
+    edtPresetNome.Text := Trim(Copy(S, P + 3, MaxInt))
+  else
+    edtPresetNome.Text := Trim(S);
 end;
 
 procedure TDlgPtzControle.SalvarCamClick(Sender: TObject);
@@ -1902,6 +2396,20 @@ begin
   end;
 end;
 
+procedure TDlgPtzControle.PtzDpadDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  if (Button = mbLeft) and (Sender is TComponent) and (TComponent(Sender).Tag > 0) then
+    PtzCmd(TPtzCommand(TComponent(Sender).Tag));
+end;
+
+procedure TDlgPtzControle.PtzDpadUp(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbLeft then
+    PtzCmd(ptzStop);
+end;
+
 procedure TDlgPtzControle.PtzUpClick(Sender: TObject); begin PtzCmd(ptzTiltUp); end;
 procedure TDlgPtzControle.PtzDownClick(Sender: TObject); begin PtzCmd(ptzTiltDown); end;
 procedure TDlgPtzControle.PtzLeftClick(Sender: TObject); begin PtzCmd(ptzPanLeft); end;
@@ -1920,7 +2428,10 @@ begin
   Sel := cboCam.ItemIndex;
   Slot := EnsureRange(cboPresetSlot.ItemIndex + 1, 1, 9);
   if (Sel >= 0) and (Sel <= High(Cameras)) then
+  begin
     PtzController.SalvarPresetNoBanco(Cameras[Sel].IdCamera, Slot, edtPresetNome.Text);
+    CarregarPresetsDaCamAtual;
+  end;
 end;
 
 procedure TDlgPtzControle.RefreshWebNdiStatus;
@@ -2114,7 +2625,7 @@ begin
 
   cboAtalhoMod.ItemIndex := ModMaskParaIdx(AtalhosArr[Sel].Modificador);
   edtTeclaCod.Text := IntToStr(AtalhosArr[Sel].CodigoTecla);
-  edtMidiCanal.Text := IntToStr(Max(1, AtalhosArr[Sel].CanalMidi));
+  edtMidiCanal.Text := IntToStr(Max(0, AtalhosArr[Sel].CanalMidi));
   edtMidiNota.Text := IntToStr(AtalhosArr[Sel].NotaMidi);
 
   Idx := cboAtalhoAcao.Items.IndexOf(AtalhosArr[Sel].Acao);
@@ -2160,7 +2671,7 @@ begin
   R.Origem := UpperCase(Trim(cboAtalhoOrig.Text));
   if SameText(R.Origem, 'MIDI') then
   begin
-    R.CanalMidi := EnsureRange(StrToIntDef(edtMidiCanal.Text, 1), 1, 16);
+    R.CanalMidi := EnsureRange(StrToIntDef(edtMidiCanal.Text, 0), 0, 16);
     R.NotaMidi := EnsureRange(StrToIntDef(edtMidiNota.Text, 60), 0, 127);
     R.Parametro := Trim(edtAtalhoParam.Text);
   end
@@ -2237,23 +2748,29 @@ begin
 
       // D-Pad PTZ direita
       CreateStudioLabel(D.Frm, D.TabPtz, 440, 14, 240, 'MESA DIRECIONAL PTZ & ZOOM', SColorSky, 8, True);
-      CreateStudioBtn(D.Frm, D.TabPtz, 530, 46, 86, 40, 'CIMA', wbsDarkSlate, D.PtzUpClick);
-      CreateStudioBtn(D.Frm, D.TabPtz, 438, 94, 86, 40, 'ESQ', wbsDarkSlate, D.PtzLeftClick);
+      with CreateStudioBtn(D.Frm, D.TabPtz, 530, 46, 86, 40, 'CIMA', wbsDarkSlate, nil) do
+      begin Tag := Ord(ptzTiltUp); OnMouseDown := D.PtzDpadDown; OnMouseUp := D.PtzDpadUp; end;
+      with CreateStudioBtn(D.Frm, D.TabPtz, 438, 94, 86, 40, 'ESQ', wbsDarkSlate, nil) do
+      begin Tag := Ord(ptzPanLeft); OnMouseDown := D.PtzDpadDown; OnMouseUp := D.PtzDpadUp; end;
       CreateStudioBtn(D.Frm, D.TabPtz, 530, 94, 86, 40, 'STOP', wbsDanger, D.PtzStopClick);
-      CreateStudioBtn(D.Frm, D.TabPtz, 622, 94, 86, 40, 'DIR', wbsDarkSlate, D.PtzRightClick);
-      CreateStudioBtn(D.Frm, D.TabPtz, 530, 142, 86, 40, 'BAIXO', wbsDarkSlate, D.PtzDownClick);
-      CreateStudioBtn(D.Frm, D.TabPtz, 722, 46, 92, 40, 'ZOOM +', wbsPrimary, D.PtzZoomInClick);
+      with CreateStudioBtn(D.Frm, D.TabPtz, 622, 94, 86, 40, 'DIR', wbsDarkSlate, nil) do
+      begin Tag := Ord(ptzPanRight); OnMouseDown := D.PtzDpadDown; OnMouseUp := D.PtzDpadUp; end;
+      with CreateStudioBtn(D.Frm, D.TabPtz, 530, 142, 86, 40, 'BAIXO', wbsDarkSlate, nil) do
+      begin Tag := Ord(ptzTiltDown); OnMouseDown := D.PtzDpadDown; OnMouseUp := D.PtzDpadUp; end;
+      with CreateStudioBtn(D.Frm, D.TabPtz, 722, 46, 92, 40, 'ZOOM +', wbsPrimary, nil) do
+      begin Tag := Ord(ptzZoomIn); OnMouseDown := D.PtzDpadDown; OnMouseUp := D.PtzDpadUp; end;
       CreateStudioBtn(D.Frm, D.TabPtz, 722, 94, 92, 40, 'HOME', wbsDarkSlate, D.PtzHomeClick);
-      CreateStudioBtn(D.Frm, D.TabPtz, 722, 142, 92, 40, 'ZOOM -', wbsPrimary, D.PtzZoomOutClick);
+      with CreateStudioBtn(D.Frm, D.TabPtz, 722, 142, 92, 40, 'ZOOM -', wbsPrimary, nil) do
+      begin Tag := Ord(ptzZoomOut); OnMouseDown := D.PtzDpadDown; OnMouseUp := D.PtzDpadUp; end;
 
       CreateStudioLabel(D.Frm, D.TabPtz, 440, 200, 100, 'VELOCIDADE (1..18)', SColorMuted, 8, True);
       CreateStudioLabel(D.Frm, D.TabPtz, 550, 200, 100, 'PRESET SLOT', SColorMuted, 8, True);
       CreateStudioLabel(D.Frm, D.TabPtz, 660, 200, 150, 'ROTULO PRESET', SColorMuted, 8, True);
       D.edtSpeed := CreateStudioEdit(D.Frm, D.TabPtz, 440, 218, 96, '7');
       D.cboPresetSlot := CreateStudioCombo(D.Frm, D.TabPtz, 550, 218, 98);
-      D.cboPresetSlot.Items.CommaText := '1,2,3,4,5,6,7,8,9';
-      D.cboPresetSlot.ItemIndex := 0;
+      D.cboPresetSlot.OnChange := D.PresetSlotChanged;
       D.edtPresetNome := CreateStudioEdit(D.Frm, D.TabPtz, 660, 218, 154, 'Pulpito Central');
+      D.CarregarPresetsDaCamAtual;
 
       CreateStudioBtn(D.Frm, D.TabPtz, 440, 258, 180, 38, 'Chamar Preset', wbsSuccess, D.PtzRecallClick);
       CreateStudioBtn(D.Frm, D.TabPtz, 632, 258, 182, 38, 'Gravar Posicao no Preset', wbsWarning, D.PtzSavePresetClick);
@@ -2310,7 +2827,7 @@ begin
       D.edtMidiNota := CreateStudioEdit(D.Frm, D.TabMidi, 432, 252, 76, '60');
 
       D.cboAtalhoAcao := CreateStudioCombo(D.Frm, D.TabMidi, 516, 252, 296);
-      D.cboAtalhoAcao.Items.CommaText := 'TAKE_FADE,CUT,FTB,OVERLAY_TOGGLE,REC_TOGGLE,SELECT_PREVIEW';
+      D.cboAtalhoAcao.Items.CommaText := 'TAKE_FADE,CUT,FTB,OVERLAY_TOGGLE,REC_TOGGLE,SELECT_PREVIEW,HINO_NEXT,HINO_PREV,HINO_OVERLAY_GC';
       D.cboAtalhoAcao.ItemIndex := 0;
 
       CreateStudioLabel(D.Frm, D.TabMidi, 16, 288, 210, 'PARAMETRO (CANAL / ID)', SColorMuted, 8, True);
@@ -2348,8 +2865,11 @@ type
     edtDuckThresh, edtDuckRed, edtRecFolder: TWebEdit;
     edtNdiBridge, edtNdiName, edtOmtPort: TWebEdit;
     edtWebPort, edtWebPin, edtPtzHost, edtPtzPort: TWebEdit;
+    edtReplayFolder, edtClockMin: TWebEdit;
+    edtTransDurMs, edtNetCacheMaxMB, edtNetCacheFileMB: TWebEdit;
     chkHwDecode, chkDucking, chkNdiEn, chkWebEn: TWebToggle;
-    cboHwEnc: TWebComboBox;
+    chkShowTBar, chkAudioDock, chkSoloPfl, chkNetCacheEn: TWebToggle;
+    cboHwEnc, cboTransPadrao: TWebComboBox;
     procedure BrowseFFmpeg(Sender: TObject);
     procedure BrowseStinger(Sender: TObject);
     procedure BrowseFolder(Sender: TObject);
@@ -2399,7 +2919,16 @@ begin
 end;
 
 procedure TDlgConfigStudio.SalvarClick(Sender: TObject);
+var
+  OldWebEn: Boolean;
+  OldWebPort: Integer;
+  WebErr: string;
+  NotifyW: HWND;
+  Ini: TIniFile;
 begin
+  OldWebEn := G_VMixCfg.WebCtrlEnabled;
+  OldWebPort := G_VMixCfg.WebCtrlPort;
+
   G_VMixCfg.FFmpegPath := Trim(edtFFmpeg.Text);
   G_VMixCfg.FFprobePath := Trim(edtFFprobe.Text);
   G_VMixCfg.HwDecodePreferred := chkHwDecode.Checked;
@@ -2416,7 +2945,7 @@ begin
   G_VMixCfg.NdiOmtEnabled := chkNdiEn.Checked;
   G_VMixCfg.NdiBridgeExePath := Trim(edtNdiBridge.Text);
   G_VMixCfg.NdiPublishName := Trim(edtNdiName.Text);
-  G_VMixCfg.OmtPort := EnsureRange(StrToIntDef(edtOmtPort.Text, 7800), 1024, 65535);
+  G_VMixCfg.OmtPort := EnsureRange(StrToIntDef(edtOmtPort.Text, 6400), 1024, 65535);
 
   G_VMixCfg.WebCtrlEnabled := chkWebEn.Checked;
   G_VMixCfg.WebCtrlPort := EnsureRange(StrToIntDef(edtWebPort.Text, 8088), 1024, 65535);
@@ -2425,10 +2954,44 @@ begin
 
   G_VMixCfg.PtzHost := Trim(edtPtzHost.Text);
   G_VMixCfg.PtzPort := EnsureRange(StrToIntDef(edtPtzPort.Text, 52381), 1, 65535);
+  G_VMixCfg.ShowTBar := chkShowTBar.Checked;
+  G_VMixCfg.AudioDockVisible := chkAudioDock.Checked;
+  G_VMixCfg.SoloPflMode := chkSoloPfl.Checked;
+  G_VMixCfg.ReplayFolder := Trim(edtReplayFolder.Text);
+  G_VMixCfg.ProductionClockMin := EnsureRange(StrToIntDef(edtClockMin.Text, 90), 5, 600);
 
   dmDados.SalvarConfigVMixIni;
+
+  Ini := TIniFile.Create(ExtractFilePath(ParamStr(0)) + 'LetrasConfig.ini');
+  try
+    if cboTransPadrao <> nil then
+      Ini.WriteString('TRANSICAO', 'TransicaoPadrao', Trim(cboTransPadrao.Text));
+    if edtTransDurMs <> nil then
+      Ini.WriteInteger('TRANSICAO', 'TransicaoDuracaoMs',
+        EnsureRange(StrToIntDef(edtTransDurMs.Text, 300), 0, 5000));
+    if chkNetCacheEn <> nil then
+      Ini.WriteBool('MEDIA_ENGINE', 'NetCacheEnabled', chkNetCacheEn.Checked);
+    if edtNetCacheMaxMB <> nil then
+      Ini.WriteInteger('MEDIA_ENGINE', 'NetCacheMaxMB',
+        EnsureRange(StrToIntDef(edtNetCacheMaxMB.Text, 4096), 256, 65536));
+    if edtNetCacheFileMB <> nil then
+      Ini.WriteInteger('MEDIA_ENGINE', 'NetCacheMaxFileMB',
+        EnsureRange(StrToIntDef(edtNetCacheFileMB.Text, 1536), 32, 8192));
+  finally
+    Ini.Free;
+  end;
+
   AudioMixerEngine.SetDucking(G_VMixCfg.DuckingEnabled,
     G_VMixCfg.DuckingThresholdDb, G_VMixCfg.DuckingReductionDb);
+
+  if ((OldWebEn <> G_VMixCfg.WebCtrlEnabled) or (OldWebPort <> G_VMixCfg.WebCtrlPort)) and
+     WebControllerAtivo then
+  begin
+    NotifyW := 0;
+    if (Application <> nil) and (Application.MainForm <> nil) then
+      NotifyW := Application.MainForm.Handle;
+    WebControllerServer.Iniciar(G_VMixCfg.WebCtrlPort, NotifyW, WebErr);
+  end;
 
   WebSucesso('Configuracoes vMix Studio salvas com criptografia em LetrasConfig.ini.');
   Frm.ModalResult := mrOk;
@@ -2444,14 +3007,32 @@ procedure ExecutarDialogoConfigAvancadaVMix;
 var
   D: TDlgConfigStudio;
   Hdr, PnlBody: TWebPanel;
-  Idx: Integer;
+  Idx, TransDur, CacheMaxMB, CacheFileMB: Integer;
+  TransStyleStr: string;
+  CacheEn: Boolean;
+  Ini: TIniFile;
 begin
+  TransStyleStr := 'Fade';
+  CacheEn := NetMediaCache.Enabled;
+  CacheMaxMB := NetMediaCache.MaxCacheMB;
+  CacheFileMB := NetMediaCache.MaxFileMB;
+  Ini := TIniFile.Create(ExtractFilePath(ParamStr(0)) + 'LetrasConfig.ini');
+  try
+    TransStyleStr := Ini.ReadString('TRANSICAO', 'TransicaoPadrao', 'Fade');
+    TransDur := Ini.ReadInteger('TRANSICAO', 'TransicaoDuracaoMs', 300);
+    CacheEn := Ini.ReadBool('MEDIA_ENGINE', 'NetCacheEnabled', CacheEn);
+    CacheMaxMB := Ini.ReadInteger('MEDIA_ENGINE', 'NetCacheMaxMB', CacheMaxMB);
+    CacheFileMB := Ini.ReadInteger('MEDIA_ENGINE', 'NetCacheMaxFileMB', CacheFileMB);
+  finally
+    Ini.Free;
+  end;
+
   D := TDlgConfigStudio.Create;
   try
-    D.Frm := CreateStudioForm('Configuracoes Studio Pro (FFmpeg, Audio Ducking, NDI/OMT & Web PIN)', 840, 560, Hdr);
+    D.Frm := CreateStudioForm('Configuracoes Studio Pro (FFmpeg, Audio Ducking, NDI/OMT, Web PIN & vMix Pro)', 840, 688, Hdr);
     D.Frm.OnKeyDown := D.FormKeyDown;
     try
-      PnlBody := CreateStudioPanel(D.Frm, D.Frm, 14, 64, 812, 440, wprDarkPreview);
+      PnlBody := CreateStudioPanel(D.Frm, D.Frm, 14, 64, 812, 566, wprDarkPreview);
 
       CreateStudioLabel(D.Frm, PnlBody, 16, 12, 300, 'MEDIA ENGINE & TRANSICAO STINGER', SColorSky, 8, True);
       CreateStudioLabel(D.Frm, PnlBody, 16, 34, 340, 'CAMINHO FFMPEG.EXE', SColorMuted, 8, True);
@@ -2504,9 +3085,1511 @@ begin
       CreateStudioLabel(D.Frm, PnlBody, 712, 360, 80, 'PORTA PTZ', SColorMuted, 8, True);
       D.edtPtzPort := CreateStudioEdit(D.Frm, PnlBody, 712, 378, 84, IntToStr(G_VMixCfg.PtzPort));
 
-      CreateStudioBtn(D.Frm, D.Frm, 540, 514, 130, 36, 'Cancelar', wbsDarkSlate).ModalResult := mrCancel;
-      CreateStudioBtn(D.Frm, D.Frm, 680, 514, 146, 36, 'Salvar Configuracoes', wbsSuccess, D.SalvarClick);
+      CreateStudioLabel(D.Frm, PnlBody, 16, 420, 500, 'CONTROLES vMIX PRO (T-BAR, DOCK MIXER, SOLO PFL & REPLAY)', SColorSky, 8, True);
+      D.chkShowTBar := CreateStudioToggle(D.Frm, PnlBody, 16, 442, 160, 'Exibir T-Bar Central', G_VMixCfg.ShowTBar);
+      D.chkAudioDock := CreateStudioToggle(D.Frm, PnlBody, 184, 442, 180, 'Audio Mixer Acoplado', G_VMixCfg.AudioDockVisible);
+      D.chkSoloPfl := CreateStudioToggle(D.Frm, PnlBody, 372, 442, 170, 'Solo PFL (Fone)', G_VMixCfg.SoloPflMode);
+      CreateStudioLabel(D.Frm, PnlBody, 550, 424, 160, 'PASTA INSTANT REPLAY', SColorMuted, 8, True);
+      D.edtReplayFolder := CreateStudioEdit(D.Frm, PnlBody, 550, 442, 174, G_VMixCfg.ReplayFolder);
+      CreateStudioLabel(D.Frm, PnlBody, 732, 424, 68, 'CULTO MIN', SColorMuted, 8, True);
+      D.edtClockMin := CreateStudioEdit(D.Frm, PnlBody, 732, 442, 64, IntToStr(G_VMixCfg.ProductionClockMin));
 
+      CreateStudioLabel(D.Frm, PnlBody, 16, 484, 520, 'TRANSICAO PADRAO & CACHE LOCAL DE MIDIA DE REDE (NAS/SMB)', SColorEmerald, 8, True);
+      CreateStudioLabel(D.Frm, PnlBody, 16, 502, 130, 'TRANSICAO PADRAO', SColorMuted, 8, True);
+      D.cboTransPadrao := CreateStudioCombo(D.Frm, PnlBody, 16, 520, 130);
+      D.cboTransPadrao.Items.CommaText := 'Fade,Cut,Wipe,Slide,Zoom,Stinger,Forma';
+      Idx := D.cboTransPadrao.Items.IndexOf(TransStyleStr);
+      if Idx >= 0 then D.cboTransPadrao.ItemIndex := Idx else D.cboTransPadrao.ItemIndex := 0;
+      CreateStudioLabel(D.Frm, PnlBody, 156, 502, 84, 'DURACAO (MS)', SColorMuted, 8, True);
+      D.edtTransDurMs := CreateStudioEdit(D.Frm, PnlBody, 156, 520, 84, IntToStr(TransDur));
+
+      D.chkNetCacheEn := CreateStudioToggle(D.Frm, PnlBody, 254, 522, 230, 'Ativar Cache SSD p/ Rede (UNC)', CacheEn);
+      CreateStudioLabel(D.Frm, PnlBody, 496, 502, 140, 'LIMITE CACHE (MB)', SColorMuted, 8, True);
+      D.edtNetCacheMaxMB := CreateStudioEdit(D.Frm, PnlBody, 496, 520, 140, IntToStr(CacheMaxMB));
+      CreateStudioLabel(D.Frm, PnlBody, 648, 502, 148, 'MAX POR ARQUIVO (MB)', SColorMuted, 8, True);
+      D.edtNetCacheFileMB := CreateStudioEdit(D.Frm, PnlBody, 648, 520, 148, IntToStr(CacheFileMB));
+
+      CreateStudioBtn(D.Frm, D.Frm, 540, 640, 130, 36, 'Cancelar', wbsDarkSlate).ModalResult := mrCancel;
+      CreateStudioBtn(D.Frm, D.Frm, 680, 640, 146, 36, 'Salvar Configuracoes', wbsSuccess, D.SalvarClick);
+
+      D.Frm.ShowModal;
+    finally
+      D.Frm.Free;
+    end;
+  finally
+    D.Free;
+  end;
+end;
+
+{==============================================================================
+  8. MODAL: CONFIGURACOES DE INPUT vMIX PRO (POSICAO, COR, KEYING, AUDIO, TRIGGERS)
+ ==============================================================================}
+type
+  TDlgInputSettings = class
+  public
+    Frm: TForm;
+    InputId: Integer;
+    InputTitulo, InputTipo, InputCaminho: string;
+    Profile: TInputProProfile;
+    BusMask: Integer;
+    AfvAtivo: Boolean;
+    GainDb: Double;
+    SampleBmp: TBitmap;
+    btnTabPos, btnTabCor, btnTabKey, btnTabAud, btnTabTrg, btnTabWeb: TWebButton;
+    TabPos, TabCor, TabKey, TabAud, TabTrg, TabWeb: TWebPanel;
+    pbPreview: TPaintBox;
+    // Posicao & Crop
+    chkPosEn, chkMirror: TWebToggle;
+    edtPanX, edtPanY, edtZoomX, edtZoomY, edtRot: TWebEdit;
+    edtCropL, edtCropT, edtCropR, edtCropB: TWebEdit;
+    // Cor & Gamma
+    chkCorEn: TWebToggle;
+    edtBright, edtContrast, edtSat, edtGamma, edtGainR, edtGainG, edtGainB: TWebEdit;
+    // Keying (Chroma & Luma)
+    chkChroma, chkLuma: TWebToggle;
+    cboChromaCor: TWebComboBox;
+    edtChromaTol, edtChromaSpill, edtLumaMin, edtLumaMax: TWebEdit;
+    CustomChromaCol: TColor;
+    // Audio & DSP
+    edtGainDb, edtDelayMs, edtGateDb, edtCompRatio, edtEqL, edtEqM, edtEqH: TWebEdit;
+    chkBusM, chkBusA, chkBusB, chkBusC, chkBusD, chkAfv, chkGate, chkComp: TWebToggle;
+    // Triggers
+    cboTrigIn, cboTrigTransOut, cboTrigOut: TWebComboBox;
+    edtTrigDelay, edtTrigTarget: TWebEdit;
+    // Web Browser (vMix Pro)
+    edtWebUrl, edtWebW, edtWebH, edtWebZoom, edtWebReloadSec, edtWebCss: TWebEdit;
+    chkWebAudio, chkWebMouse, chkWebKeyboard, chkWebTransp: TWebToggle;
+    procedure SwitchTab(Idx: Integer);
+    procedure TabPosClick(Sender: TObject);
+    procedure TabCorClick(Sender: TObject);
+    procedure TabKeyClick(Sender: TObject);
+    procedure TabAudClick(Sender: TObject);
+    procedure TabTrgClick(Sender: TObject);
+    procedure TabWebClick(Sender: TObject);
+    procedure LimparCacheWebClick(Sender: TObject);
+    procedure PickChromaColorClick(Sender: TObject);
+    procedure ResetTabClick(Sender: TObject);
+    procedure FieldsToProfile;
+    procedure ProfileToFields;
+    procedure PreviewChange(Sender: TObject);
+    procedure PaintPreview(Sender: TObject);
+    procedure SalvarClick(Sender: TObject);
+    procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+  end;
+
+procedure TDlgInputSettings.SwitchTab(Idx: Integer);
+begin
+  TabPos.Visible := (Idx = 0);
+  TabCor.Visible := (Idx = 1);
+  TabKey.Visible := (Idx = 2);
+  TabAud.Visible := (Idx = 3);
+  TabTrg.Visible := (Idx = 4);
+  if TabWeb <> nil then TabWeb.Visible := (Idx = 5);
+  if Idx = 0 then btnTabPos.ButtonStyle := wbsPrimary else btnTabPos.ButtonStyle := wbsDarkSlate;
+  if Idx = 1 then btnTabCor.ButtonStyle := wbsPrimary else btnTabCor.ButtonStyle := wbsDarkSlate;
+  if Idx = 2 then btnTabKey.ButtonStyle := wbsPrimary else btnTabKey.ButtonStyle := wbsDarkSlate;
+  if Idx = 3 then btnTabAud.ButtonStyle := wbsPrimary else btnTabAud.ButtonStyle := wbsDarkSlate;
+  if Idx = 4 then btnTabTrg.ButtonStyle := wbsPrimary else btnTabTrg.ButtonStyle := wbsDarkSlate;
+  if btnTabWeb <> nil then
+  begin
+    if Idx = 5 then btnTabWeb.ButtonStyle := wbsPrimary else btnTabWeb.ButtonStyle := wbsDarkSlate;
+  end;
+end;
+
+procedure TDlgInputSettings.TabPosClick(Sender: TObject); begin SwitchTab(0); end;
+procedure TDlgInputSettings.TabCorClick(Sender: TObject); begin SwitchTab(1); end;
+procedure TDlgInputSettings.TabKeyClick(Sender: TObject); begin SwitchTab(2); end;
+procedure TDlgInputSettings.TabAudClick(Sender: TObject); begin SwitchTab(3); end;
+procedure TDlgInputSettings.TabTrgClick(Sender: TObject); begin SwitchTab(4); end;
+procedure TDlgInputSettings.TabWebClick(Sender: TObject); begin SwitchTab(5); end;
+
+procedure TDlgInputSettings.LimparCacheWebClick(Sender: TObject);
+begin
+  LimparCacheWebView2;
+  WebSucesso('Cache e cookies do navegador WebView2 limpos com sucesso.', 'Cache Web Browser');
+end;
+
+procedure TDlgInputSettings.ProfileToFields;
+begin
+  chkPosEn.Checked  := Profile.Position.Enabled;
+  chkMirror.Checked := Profile.Position.MirrorH;
+  edtPanX.Text   := FormatFloat('0.00', Profile.Position.PanX);
+  edtPanY.Text   := FormatFloat('0.00', Profile.Position.PanY);
+  edtZoomX.Text  := FormatFloat('0.00', Profile.Position.ZoomX);
+  edtZoomY.Text  := FormatFloat('0.00', Profile.Position.ZoomY);
+  edtRot.Text    := FormatFloat('0.0', Profile.Position.RotateDeg);
+  edtCropL.Text  := FormatFloat('0.00', Profile.Position.CropL);
+  edtCropT.Text  := FormatFloat('0.00', Profile.Position.CropT);
+  edtCropR.Text  := FormatFloat('0.00', Profile.Position.CropR);
+  edtCropB.Text  := FormatFloat('0.00', Profile.Position.CropB);
+
+  chkCorEn.Checked := Profile.Color.Enabled;
+  edtBright.Text   := FormatFloat('0.00', Profile.Color.Brightness);
+  edtContrast.Text := FormatFloat('0.00', Profile.Color.Contrast);
+  edtSat.Text      := FormatFloat('0.00', Profile.Color.Saturation);
+  edtGamma.Text    := FormatFloat('0.00', Profile.Color.Gamma);
+  edtGainR.Text    := FormatFloat('0.00', Profile.Color.RedGain);
+  edtGainG.Text    := FormatFloat('0.00', Profile.Color.GreenGain);
+  edtGainB.Text    := FormatFloat('0.00', Profile.Color.BlueGain);
+
+  chkChroma.Checked := Profile.Keying.ChromaActive;
+  chkLuma.Checked   := Profile.Keying.LumaKeyActive;
+  CustomChromaCol   := Profile.Keying.ChromaColor;
+  if CustomChromaCol = TColor(RGB(0, 64, 192)) then cboChromaCor.ItemIndex := 1
+  else if CustomChromaCol = TColor(RGB(0, 0, 0)) then cboChromaCor.ItemIndex := 2
+  else if CustomChromaCol = TColor(RGB(0, 177, 64)) then cboChromaCor.ItemIndex := 0
+  else cboChromaCor.ItemIndex := 3;
+  edtChromaTol.Text   := IntToStr(Profile.Keying.ChromaTolerance);
+  edtChromaSpill.Text := IntToStr(Profile.Keying.ChromaSpill);
+  edtLumaMin.Text     := IntToStr(Profile.Keying.LumaMin);
+  edtLumaMax.Text     := IntToStr(Profile.Keying.LumaMax);
+
+  edtGainDb.Text    := FormatFloat('0.0', GainDb);
+  chkBusM.Checked   := (BusMask and VMIX_BUS_BIT_MASTER) <> 0;
+  chkBusA.Checked   := (BusMask and VMIX_BUS_BIT_A) <> 0;
+  chkBusB.Checked   := (BusMask and VMIX_BUS_BIT_B) <> 0;
+  chkBusC.Checked   := (BusMask and VMIX_BUS_BIT_C) <> 0;
+  chkBusD.Checked   := (BusMask and VMIX_BUS_BIT_D) <> 0;
+  chkAfv.Checked    := AfvAtivo;
+  chkGate.Checked   := Profile.NoiseGateEnabled;
+  edtGateDb.Text    := FormatFloat('0.0', Profile.NoiseGateDb);
+  chkComp.Checked   := Profile.CompressorEnabled;
+  edtCompRatio.Text := FormatFloat('0.0', Profile.CompressorRatio);
+  edtDelayMs.Text   := IntToStr(Profile.AudioDelayMs);
+  edtEqL.Text       := FormatFloat('0.0', Profile.EqLowDb);
+  edtEqM.Text       := FormatFloat('0.0', Profile.EqMidDb);
+  edtEqH.Text       := FormatFloat('0.0', Profile.EqHighDb);
+
+  if cboTrigIn.Items.IndexOf(Profile.Trigger.OnTransitionIn) >= 0 then
+    cboTrigIn.ItemIndex := cboTrigIn.Items.IndexOf(Profile.Trigger.OnTransitionIn)
+  else
+    cboTrigIn.ItemIndex := 0;
+  if (cboTrigTransOut <> nil) then
+  begin
+    if cboTrigTransOut.Items.IndexOf(Profile.Trigger.OnTransitionOut) >= 0 then
+      cboTrigTransOut.ItemIndex := cboTrigTransOut.Items.IndexOf(Profile.Trigger.OnTransitionOut)
+    else
+      cboTrigTransOut.ItemIndex := 0;
+  end;
+  if cboTrigOut.Items.IndexOf(Profile.Trigger.OnCompletion) >= 0 then
+    cboTrigOut.ItemIndex := cboTrigOut.Items.IndexOf(Profile.Trigger.OnCompletion)
+  else
+    cboTrigOut.ItemIndex := 0;
+  edtTrigDelay.Text  := IntToStr(Profile.Trigger.DelayMs);
+  edtTrigTarget.Text := IntToStr(Profile.Trigger.TargetInputId);
+
+  if edtWebUrl <> nil then
+  begin
+    edtWebUrl.Text        := ExtractWebBrowserUrl(InputCaminho);
+    edtWebW.Text          := IntToStr(Profile.Browser.Width);
+    edtWebH.Text          := IntToStr(Profile.Browser.Height);
+    edtWebZoom.Text       := IntToStr(Profile.Browser.ZoomPct);
+    edtWebReloadSec.Text  := IntToStr(Profile.Browser.AutoReloadSec);
+    edtWebCss.Text        := Profile.Browser.CustomCSS;
+    chkWebAudio.Checked   := Profile.Browser.AudioEnabled;
+    chkWebMouse.Checked   := Profile.Browser.MouseEnabled;
+    chkWebKeyboard.Checked := Profile.Browser.KeyboardEnabled;
+    chkWebTransp.Checked  := Profile.Browser.TransparentBg;
+  end;
+end;
+
+procedure TDlgInputSettings.FieldsToProfile;
+begin
+  Profile.Position.Enabled   := chkPosEn.Checked;
+  Profile.Position.MirrorH   := chkMirror.Checked;
+  Profile.Position.PanX      := EnsureRange(SafeStrToFloatDef(edtPanX.Text, 0.0), -1.0, 1.0);
+  Profile.Position.PanY      := EnsureRange(SafeStrToFloatDef(edtPanY.Text, 0.0), -1.0, 1.0);
+  Profile.Position.ZoomX     := EnsureRange(SafeStrToFloatDef(edtZoomX.Text, 1.0), 0.10, 4.00);
+  Profile.Position.ZoomY     := EnsureRange(SafeStrToFloatDef(edtZoomY.Text, 1.0), 0.10, 4.00);
+  Profile.Position.RotateDeg := EnsureRange(SafeStrToFloatDef(edtRot.Text, 0.0), -180.0, 180.0);
+  Profile.Position.CropL     := EnsureRange(SafeStrToFloatDef(edtCropL.Text, 0.0), 0.0, 0.49);
+  Profile.Position.CropT     := EnsureRange(SafeStrToFloatDef(edtCropT.Text, 0.0), 0.0, 0.49);
+  Profile.Position.CropR     := EnsureRange(SafeStrToFloatDef(edtCropR.Text, 0.0), 0.0, 0.49);
+  Profile.Position.CropB     := EnsureRange(SafeStrToFloatDef(edtCropB.Text, 0.0), 0.0, 0.49);
+
+  Profile.Color.Enabled    := chkCorEn.Checked;
+  Profile.Color.Brightness := EnsureRange(SafeStrToFloatDef(edtBright.Text, 0.0), -0.50, 0.50);
+  Profile.Color.Contrast   := EnsureRange(SafeStrToFloatDef(edtContrast.Text, 1.0), 0.50, 2.00);
+  Profile.Color.Saturation := EnsureRange(SafeStrToFloatDef(edtSat.Text, 1.0), 0.00, 2.00);
+  Profile.Color.Gamma      := EnsureRange(SafeStrToFloatDef(edtGamma.Text, 1.0), 0.40, 2.40);
+  Profile.Color.RedGain    := EnsureRange(SafeStrToFloatDef(edtGainR.Text, 1.0), 0.50, 1.50);
+  Profile.Color.GreenGain  := EnsureRange(SafeStrToFloatDef(edtGainG.Text, 1.0), 0.50, 1.50);
+  Profile.Color.BlueGain   := EnsureRange(SafeStrToFloatDef(edtGainB.Text, 1.0), 0.50, 1.50);
+
+  Profile.Keying.ChromaActive    := chkChroma.Checked;
+  Profile.Keying.LumaKeyActive   := chkLuma.Checked;
+  case cboChromaCor.ItemIndex of
+    0: Profile.Keying.ChromaColor := RGB(0, 177, 64);
+    1: Profile.Keying.ChromaColor := RGB(0, 64, 192);
+    2: Profile.Keying.ChromaColor := RGB(0, 0, 0);
+  else
+    Profile.Keying.ChromaColor := CustomChromaCol;
+  end;
+  Profile.Keying.ChromaTolerance := EnsureRange(StrToIntDef(edtChromaTol.Text, 48), 2, 220);
+  Profile.Keying.ChromaSpill     := EnsureRange(StrToIntDef(edtChromaSpill.Text, 15), 0, 100);
+  Profile.Keying.LumaMin         := EnsureRange(StrToIntDef(edtLumaMin.Text, 12), 0, 255);
+  Profile.Keying.LumaMax         := EnsureRange(StrToIntDef(edtLumaMax.Text, 255), 0, 255);
+
+  GainDb := EnsureRange(SafeStrToFloatDef(edtGainDb.Text, 0.0), -48.0, 12.0);
+  BusMask := 0;
+  if chkBusM.Checked then BusMask := BusMask or VMIX_BUS_BIT_MASTER;
+  if chkBusA.Checked then BusMask := BusMask or VMIX_BUS_BIT_A;
+  if chkBusB.Checked then BusMask := BusMask or VMIX_BUS_BIT_B;
+  if chkBusC.Checked then BusMask := BusMask or VMIX_BUS_BIT_C;
+  if chkBusD.Checked then BusMask := BusMask or VMIX_BUS_BIT_D;
+  if BusMask = 0 then BusMask := VMIX_BUS_BIT_MASTER;
+  AfvAtivo := chkAfv.Checked;
+  Profile.NoiseGateEnabled  := chkGate.Checked;
+  Profile.NoiseGateDb       := EnsureRange(SafeStrToFloatDef(edtGateDb.Text, -48.0), -80.0, -6.0);
+  Profile.CompressorEnabled := chkComp.Checked;
+  Profile.CompressorRatio   := EnsureRange(SafeStrToFloatDef(edtCompRatio.Text, 2.5), 1.0, 20.0);
+  Profile.AudioDelayMs      := EnsureRange(StrToIntDef(edtDelayMs.Text, 0), 0, 1000);
+  Profile.EqLowDb           := EnsureRange(SafeStrToFloatDef(edtEqL.Text, 0.0), -18.0, 18.0);
+  Profile.EqMidDb           := EnsureRange(SafeStrToFloatDef(edtEqM.Text, 0.0), -18.0, 18.0);
+  Profile.EqHighDb          := EnsureRange(SafeStrToFloatDef(edtEqH.Text, 0.0), -18.0, 18.0);
+
+  Profile.Trigger.OnTransitionIn  := Trim(cboTrigIn.Text);
+  if cboTrigTransOut <> nil then
+    Profile.Trigger.OnTransitionOut := Trim(cboTrigTransOut.Text);
+  Profile.Trigger.OnCompletion    := Trim(cboTrigOut.Text);
+  Profile.Trigger.DelayMs        := EnsureRange(StrToIntDef(edtTrigDelay.Text, 0), 0, 60000);
+  Profile.Trigger.TargetInputId  := StrToIntDef(edtTrigTarget.Text, 0);
+
+  if edtWebUrl <> nil then
+  begin
+    Profile.Browser.Width           := EnsureRange(StrToIntDef(edtWebW.Text, 1920), 0, 7680);
+    Profile.Browser.Height          := EnsureRange(StrToIntDef(edtWebH.Text, 1080), 0, 4320);
+    Profile.Browser.ZoomPct         := EnsureRange(StrToIntDef(edtWebZoom.Text, 100), 25, 300);
+    Profile.Browser.AutoReloadSec   := EnsureRange(StrToIntDef(edtWebReloadSec.Text, 0), 0, 86400);
+    Profile.Browser.CustomCSS       := Trim(edtWebCss.Text);
+    Profile.Browser.AudioEnabled    := chkWebAudio.Checked;
+    Profile.Browser.MouseEnabled    := chkWebMouse.Checked;
+    Profile.Browser.KeyboardEnabled := chkWebKeyboard.Checked;
+    Profile.Browser.TransparentBg   := chkWebTransp.Checked;
+  end;
+end;
+
+procedure TDlgInputSettings.PickChromaColorClick(Sender: TObject);
+var
+  Dlg: TColorDialog;
+begin
+  Dlg := TColorDialog.Create(Frm);
+  try
+    Dlg.Color := CustomChromaCol;
+    if Dlg.Execute then
+    begin
+      CustomChromaCol := Dlg.Color;
+      cboChromaCor.ItemIndex := 3;
+      PreviewChange(nil);
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TDlgInputSettings.ResetTabClick(Sender: TObject);
+var
+  Def: TInputProProfile;
+begin
+  Def := DefaultInputProProfile(InputId);
+  Profile := Def;
+  GainDb := 0.0;
+  BusMask := VMIX_BUS_BIT_MASTER or VMIX_BUS_BIT_A;
+  AfvAtivo := True;
+  ProfileToFields;
+  if pbPreview <> nil then pbPreview.Invalidate;
+end;
+
+procedure TDlgInputSettings.PreviewChange(Sender: TObject);
+begin
+  FieldsToProfile;
+  if pbPreview <> nil then pbPreview.Invalidate;
+end;
+
+procedure TDlgInputSettings.PaintPreview(Sender: TObject);
+var
+  C: TCanvas;
+  R: TRect;
+  Bmp: TBitmap;
+begin
+  C := pbPreview.Canvas;
+  R := pbPreview.ClientRect;
+  C.Brush.Color := SColorBg;
+  C.FillRect(R);
+
+  Bmp := TBitmap.Create;
+  try
+    Bmp.PixelFormat := pf32bit;
+    Bmp.Width := Max(64, R.Right);
+    Bmp.Height := Max(48, R.Bottom);
+    if (SampleBmp <> nil) and (not SampleBmp.Empty) then
+    begin
+      SetStretchBltMode(Bmp.Canvas.Handle, HALFTONE);
+      Bmp.Canvas.StretchDraw(Rect(0, 0, Bmp.Width, Bmp.Height), SampleBmp);
+    end
+    else
+    begin
+      // Padrao SMPTE/Studio para testar Cor/Keying/Crop ao vivo
+      Bmp.Canvas.Brush.Color := RGB(230, 230, 230); Bmp.Canvas.FillRect(Rect(0, 0, Bmp.Width div 4, Bmp.Height));
+      Bmp.Canvas.Brush.Color := RGB(234, 179, 8);   Bmp.Canvas.FillRect(Rect(Bmp.Width div 4, 0, Bmp.Width div 2, Bmp.Height));
+      Bmp.Canvas.Brush.Color := RGB(0, 177, 64);    Bmp.Canvas.FillRect(Rect(Bmp.Width div 2, 0, (Bmp.Width * 3) div 4, Bmp.Height));
+      Bmp.Canvas.Brush.Color := RGB(37, 99, 235);   Bmp.Canvas.FillRect(Rect((Bmp.Width * 3) div 4, 0, Bmp.Width, Bmp.Height));
+    end;
+    AplicarProcessamentoInputBitmap(Bmp, Profile.Color, Profile.Position, Profile.Keying);
+    C.Draw(0, 0, Bmp);
+  finally
+    Bmp.Free;
+  end;
+  C.Pen.Color := SColorSky;
+  C.Brush.Style := bsClear;
+  C.Rectangle(R);
+end;
+
+procedure TDlgInputSettings.SalvarClick(Sender: TObject);
+var
+  qr: TIB_Query;
+  NovoSpecWeb: string;
+begin
+  FieldsToProfile;
+  SaveInputProProfile(Profile);
+
+  NovoSpecWeb := '';
+  if IsWebBrowserSpec(InputCaminho) and (edtWebUrl <> nil) and (Trim(edtWebUrl.Text) <> '') then
+    NovoSpecWeb := BuildWebBrowserSpec(edtWebUrl.Text);
+
+  if (dmDados <> nil) and dmDados.cnMestre.Connected and (InputId > 0) then
+  begin
+    qr := TIB_Query.Create(nil);
+    try
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := dmDados.IB_Transaction1;
+      if NovoSpecWeb <> '' then
+      begin
+        qr.SQL.Text :=
+          'UPDATE MATERIAS SET ' +
+          '  CAMINHO_ARQUIVO = :CAM, DISPOSITIVO_ID = :DID, ' +
+          '  CHROMA_ATIVO = :CA, CHROMA_COR = :CC, CHROMA_TOLERANCIA = :CT, ' +
+          '  CROP_LEFT = :CL, CROP_TOP = :CTOP, CROP_RIGHT = :CR, CROP_BOTTOM = :CB, ' +
+          '  BUS_DESTINO = :BD, GANHO_DB = :GD, AFV_ATIVO = :AFV ' +
+          'WHERE ID_MATERIA = :ID';
+        qr.ParamByName('CAM').AsString := Copy(NovoSpecWeb, 1, 300);
+        qr.ParamByName('DID').AsString := Copy(NovoSpecWeb, 1, 300);
+      end
+      else
+        qr.SQL.Text :=
+          'UPDATE MATERIAS SET ' +
+          '  CHROMA_ATIVO = :CA, CHROMA_COR = :CC, CHROMA_TOLERANCIA = :CT, ' +
+          '  CROP_LEFT = :CL, CROP_TOP = :CTOP, CROP_RIGHT = :CR, CROP_BOTTOM = :CB, ' +
+          '  BUS_DESTINO = :BD, GANHO_DB = :GD, AFV_ATIVO = :AFV ' +
+          'WHERE ID_MATERIA = :ID';
+      if Profile.Keying.ChromaActive then qr.ParamByName('CA').AsString := 'S' else qr.ParamByName('CA').AsString := 'N';
+      qr.ParamByName('CC').AsInteger := Integer(Profile.Keying.ChromaColor);
+      qr.ParamByName('CT').AsInteger := Profile.Keying.ChromaTolerance;
+      qr.ParamByName('CL').AsFloat   := Profile.Position.CropL * 100.0;
+      qr.ParamByName('CTOP').AsFloat := Profile.Position.CropT * 100.0;
+      qr.ParamByName('CR').AsFloat   := Profile.Position.CropR * 100.0;
+      qr.ParamByName('CB').AsFloat   := Profile.Position.CropB * 100.0;
+      qr.ParamByName('BD').AsString  := BusMaskToText(BusMask);
+      qr.ParamByName('GD').AsFloat   := GainDb;
+      if AfvAtivo then qr.ParamByName('AFV').AsString := 'S' else qr.ParamByName('AFV').AsString := 'N';
+      qr.ParamByName('ID').AsInteger := InputId;
+      try
+        qr.ExecSQL;
+        dmDados.IB_Transaction1.CommitRetaining;
+      except
+      end;
+    finally
+      qr.Free;
+    end;
+  end;
+
+  if FormExibicao <> nil then
+    FormExibicao.AplicarInputProProfile(Profile);
+
+  Frm.ModalResult := mrOk;
+end;
+
+procedure TDlgInputSettings.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_ESCAPE then
+    Frm.ModalResult := mrCancel;
+end;
+
+function ExecutarDialogoInputSettingsVMix(AIdMateria: Integer; const ATitulo, ATipo, ACaminho: string;
+  out AChanged: Boolean): Boolean;
+var
+  D: TDlgInputSettings;
+  Hdr, PnlBody, PnlPrev: TWebPanel;
+  qr: TIB_Query;
+begin
+  AChanged := False;
+  D := TDlgInputSettings.Create;
+  try
+    D.InputId := AIdMateria;
+    D.InputTitulo := ATitulo;
+    D.InputTipo := ATipo;
+    D.InputCaminho := ACaminho;
+    D.Profile := LoadInputProProfile(AIdMateria);
+    D.BusMask := VMIX_BUS_BIT_MASTER or VMIX_BUS_BIT_A;
+    D.AfvAtivo := True;
+    D.GainDb := 0.0;
+
+    if (dmDados <> nil) and dmDados.cnMestre.Connected and (AIdMateria > 0) then
+    begin
+      qr := TIB_Query.Create(nil);
+      try
+        qr.IB_Connection := dmDados.cnMestre;
+        qr.IB_Transaction := dmDados.IB_Transaction1;
+        qr.SQL.Text := 'SELECT CHROMA_ATIVO, CHROMA_COR, CHROMA_TOLERANCIA, BUS_DESTINO, GANHO_DB, AFV_ATIVO ' +
+                       'FROM MATERIAS WHERE ID_MATERIA = :ID';
+        qr.ParamByName('ID').AsInteger := AIdMateria;
+        try
+          qr.Open;
+          if not qr.Eof then
+          begin
+            if qr.FindField('CHROMA_ATIVO') <> nil then
+              D.Profile.Keying.ChromaActive := UpperCase(Trim(qr.FieldByName('CHROMA_ATIVO').AsString)) = 'S';
+            if (qr.FindField('CHROMA_COR') <> nil) and (qr.FieldByName('CHROMA_COR').AsInteger <> 0) then
+              D.Profile.Keying.ChromaColor := TColor(qr.FieldByName('CHROMA_COR').AsInteger);
+            if (qr.FindField('CHROMA_TOLERANCIA') <> nil) and (qr.FieldByName('CHROMA_TOLERANCIA').AsInteger > 0) then
+              D.Profile.Keying.ChromaTolerance := qr.FieldByName('CHROMA_TOLERANCIA').AsInteger;
+            if qr.FindField('BUS_DESTINO') <> nil then
+              D.BusMask := ParseBusMaskText(qr.FieldByName('BUS_DESTINO').AsString);
+            if qr.FindField('GANHO_DB') <> nil then
+              D.GainDb := qr.FieldByName('GANHO_DB').AsFloat;
+            if qr.FindField('AFV_ATIVO') <> nil then
+              D.AfvAtivo := UpperCase(Trim(qr.FieldByName('AFV_ATIVO').AsString)) <> 'N';
+          end;
+          qr.Close;
+        except
+        end;
+      finally
+        qr.Free;
+      end;
+    end;
+
+    D.SampleBmp := TBitmap.Create;
+    try
+      if (FormMaterias <> nil) and FormMaterias.CopiarAmostraEntradaParaBitmap(AIdMateria, ACaminho, ATipo, D.SampleBmp) then
+      begin
+        // Quadro real (imagem, miniatura ou captura ao vivo do Program) carregado com sucesso
+      end
+      else if (FormExibicao <> nil) and FormExibicao.Visible then
+        FormExibicao.CopiarQuadroAtualProgram(D.SampleBmp, 280, 160);
+    except
+    end;
+
+    D.Frm := CreateStudioForm('Input Settings vMix Pro — ' + Copy(ATitulo, 1, 50), 920, 560, Hdr);
+    D.Frm.OnKeyDown := D.FormKeyDown;
+    try
+      D.btnTabPos := CreateStudioBtn(D.Frm, D.Frm, 14, 62, 134, 34, 'Posicao / Crop', wbsPrimary, D.TabPosClick);
+      D.btnTabCor := CreateStudioBtn(D.Frm, D.Frm, 154, 62, 134, 34, 'Cor / Gamma', wbsDarkSlate, D.TabCorClick);
+      D.btnTabKey := CreateStudioBtn(D.Frm, D.Frm, 294, 62, 144, 34, 'Chroma / Luma Key', wbsDarkSlate, D.TabKeyClick);
+      D.btnTabAud := CreateStudioBtn(D.Frm, D.Frm, 444, 62, 144, 34, 'Audio / DSP / Bus', wbsDarkSlate, D.TabAudClick);
+      D.btnTabTrg := CreateStudioBtn(D.Frm, D.Frm, 594, 62, 114, 34, 'Triggers', wbsDarkSlate, D.TabTrgClick);
+      D.btnTabWeb := CreateStudioBtn(D.Frm, D.Frm, 714, 62, 134, 34, 'Web Browser', wbsDarkSlate, D.TabWebClick);
+      D.btnTabWeb.Visible := IsWebBrowserSpec(ACaminho);
+
+      PnlBody := CreateStudioPanel(D.Frm, D.Frm, 14, 102, 600, 398, wprDarkPreview);
+      PnlPrev := CreateStudioPanel(D.Frm, D.Frm, 624, 102, 282, 398, wprDarkPreview);
+      CreateStudioLabel(D.Frm, PnlPrev, 12, 12, 250, 'PREVIEW PROCESSAMENTO (REALTIME)', SColorSky, 8, True);
+      D.pbPreview := TPaintBox.Create(D.Frm);
+      D.pbPreview.Parent := PnlPrev;
+      D.pbPreview.SetBounds(12, 36, 258, 160);
+      D.pbPreview.OnPaint := D.PaintPreview;
+      CreateStudioLabel(D.Frm, PnlPrev, 12, 210, 258, 'Tipo: ' + ATipo, SColorText, 9, True);
+      CreateStudioLabel(D.Frm, PnlPrev, 12, 232, 258, 'ID #' + IntToStr(AIdMateria) + '  |  ' + Copy(ATitulo, 1, 34), SColorMuted, 8, False);
+      CreateStudioBtn(D.Frm, PnlPrev, 12, 268, 258, 34, 'Atualizar Preview Agora', wbsPrimary, D.PreviewChange);
+      CreateStudioBtn(D.Frm, PnlPrev, 12, 310, 258, 34, 'Restaurar Padroes Studio', wbsDarkSlate, D.ResetTabClick);
+
+      // TAB 0: Posicao / Crop
+      D.TabPos := CreateStudioPanel(D.Frm, PnlBody, 0, 0, 600, 398, wprDarkPreview);
+      CreateStudioLabel(D.Frm, D.TabPos, 16, 12, 320, 'TRANSFORMACAO ESPACIAL & CLIPPING CROP', SColorSky, 8, True);
+      D.chkPosEn  := CreateStudioToggle(D.Frm, D.TabPos, 16, 38, 240, 'Ativar Posicao / Zoom / Crop', False);
+      D.chkMirror := CreateStudioToggle(D.Frm, D.TabPos, 280, 38, 220, 'Espelhar Horizontal (Mirror)', False);
+      CreateStudioLabel(D.Frm, D.TabPos, 16, 76, 120, 'PAN X (-1..1)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabPos, 152, 76, 120, 'PAN Y (-1..1)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabPos, 288, 76, 120, 'ZOOM X (0.1..4)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabPos, 424, 76, 120, 'ZOOM Y (0.1..4)', SColorMuted, 8, True);
+      D.edtPanX  := CreateStudioEdit(D.Frm, D.TabPos, 16, 94, 120, '0.00');
+      D.edtPanY  := CreateStudioEdit(D.Frm, D.TabPos, 152, 94, 120, '0.00');
+      D.edtZoomX := CreateStudioEdit(D.Frm, D.TabPos, 288, 94, 120, '1.00');
+      D.edtZoomY := CreateStudioEdit(D.Frm, D.TabPos, 424, 94, 120, '1.00');
+
+      CreateStudioLabel(D.Frm, D.TabPos, 16, 140, 140, 'ROTACAO (GRAUS)', SColorMuted, 8, True);
+      D.edtRot := CreateStudioEdit(D.Frm, D.TabPos, 16, 158, 120, '0.0');
+
+      CreateStudioLabel(D.Frm, D.TabPos, 16, 204, 300, 'CROP NORMALIZADO (0.00 A 0.49 POR BORDA)', SColorEmerald, 8, True);
+      CreateStudioLabel(D.Frm, D.TabPos, 16, 228, 120, 'ESQUERDA (L)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabPos, 152, 228, 120, 'TOPO (T)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabPos, 288, 228, 120, 'DIREITA (R)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabPos, 424, 228, 120, 'BASE (B)', SColorMuted, 8, True);
+      D.edtCropL := CreateStudioEdit(D.Frm, D.TabPos, 16, 246, 120, '0.00');
+      D.edtCropT := CreateStudioEdit(D.Frm, D.TabPos, 152, 246, 120, '0.00');
+      D.edtCropR := CreateStudioEdit(D.Frm, D.TabPos, 288, 246, 120, '0.00');
+      D.edtCropB := CreateStudioEdit(D.Frm, D.TabPos, 424, 246, 120, '0.00');
+
+      // TAB 1: Cor / Gamma (vMix Shader 9 Lift/Gamma/Gain/Sat)
+      D.TabCor := CreateStudioPanel(D.Frm, PnlBody, 0, 0, 600, 398, wprDarkPreview);
+      D.TabCor.Visible := False;
+      CreateStudioLabel(D.Frm, D.TabCor, 16, 12, 420, 'CORRECAO DE COR (LIFT / CONTRASTE / SATURACAO / GAMMA)', SColorSky, 8, True);
+      D.chkCorEn := CreateStudioToggle(D.Frm, D.TabCor, 16, 38, 260, 'Ativar Processamento de Cor', False);
+      CreateStudioLabel(D.Frm, D.TabCor, 16, 78, 130, 'LIFT / BRILHO (-0.5..0.5)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabCor, 160, 78, 130, 'CONTRASTE (0.5..2.0)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabCor, 304, 78, 130, 'SATURACAO (0.0..2.0)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabCor, 448, 78, 130, 'GAMMA (0.4..2.4)', SColorMuted, 8, True);
+      D.edtBright   := CreateStudioEdit(D.Frm, D.TabCor, 16, 96, 130, '0.00');
+      D.edtContrast := CreateStudioEdit(D.Frm, D.TabCor, 160, 96, 130, '1.00');
+      D.edtSat      := CreateStudioEdit(D.Frm, D.TabCor, 304, 96, 130, '1.00');
+      D.edtGamma    := CreateStudioEdit(D.Frm, D.TabCor, 448, 96, 130, '1.00');
+
+      CreateStudioLabel(D.Frm, D.TabCor, 16, 146, 360, 'GANHO POR CANAL RGB (0.50 A 1.50)', SColorEmerald, 8, True);
+      CreateStudioLabel(D.Frm, D.TabCor, 16, 170, 150, 'GANHO VERMELHO (R)', SColorRose, 8, True);
+      CreateStudioLabel(D.Frm, D.TabCor, 200, 170, 150, 'GANHO VERDE (G)', SColorEmerald, 8, True);
+      CreateStudioLabel(D.Frm, D.TabCor, 384, 170, 150, 'GANHO AZUL (B)', SColorSky, 8, True);
+      D.edtGainR := CreateStudioEdit(D.Frm, D.TabCor, 16, 188, 160, '1.00');
+      D.edtGainG := CreateStudioEdit(D.Frm, D.TabCor, 200, 188, 160, '1.00');
+      D.edtGainB := CreateStudioEdit(D.Frm, D.TabCor, 384, 188, 160, '1.00');
+
+      // TAB 2: Chroma & Luma Key
+      D.TabKey := CreateStudioPanel(D.Frm, PnlBody, 0, 0, 600, 398, wprDarkPreview);
+      D.TabKey.Visible := False;
+      CreateStudioLabel(D.Frm, D.TabKey, 16, 12, 340, 'CHROMA KEY + SUPRESSAO SPILL + LUMA KEY', SColorEmerald, 8, True);
+      D.chkChroma := CreateStudioToggle(D.Frm, D.TabKey, 16, 38, 220, 'Ativar Chroma Key', False);
+      CreateStudioLabel(D.Frm, D.TabKey, 16, 76, 180, 'COR CHAVE', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabKey, 274, 76, 120, 'TOLERANCIA', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabKey, 410, 76, 130, 'SPILL REDUCE (%)', SColorMuted, 8, True);
+      D.cboChromaCor := CreateStudioCombo(D.Frm, D.TabKey, 16, 94, 160);
+      D.cboChromaCor.Items.CommaText := 'Verde Studio,Azul Studio,Preto,Personalizada';
+      CreateStudioBtn(D.Frm, D.TabKey, 184, 94, 80, 30, 'Cor...', wbsDarkSlate, D.PickChromaColorClick);
+      D.edtChromaTol   := CreateStudioEdit(D.Frm, D.TabKey, 274, 94, 120, '48');
+      D.edtChromaSpill := CreateStudioEdit(D.Frm, D.TabKey, 410, 94, 130, '15');
+
+      CreateStudioLabel(D.Frm, D.TabKey, 16, 150, 300, 'LUMA KEY (CHAVE DE LUMINANCIA 0..255)', SColorAmber, 8, True);
+      D.chkLuma := CreateStudioToggle(D.Frm, D.TabKey, 16, 174, 240, 'Ativar Luma Key', False);
+      CreateStudioLabel(D.Frm, D.TabKey, 16, 210, 150, 'LUMA MIN (0..255)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabKey, 200, 210, 150, 'LUMA MAX (0..255)', SColorMuted, 8, True);
+      D.edtLumaMin := CreateStudioEdit(D.Frm, D.TabKey, 16, 228, 150, '12');
+      D.edtLumaMax := CreateStudioEdit(D.Frm, D.TabKey, 200, 228, 150, '255');
+
+      // TAB 3: Audio / DSP / Routing
+      D.TabAud := CreateStudioPanel(D.Frm, PnlBody, 0, 0, 600, 398, wprDarkPreview);
+      D.TabAud.Visible := False;
+      CreateStudioLabel(D.Frm, D.TabAud, 16, 12, 420, 'ROTEAMENTO DE BUSES (M / A / B / C / D) & DSP DE AUDIO', SColorSky, 8, True);
+      D.chkBusM := CreateStudioToggle(D.Frm, D.TabAud, 16, 40, 110, 'Master (M)', True);
+      D.chkBusA := CreateStudioToggle(D.Frm, D.TabAud, 132, 40, 100, 'Bus A', True);
+      D.chkBusB := CreateStudioToggle(D.Frm, D.TabAud, 236, 40, 100, 'Bus B', False);
+      D.chkBusC := CreateStudioToggle(D.Frm, D.TabAud, 340, 40, 100, 'Bus C', False);
+      D.chkBusD := CreateStudioToggle(D.Frm, D.TabAud, 444, 40, 100, 'Bus D', False);
+      D.chkAfv  := CreateStudioToggle(D.Frm, D.TabAud, 16, 74, 280, 'Audio Follows Video (AFV no Corte)', True);
+
+      CreateStudioLabel(D.Frm, D.TabAud, 16, 114, 150, 'GANHO INPUT (dB)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabAud, 180, 114, 150, 'AUDIO DELAY (ms)', SColorMuted, 8, True);
+      D.edtGainDb  := CreateStudioEdit(D.Frm, D.TabAud, 16, 132, 148, '0.0');
+      D.edtDelayMs := CreateStudioEdit(D.Frm, D.TabAud, 180, 132, 148, '0');
+
+      D.chkGate := CreateStudioToggle(D.Frm, D.TabAud, 16, 180, 190, 'Noise Gate Threshold (dB)', False);
+      D.edtGateDb := CreateStudioEdit(D.Frm, D.TabAud, 212, 176, 110, '-48.0');
+      D.chkComp := CreateStudioToggle(D.Frm, D.TabAud, 16, 218, 190, 'Compressor Ratio (x:1)', False);
+      D.edtCompRatio := CreateStudioEdit(D.Frm, D.TabAud, 212, 214, 110, '2.5');
+
+      CreateStudioLabel(D.Frm, D.TabAud, 16, 260, 400, 'EQUALIZACAO 3 BANDAS (dB: -18 A +18)', SColorEmerald, 8, True);
+      CreateStudioLabel(D.Frm, D.TabAud, 16, 282, 120, 'GRAVES (LOW)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabAud, 152, 282, 120, 'MEDIOS (MID)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabAud, 288, 282, 120, 'AGUDOS (HIGH)', SColorMuted, 8, True);
+      D.edtEqL := CreateStudioEdit(D.Frm, D.TabAud, 16, 300, 120, '0.0');
+      D.edtEqM := CreateStudioEdit(D.Frm, D.TabAud, 152, 300, 120, '0.0');
+      D.edtEqH := CreateStudioEdit(D.Frm, D.TabAud, 288, 300, 120, '0.0');
+
+      // TAB 4: Triggers
+      D.TabTrg := CreateStudioPanel(D.Frm, PnlBody, 0, 0, 600, 398, wprDarkPreview);
+      D.TabTrg.Visible := False;
+      CreateStudioLabel(D.Frm, D.TabTrg, 16, 12, 460, 'AUTOMACAO POR TRIGGERS (ENTRADA / SAIDA / FIM DA MIDIA)', SColorAmber, 8, True);
+      CreateStudioLabel(D.Frm, D.TabTrg, 16, 42, 340, 'ON TRANSITION IN (AO ENTRAR NO PROGRAM)', SColorMuted, 8, True);
+      D.cboTrigIn := CreateStudioCombo(D.Frm, D.TabTrg, 16, 60, 420);
+      D.cboTrigIn.Items.CommaText := 'None,OverlayInput1,OverlayInput2,OverlayInput3,OverlayInput4,OverlayOffAll,AudioOn,AudioOff';
+
+      CreateStudioLabel(D.Frm, D.TabTrg, 16, 102, 340, 'ON TRANSITION OUT (AO SAIR DO PROGRAM)', SColorMuted, 8, True);
+      D.cboTrigTransOut := CreateStudioCombo(D.Frm, D.TabTrg, 16, 120, 420);
+      D.cboTrigTransOut.Items.CommaText := 'None,OverlayOffAll,OverlayOff1,OverlayOff2,OverlayOff3,OverlayOff4,AudioOff';
+
+      CreateStudioLabel(D.Frm, D.TabTrg, 16, 162, 340, 'ON COMPLETION (AO TERMINAR A MIDIA)', SColorMuted, 8, True);
+      D.cboTrigOut := CreateStudioCombo(D.Frm, D.TabTrg, 16, 180, 420);
+      D.cboTrigOut.Items.CommaText := 'None,NextInput,FadeToInput,CutToInput,OverlayOffAll,FTB';
+
+      CreateStudioLabel(D.Frm, D.TabTrg, 16, 226, 170, 'DELAY DISPARO (ms)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabTrg, 200, 226, 220, 'ID INPUT ALVO (OPCIONAL)', SColorMuted, 8, True);
+      D.edtTrigDelay  := CreateStudioEdit(D.Frm, D.TabTrg, 16, 244, 170, '0');
+      D.edtTrigTarget := CreateStudioEdit(D.Frm, D.TabTrg, 200, 244, 236, '0');
+
+      // TAB 5: Web Browser (vMix Pro 29 - Chromium WebView2)
+      D.TabWeb := CreateStudioPanel(D.Frm, PnlBody, 0, 0, 600, 398, wprDarkPreview);
+      D.TabWeb.Visible := False;
+      CreateStudioLabel(D.Frm, D.TabWeb, 16, 12, 560, 'CONFIGURACAO WEB BROWSER (CHROMIUM / YOUTUBE / CUSTOM CSS)', SColorSky, 8, True);
+      CreateStudioLabel(D.Frm, D.TabWeb, 16, 38, 300, 'URL DO NAVEGADOR (HTTP / HTTPS)', SColorMuted, 8, True);
+      D.edtWebUrl := CreateStudioEdit(D.Frm, D.TabWeb, 16, 56, 560, '');
+
+      CreateStudioLabel(D.Frm, D.TabWeb, 16, 98, 124, 'LARGURA (PX, 0=AUTO)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabWeb, 154, 98, 124, 'ALTURA (PX, 0=AUTO)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabWeb, 292, 98, 124, 'ZOOM (%) 25..300', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.TabWeb, 430, 98, 146, 'AUTO-RELOAD (SEG, 0=OFF)', SColorMuted, 8, True);
+      D.edtWebW         := CreateStudioEdit(D.Frm, D.TabWeb, 16, 116, 124, '1920');
+      D.edtWebH         := CreateStudioEdit(D.Frm, D.TabWeb, 154, 116, 124, '1080');
+      D.edtWebZoom      := CreateStudioEdit(D.Frm, D.TabWeb, 292, 116, 124, '100');
+      D.edtWebReloadSec := CreateStudioEdit(D.Frm, D.TabWeb, 430, 116, 146, '0');
+
+      D.chkWebAudio    := CreateStudioToggle(D.Frm, D.TabWeb, 16, 162, 260, 'Capturar Audio da Pagina', True);
+      D.chkWebMouse    := CreateStudioToggle(D.Frm, D.TabWeb, 292, 162, 280, 'Permitir Clique / Mouse na Pagina', True);
+      D.chkWebKeyboard := CreateStudioToggle(D.Frm, D.TabWeb, 16, 198, 260, 'Teclado Habilitado (Desativa Atalhos)', False);
+      D.chkWebTransp   := CreateStudioToggle(D.Frm, D.TabWeb, 292, 198, 280, 'Fundo Transparente (Overlays HTML)', False);
+
+      CreateStudioLabel(D.Frm, D.TabWeb, 16, 240, 560, 'CUSTOM CSS (INJETADO AUTOMATICAMENTE AO CARREGAR A PAGINA)', SColorEmerald, 8, True);
+      D.edtWebCss := CreateStudioEdit(D.Frm, D.TabWeb, 16, 258, 560, '');
+      CreateStudioBtn(D.Frm, D.TabWeb, 16, 304, 240, 32, 'Limpar Cache e Cookies WebView2', wbsDarkDanger, D.LimparCacheWebClick);
+
+      D.ProfileToFields;
+      if IsWebBrowserSpec(ACaminho) then
+        D.SwitchTab(5)
+      else
+        D.SwitchTab(0);
+
+      CreateStudioBtn(D.Frm, D.Frm, 640, 512, 124, 36, 'Cancelar', wbsDarkSlate).ModalResult := mrCancel;
+      CreateStudioBtn(D.Frm, D.Frm, 772, 512, 134, 36, 'Salvar & Aplicar', wbsSuccess, D.SalvarClick);
+
+      Result := D.Frm.ShowModal = mrOk;
+      AChanged := Result;
+    finally
+      D.Frm.Free;
+    end;
+  finally
+    FreeAndNil(D.SampleBmp);
+    D.Free;
+  end;
+end;
+
+{==============================================================================
+  9. MODAL: + ADD INPUT STUDIO (CATEGORIAS vMIX: VIDEO, IMAGEM, CAM, TELA, NDI, COR)
+ ==============================================================================}
+type
+  TDlgAddInput = class
+  public
+    Frm: TForm;
+    lstCat: TListBox;
+    lstSources: TListBox;
+    edtTitulo, edtSpec: TWebEdit;
+    cboCor: TWebComboBox;
+    btnBrowse: TWebButton;
+    pnlWebOpts: TWebPanel;
+    edtWebW, edtWebH, edtWebZoom, edtWebCss: TWebEdit;
+    chkWebAudio, chkWebMouse, chkWebKeyboard, chkWebTransp: TWebToggle;
+    CamList: TCaptureDeviceArray;
+    MonList: TCaptureDeviceArray;
+    WndList: TCaptureDeviceArray;
+    OutSubTipo, OutSpec, OutTitulo: string;
+    procedure CatClick(Sender: TObject);
+    procedure SourceClick(Sender: TObject);
+    procedure BrowseClick(Sender: TObject);
+    procedure ConfirmClick(Sender: TObject);
+    procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+  end;
+
+procedure TDlgAddInput.CatClick(Sender: TObject);
+var
+  Idx, I: Integer;
+begin
+  Idx := lstCat.ItemIndex;
+  lstSources.Items.Clear;
+  btnBrowse.Enabled := Idx in [0, 1, 7];
+  btnBrowse.Visible := (Idx <> 8);
+  cboCor.Visible := (Idx = 6);
+  if pnlWebOpts <> nil then
+    pnlWebOpts.Visible := (Idx = 8);
+  if Idx = 8 then
+    lstSources.Height := 102
+  else
+    lstSources.Height := 190;
+
+  case Idx of
+    0: lstSources.Items.Add('Selecione um arquivo MP4, MKV, MOV, WMV ou AVI...');
+    1: lstSources.Items.Add('Selecione uma imagem PNG, JPG ou BMP...');
+    2:
+      begin
+        ListarCamerasDirectShow(CamList);
+        for I := 0 to High(CamList) do
+          lstSources.Items.Add(CamList[I].FriendlyName);
+        if lstSources.Items.Count = 0 then lstSources.Items.Add('(Nenhuma camera UVC encontrada)');
+      end;
+    3:
+      begin
+        ListarMonitoresDisponiveis(MonList);
+        for I := 0 to High(MonList) do
+          lstSources.Items.Add(MonList[I].FriendlyName);
+        ListarJanelasVisiveis(WndList, Application.Handle);
+        for I := 0 to High(WndList) do
+          lstSources.Items.Add('[Janela] ' + WndList[I].FriendlyName);
+      end;
+    4: lstSources.Items.Add('Titulo GT Lower-Third / GC ao Vivo (Overlay Canal 3)');
+    5:
+      begin
+        lstSources.Items.Add('ndi://127.0.0.1:5961/LetrasStream');
+        lstSources.Items.Add('omt://127.0.0.1:' + IntToStr(G_VMixCfg.OmtPort) + '/' + G_VMixCfg.NdiPublishName);
+      end;
+    6:
+      begin
+        lstSources.Items.Add('Gerador SMPTE / Cor Studio 1080p');
+        cboCor.ItemIndex := 0;
+        edtTitulo.Text := 'Colour / Pattern Studio';
+        edtSpec.Text := 'COLOUR://SMPTE';
+      end;
+    7: lstSources.Items.Add('Selecione um arquivo WAV ou MP3...');
+    8:
+      begin
+        lstSources.Items.Add('YouTube — https://www.youtube.com');
+        lstSources.Items.Add('YouTube Ao Vivo — https://www.youtube.com/live');
+        lstSources.Items.Add('Biblia Online — https://www.bibliaonline.com.br');
+        lstSources.Items.Add('Relogio / Cronometro Web — https://time.is');
+        lstSources.Items.Add('Google — https://www.google.com');
+        lstSources.Items.Add('URL Personalizada (digite abaixo)');
+      end;
+  end;
+
+  if lstSources.Items.Count > 0 then
+  begin
+    lstSources.ItemIndex := 0;
+    SourceClick(nil);
+  end;
+end;
+
+procedure TDlgAddInput.SourceClick(Sender: TObject);
+var
+  Idx, SIdx: Integer;
+begin
+  Idx := lstCat.ItemIndex;
+  SIdx := lstSources.ItemIndex;
+  if SIdx < 0 then Exit;
+
+  if (Idx = 2) and (SIdx <= High(CamList)) then
+  begin
+    edtTitulo.Text := CamList[SIdx].FriendlyName;
+    if Trim(CamList[SIdx].DevicePath) <> '' then
+      edtSpec.Text := 'CAMERA://' + CamList[SIdx].DevicePath
+    else
+      edtSpec.Text := 'CAMERA://' + CamList[SIdx].FriendlyName;
+  end
+  else if Idx = 3 then
+  begin
+    if SIdx <= High(MonList) then
+    begin
+      edtTitulo.Text := MonList[SIdx].FriendlyName;
+      edtSpec.Text := Format('TELA://%d', [MonList[SIdx].MonitorIndex]);
+    end
+    else if (SIdx - Length(MonList)) <= High(WndList) then
+    begin
+      edtTitulo.Text := WndList[SIdx - Length(MonList)].FriendlyName;
+      edtSpec.Text := Format('JANELA://%d', [WndList[SIdx - Length(MonList)].WindowHwnd]);
+    end;
+  end
+  else if Idx = 5 then
+  begin
+    edtSpec.Text := lstSources.Items[SIdx];
+    edtTitulo.Text := 'NDI/OMT Feed (' + lstSources.Items[SIdx] + ')';
+  end
+  else if Idx = 4 then
+  begin
+    edtTitulo.Text := 'Titulo GT Studio';
+    edtSpec.Text := 'GT://LOWER_THIRD';
+  end
+  else if Idx = 8 then
+  begin
+    case SIdx of
+      0: begin edtTitulo.Text := 'Web: YouTube'; edtSpec.Text := 'https://www.youtube.com'; end;
+      1: begin edtTitulo.Text := 'Web: YouTube Live'; edtSpec.Text := 'https://www.youtube.com/live'; end;
+      2: begin edtTitulo.Text := 'Web: Biblia Online'; edtSpec.Text := 'https://www.bibliaonline.com.br'; end;
+      3: begin edtTitulo.Text := 'Web: Relogio Time.is'; edtSpec.Text := 'https://time.is'; end;
+      4: begin edtTitulo.Text := 'Web: Google'; edtSpec.Text := 'https://www.google.com'; end;
+    else
+      edtTitulo.Text := 'Web Browser';
+      edtSpec.Text := 'https://www.youtube.com';
+    end;
+  end;
+end;
+
+procedure TDlgAddInput.BrowseClick(Sender: TObject);
+var
+  Dlg: TOpenDialog;
+begin
+  Dlg := TOpenDialog.Create(Frm);
+  try
+    case lstCat.ItemIndex of
+      0: Dlg.Filter := 'Videos|*.mp4;*.mkv;*.mov;*.wmv;*.avi;*.webm|Todos|*.*';
+      1: Dlg.Filter := 'Imagens|*.png;*.jpg;*.jpeg;*.bmp|Todos|*.*';
+      7: Dlg.Filter := 'Audio|*.mp3;*.wav;*.aac;*.m4a|Todos|*.*';
+    else
+      Dlg.Filter := 'Todos|*.*';
+    end;
+    if Dlg.Execute then
+    begin
+      edtSpec.Text := Dlg.FileName;
+      if Trim(edtTitulo.Text) = '' then
+        edtTitulo.Text := ChangeFileExt(ExtractFileName(Dlg.FileName), '');
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TDlgAddInput.ConfirmClick(Sender: TObject);
+var
+  AssetsDir, PatFile: string;
+  Bmp: TBitmap;
+  W, H, X, CorIdx: Integer;
+begin
+  OutSpec := Trim(edtSpec.Text);
+  OutTitulo := Trim(edtTitulo.Text);
+  case lstCat.ItemIndex of
+    0: OutSubTipo := 'VIDEO';
+    1: OutSubTipo := 'IMAGEM';
+    2: OutSubTipo := 'CAMERA';
+    3:
+      if Pos('JANELA://', UpperCase(OutSpec)) = 1 then OutSubTipo := 'JANELA'
+      else OutSubTipo := 'TELA';
+    4: OutSubTipo := 'TITULO_GT';
+    5: OutSubTipo := 'NDI_OMT';
+    6:
+      begin
+        OutSubTipo := 'IMAGEM';
+        AssetsDir := ExtractFilePath(ParamStr(0)) + 'ASSETS\';
+        ForceDirectories(AssetsDir);
+        CorIdx := Max(0, cboCor.ItemIndex);
+        PatFile := Format('%sCOLOUR_STUDIO_%d.bmp', [AssetsDir, CorIdx]);
+        Bmp := TBitmap.Create;
+        try
+          Bmp.PixelFormat := pf24bit;
+          W := 1920; H := 1080;
+          Bmp.Width := W; Bmp.Height := H;
+          if CorIdx = 0 then
+          begin
+            for X := 0 to 6 do
+            begin
+              case X of
+                0: Bmp.Canvas.Brush.Color := RGB(235, 235, 235);
+                1: Bmp.Canvas.Brush.Color := RGB(235, 235, 16);
+                2: Bmp.Canvas.Brush.Color := RGB(16, 235, 235);
+                3: Bmp.Canvas.Brush.Color := RGB(16, 235, 16);
+                4: Bmp.Canvas.Brush.Color := RGB(235, 16, 235);
+                5: Bmp.Canvas.Brush.Color := RGB(235, 16, 16);
+              else Bmp.Canvas.Brush.Color := RGB(16, 16, 235);
+              end;
+              Bmp.Canvas.FillRect(Rect((W * X) div 7, 0, (W * (X + 1)) div 7, H));
+            end;
+          end
+          else if CorIdx = 1 then
+          begin
+            Bmp.Canvas.Brush.Color := RGB(15, 23, 42);
+            Bmp.Canvas.FillRect(Rect(0, 0, W, H));
+          end
+          else if CorIdx = 2 then
+          begin
+            Bmp.Canvas.Brush.Color := RGB(0, 177, 64);
+            Bmp.Canvas.FillRect(Rect(0, 0, W, H));
+          end
+          else
+          begin
+            Bmp.Canvas.Brush.Color := clBlack;
+            Bmp.Canvas.FillRect(Rect(0, 0, W, H));
+          end;
+          Bmp.SaveToFile(PatFile);
+          OutSpec := PatFile;
+        finally
+          Bmp.Free;
+        end;
+      end;
+    7: OutSubTipo := 'AUDIO';
+    8: OutSubTipo := 'WEB_BROWSER';
+  else
+    OutSubTipo := 'VIDEO';
+  end;
+
+  if lstCat.ItemIndex = 8 then
+  begin
+    if OutSpec = '' then
+    begin
+      WebErro('Informe a URL do site (ex: www.youtube.com).');
+      Exit;
+    end;
+    OutSpec := BuildWebBrowserSpec(OutSpec);
+    if OutTitulo = '' then
+      OutTitulo := 'Web: ' + ExtractWebBrowserHostLabel(OutSpec);
+    G_LastAddInputBrowserCfg := DefaultInputProProfile(0).Browser;
+    if edtWebW <> nil then
+      G_LastAddInputBrowserCfg.Width := EnsureRange(StrToIntDef(edtWebW.Text, 1920), 0, 7680);
+    if edtWebH <> nil then
+      G_LastAddInputBrowserCfg.Height := EnsureRange(StrToIntDef(edtWebH.Text, 1080), 0, 4320);
+    if edtWebZoom <> nil then
+      G_LastAddInputBrowserCfg.ZoomPct := EnsureRange(StrToIntDef(edtWebZoom.Text, 100), 25, 300);
+    if edtWebCss <> nil then
+      G_LastAddInputBrowserCfg.CustomCSS := Trim(edtWebCss.Text);
+    if chkWebAudio <> nil then
+      G_LastAddInputBrowserCfg.AudioEnabled := chkWebAudio.Checked;
+    if chkWebMouse <> nil then
+      G_LastAddInputBrowserCfg.MouseEnabled := chkWebMouse.Checked;
+    if chkWebKeyboard <> nil then
+      G_LastAddInputBrowserCfg.KeyboardEnabled := chkWebKeyboard.Checked;
+    if chkWebTransp <> nil then
+      G_LastAddInputBrowserCfg.TransparentBg := chkWebTransp.Checked;
+    G_LastAddInputHasBrowser := True;
+  end
+  else
+  begin
+    G_LastAddInputHasBrowser := False;
+    if (OutSpec = '') and (lstCat.ItemIndex in [0, 1, 7]) then
+    begin
+      WebErro('Selecione o arquivo ou dispositivo da nova entrada.');
+      Exit;
+    end;
+    if OutTitulo = '' then OutTitulo := OutSubTipo + ' Input';
+  end;
+  Frm.ModalResult := mrOk;
+end;
+
+procedure TDlgAddInput.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_ESCAPE then Frm.ModalResult := mrCancel;
+end;
+
+function ExecutarDialogoAddInputVMix(out ASubTipo, ASpec, ATitulo: string): Boolean;
+var
+  D: TDlgAddInput;
+  Hdr, PnlLeft, PnlRight: TWebPanel;
+begin
+  ASubTipo := ''; ASpec := ''; ATitulo := '';
+  G_LastAddInputHasBrowser := False;
+  D := TDlgAddInput.Create;
+  try
+    D.Frm := CreateStudioForm('Add Input — Nova Entrada vMix Pro Studio', 820, 540, Hdr);
+    D.Frm.OnKeyDown := D.FormKeyDown;
+    try
+      PnlLeft  := CreateStudioPanel(D.Frm, D.Frm, 14, 62, 220, 420, wprDarkPreview);
+      PnlRight := CreateStudioPanel(D.Frm, D.Frm, 244, 62, 562, 420, wprDarkPreview);
+
+      CreateStudioLabel(D.Frm, PnlLeft, 12, 10, 196, 'CATEGORIA DE ENTRADA', SColorSky, 8, True);
+      D.lstCat := CreateDarkListBox(D.Frm, PnlLeft, 10, 30, 200, 380);
+      D.lstCat.Items.CommaText :=
+        '"Video / Midia","Imagem / Foto","Camera (DirectShow)","Captura Tela / Janela","Titulo GT / GC","NDI / OMT Stream","Colour / SMPTE Bars","Audio (MP3 / WAV)","Web Browser (Site / YouTube)"';
+      D.lstCat.OnClick := D.CatClick;
+
+      CreateStudioLabel(D.Frm, PnlRight, 14, 10, 400, 'FONTES / DISPOSITIVOS DISPONIVEIS', SColorSky, 8, True);
+      D.lstSources := CreateDarkListBox(D.Frm, PnlRight, 14, 30, 534, 190);
+      D.lstSources.OnClick := D.SourceClick;
+
+      D.pnlWebOpts := CreateStudioPanel(D.Frm, PnlRight, 14, 138, 534, 162, wprDarkPreview);
+      D.pnlWebOpts.Visible := False;
+      CreateStudioLabel(D.Frm, D.pnlWebOpts, 8, 6, 90, 'LARGURA (PX)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.pnlWebOpts, 114, 6, 90, 'ALTURA (PX)', SColorMuted, 8, True);
+      CreateStudioLabel(D.Frm, D.pnlWebOpts, 220, 6, 90, 'ZOOM (%)', SColorMuted, 8, True);
+      D.edtWebW    := CreateStudioEdit(D.Frm, D.pnlWebOpts, 8, 24, 96, '1920');
+      D.edtWebH    := CreateStudioEdit(D.Frm, D.pnlWebOpts, 114, 24, 96, '1080');
+      D.edtWebZoom := CreateStudioEdit(D.Frm, D.pnlWebOpts, 220, 24, 86, '100');
+      D.chkWebAudio    := CreateStudioToggle(D.Frm, D.pnlWebOpts, 322, 10, 204, 'Capturar Audio Web', True);
+      D.chkWebMouse    := CreateStudioToggle(D.Frm, D.pnlWebOpts, 322, 36, 204, 'Mouse Habilitado', True);
+      D.chkWebKeyboard := CreateStudioToggle(D.Frm, D.pnlWebOpts, 8, 66, 250, 'Teclado Habilitado', False);
+      D.chkWebTransp   := CreateStudioToggle(D.Frm, D.pnlWebOpts, 274, 66, 250, 'Fundo Transparente', False);
+      CreateStudioLabel(D.Frm, D.pnlWebOpts, 8, 100, 360, 'CUSTOM CSS (OPCIONAL)', SColorEmerald, 8, True);
+      D.edtWebCss := CreateStudioEdit(D.Frm, D.pnlWebOpts, 8, 118, 518, '');
+
+      D.btnBrowse := CreateStudioBtn(D.Frm, PnlRight, 14, 228, 170, 32, 'Procurar Arquivo...', wbsPrimary, D.BrowseClick);
+      D.cboCor := CreateStudioCombo(D.Frm, PnlRight, 194, 228, 220);
+      D.cboCor.Items.CommaText := 'Barras SMPTE Coloridas,Azul Studio Escuro,Verde Chroma,Preto Absoluto';
+      D.cboCor.Visible := False;
+
+      CreateStudioLabel(D.Frm, PnlRight, 14, 308, 300, 'NOME DO INPUT NO GRID', SColorMuted, 8, True);
+      D.edtTitulo := CreateStudioEdit(D.Frm, PnlRight, 14, 326, 534, '');
+      CreateStudioLabel(D.Frm, PnlRight, 14, 362, 300, 'CAMINHO / URI / URL DO NAVEGADOR', SColorMuted, 8, True);
+      D.edtSpec := CreateStudioEdit(D.Frm, PnlRight, 14, 380, 534, '');
+
+      D.lstCat.ItemIndex := 0;
+      D.CatClick(nil);
+
+      CreateStudioBtn(D.Frm, D.Frm, 540, 494, 124, 34, 'Cancelar', wbsDarkSlate).ModalResult := mrCancel;
+      CreateStudioBtn(D.Frm, D.Frm, 672, 494, 134, 34, 'Adicionar Entrada', wbsSuccess, D.ConfirmClick);
+
+      Result := D.Frm.ShowModal = mrOk;
+      if Result then
+      begin
+        ASubTipo := D.OutSubTipo;
+        ASpec := D.OutSpec;
+        ATitulo := D.OutTitulo;
+      end
+      else
+        G_LastAddInputHasBrowser := False;
+    finally
+      D.Frm.Free;
+    end;
+  finally
+    D.Free;
+  end;
+end;
+
+{==============================================================================
+  10. MODAL: INSTANT REPLAY CONTROLLER (CLIPS -5s/-10s/-20s & SLOW-MO)
+ ==============================================================================}
+type
+  TDlgReplayStudio = class
+  public
+    Frm: TForm;
+    SourcePath, SelectedPlayFile: string;
+    SelectedSpeedPct: Integer;
+    lstClips: TListBox;
+    edtSrc, edtFolder: TWebEdit;
+    cboSpeed: TWebComboBox;
+    lblStatus: TWebLabel;
+    FClipProc: THandle;
+    FClipOutFile: string;
+    FClipStartTick: Cardinal;
+    tmrClip: TTimer;
+    destructor Destroy; override;
+    procedure CancelarProcessoClip;
+    procedure OnClipTimer(Sender: TObject);
+    procedure RefreshClips;
+    procedure MakeClip(SecBack: Integer);
+    procedure Clip5Click(Sender: TObject);
+    procedure Clip10Click(Sender: TObject);
+    procedure Clip20Click(Sender: TObject);
+    procedure PlaySelectedClick(Sender: TObject);
+    procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+  end;
+
+destructor TDlgReplayStudio.Destroy;
+begin
+  CancelarProcessoClip;
+  inherited Destroy;
+end;
+
+procedure TDlgReplayStudio.CancelarProcessoClip;
+var
+  Code: DWORD;
+begin
+  if tmrClip <> nil then
+    tmrClip.Enabled := False;
+  if FClipProc <> 0 then
+  begin
+    if GetExitCodeProcess(FClipProc, Code) and (Code = STILL_ACTIVE) then
+      TerminateProcess(FClipProc, 1);
+    CloseHandle(FClipProc);
+    FClipProc := 0;
+  end;
+end;
+
+procedure TDlgReplayStudio.OnClipTimer(Sender: TObject);
+var
+  ExitCode: DWORD;
+begin
+  if FClipProc = 0 then
+  begin
+    if tmrClip <> nil then tmrClip.Enabled := False;
+    Exit;
+  end;
+
+  if not GetExitCodeProcess(FClipProc, ExitCode) then
+  begin
+    CancelarProcessoClip;
+    Exit;
+  end;
+
+  if ExitCode = STILL_ACTIVE then
+  begin
+    if (GetTickCount - FClipStartTick) > 12000 then
+    begin
+      CancelarProcessoClip;
+      lblStatus.Font.Color := SColorRose;
+      lblStatus.Caption := 'Tempo limite excedido ao extrair clip Replay.';
+    end;
+    Exit;
+  end;
+
+  CloseHandle(FClipProc);
+  FClipProc := 0;
+  if tmrClip <> nil then
+    tmrClip.Enabled := False;
+
+  if (ExitCode = 0) and FileExists(FClipOutFile) then
+  begin
+    lblStatus.Font.Color := SColorEmerald;
+    lblStatus.Caption := 'Clip Replay salvo: ' + ExtractFileName(FClipOutFile);
+    RefreshClips;
+  end
+  else
+  begin
+    lblStatus.Font.Color := SColorRose;
+    lblStatus.Caption := 'FFmpeg nao conseguiu extrair clip Replay desta fonte.';
+  end;
+end;
+
+procedure TDlgReplayStudio.RefreshClips;
+var
+  SR: TSearchRec;
+  Dir: string;
+begin
+  lstClips.Items.Clear;
+  Dir := IncludeTrailingPathDelimiter(Trim(edtFolder.Text));
+  if Dir = '\' then Exit;
+  if FindFirst(Dir + '*.mp4', faAnyFile, SR) = 0 then
+  begin
+    try
+      repeat
+        if (SR.Attr and faDirectory) = 0 then
+          lstClips.Items.Add(SR.Name);
+      until FindNext(SR) <> 0;
+    finally
+      FindClose(SR);
+    end;
+  end;
+  if lstClips.Items.Count > 0 then
+    lstClips.ItemIndex := lstClips.Items.Count - 1;
+end;
+
+procedure TDlgReplayStudio.MakeClip(SecBack: Integer);
+var
+  Src, SrcLocal, Dir, OutFile, FfmpegExe, Cmd, StartStr: string;
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  PosAtual, StartSec: Double;
+  UsarLiveTail: Boolean;
+begin
+  if FClipProc <> 0 then
+  begin
+    lblStatus.Font.Color := SColorAmber;
+    lblStatus.Caption := 'Aguarde: extraindo evento Replay anterior em segundo plano...';
+    Exit;
+  end;
+
+  Src := Trim(edtSrc.Text);
+  if ((Src = '') or (not FileExists(Src))) and (StreamRecorderEngine.LastRecordingFile <> '') and
+     FileExists(StreamRecorderEngine.LastRecordingFile) then
+  begin
+    Src := StreamRecorderEngine.LastRecordingFile;
+    edtSrc.Text := Src;
+  end;
+
+  SrcLocal := NetMediaCache.ResolverCaminhoEfetivoRapido(Src);
+  if (SrcLocal = '') or (not FileExists(SrcLocal)) then
+  begin
+    lblStatus.Font.Color := SColorRose;
+    lblStatus.Caption := 'Tenha um video no Program ou gravacao ativa (Record) para recortar Replay.';
+    Exit;
+  end;
+
+  Dir := IncludeTrailingPathDelimiter(Trim(edtFolder.Text));
+  ForceDirectories(Dir);
+  OutFile := Dir + Format('Replay_%s_%ds.mp4', [FormatDateTime('hhnnss', Now), SecBack]);
+  FfmpegExe := dmDados.ResolverCaminhoFFmpeg;
+
+  { Se a fonte for a gravacao circular/fragmentada ao vivo em andamento, recorta da borda ao vivo (-sseof);
+    se for um video em reproducao no Program, recorta exatamente os ultimos N segundos ate a posicao atual! (INST-15 / REC-05) }
+  UsarLiveTail := StreamRecorderEngine.EstaAtivo and
+    SameText(SrcLocal, StreamRecorderEngine.LastRecordingFile);
+
+  PosAtual := 0.0;
+  if (not UsarLiveTail) and (FormExibicao <> nil) and FormExibicao.VideoAberto then
+    PosAtual := FormExibicao.ObterPosicaoSegundos;
+
+  if (not UsarLiveTail) and (PosAtual > 0.5) then
+  begin
+    StartSec := Max(0.0, PosAtual - SecBack);
+    StartStr := StringReplace(FormatFloat('0.00', StartSec), ',', '.', [rfReplaceAll]);
+    Cmd := Format('"%s" -y -ss %s -i "%s" -t %d -c copy "%s"',
+      [FfmpegExe, StartStr, SrcLocal, SecBack, OutFile]);
+  end
+  else
+    Cmd := Format('"%s" -y -sseof -%d -i "%s" -c copy "%s"',
+      [FfmpegExe, SecBack, SrcLocal, OutFile]);
+
+  FillChar(SI, SizeOf(SI), 0);
+  SI.cb := SizeOf(SI);
+  SI.dwFlags := STARTF_USESHOWWINDOW;
+  SI.wShowWindow := SW_HIDE;
+  FillChar(PI, SizeOf(PI), 0);
+  UniqueString(Cmd);
+  if CreateProcess(nil, PChar(Cmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, SI, PI) then
+  begin
+    CloseHandle(PI.hThread);
+    FClipProc := PI.hProcess;
+    FClipOutFile := OutFile;
+    FClipStartTick := GetTickCount;
+    lblStatus.Font.Color := SColorSky;
+    lblStatus.Caption := Format('Recortando Replay -%ds em segundo plano...', [SecBack]);
+    if tmrClip = nil then
+    begin
+      tmrClip := TTimer.Create(Frm);
+      tmrClip.Interval := 120;
+      tmrClip.OnTimer := OnClipTimer;
+    end;
+    tmrClip.Enabled := True;
+    Exit;
+  end;
+
+  lblStatus.Font.Color := SColorRose;
+  lblStatus.Caption := 'Nao foi possivel iniciar FFmpeg para extrair Replay.';
+end;
+
+procedure TDlgReplayStudio.Clip5Click(Sender: TObject); begin MakeClip(5); end;
+procedure TDlgReplayStudio.Clip10Click(Sender: TObject); begin MakeClip(10); end;
+procedure TDlgReplayStudio.Clip20Click(Sender: TObject); begin MakeClip(20); end;
+
+procedure TDlgReplayStudio.PlaySelectedClick(Sender: TObject);
+var
+  Dir: string;
+begin
+  if lstClips.ItemIndex < 0 then
+  begin
+    WebErro('Selecione um evento Replay na lista.');
+    Exit;
+  end;
+  Dir := IncludeTrailingPathDelimiter(Trim(edtFolder.Text));
+  SelectedPlayFile := Dir + lstClips.Items[lstClips.ItemIndex];
+  case cboSpeed.ItemIndex of
+    0: SelectedSpeedPct := 25;
+    1: SelectedSpeedPct := 50;
+    2: SelectedSpeedPct := 75;
+  else SelectedSpeedPct := 100;
+  end;
+  Frm.ModalResult := mrOk;
+end;
+
+procedure TDlgReplayStudio.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_ESCAPE then Frm.ModalResult := mrCancel;
+end;
+
+function ExecutarDialogoReplayVMix(const ACaminhoAtual: string; out APlayFile: string;
+  out ASpeedPct: Integer): Boolean;
+var
+  D: TDlgReplayStudio;
+  Hdr, PnlBody: TWebPanel;
+begin
+  APlayFile := '';
+  ASpeedPct := G_VMixCfg.ReplayDefaultSpeedPct;
+  D := TDlgReplayStudio.Create;
+  try
+    D.SourcePath := ACaminhoAtual;
+    if ((Trim(D.SourcePath) = '') or (Pos('://', D.SourcePath) > 0) or (not FileExists(D.SourcePath))) and
+       (StreamRecorderEngine.LastRecordingFile <> '') then
+      D.SourcePath := StreamRecorderEngine.LastRecordingFile;
+    D.Frm := CreateStudioForm('Instant Replay vMix Pro — Banco de Eventos & Slow-Motion', 760, 480, Hdr);
+    D.Frm.OnKeyDown := D.FormKeyDown;
+    try
+      PnlBody := CreateStudioPanel(D.Frm, D.Frm, 14, 62, 732, 360, wprDarkPreview);
+      CreateStudioLabel(D.Frm, PnlBody, 14, 12, 500, 'ARQUIVO DE ORIGEM / GRAVACAO ATIVA', SColorSky, 8, True);
+      D.edtSrc := CreateStudioEdit(D.Frm, PnlBody, 14, 30, 480, D.SourcePath);
+      CreateStudioLabel(D.Frm, PnlBody, 504, 12, 210, 'PASTA DE CLIPS REPLAY', SColorMuted, 8, True);
+      D.edtFolder := CreateStudioEdit(D.Frm, PnlBody, 504, 30, 214, G_VMixCfg.ReplayFolder);
+
+      CreateStudioLabel(D.Frm, PnlBody, 14, 74, 420, 'MARCAR EVENTO INSTANTANEO (-5s / -10s / -20s)', SColorAmber, 8, True);
+      CreateStudioBtn(D.Frm, PnlBody, 14, 94, 140, 34, 'Marcar -5 seg', wbsPrimary, D.Clip5Click);
+      CreateStudioBtn(D.Frm, PnlBody, 162, 94, 140, 34, 'Marcar -10 seg', wbsPrimary, D.Clip10Click);
+      CreateStudioBtn(D.Frm, PnlBody, 310, 94, 140, 34, 'Marcar -20 seg', wbsWarning, D.Clip20Click);
+
+      CreateStudioLabel(D.Frm, PnlBody, 466, 74, 240, 'VELOCIDADE REPLAY (SLOW-MO)', SColorMuted, 8, True);
+      D.cboSpeed := CreateStudioCombo(D.Frm, PnlBody, 466, 94, 252);
+      D.cboSpeed.Items.CommaText := '25% (Ultra Lento),50% (Broadcast Pro),75% (Suave),100% (Normal)';
+      D.cboSpeed.ItemIndex := 1;
+
+      CreateStudioLabel(D.Frm, PnlBody, 14, 140, 420, 'BANCO DE EVENTOS GRAVADOS (.MP4)', SColorEmerald, 8, True);
+      D.lstClips := CreateDarkListBox(D.Frm, PnlBody, 14, 160, 704, 162);
+      D.lblStatus := CreateStudioLabel(D.Frm, PnlBody, 14, 330, 704, 'Pronto para capturar ou reproduzir Replay.', SColorMuted, 8, True);
+      D.RefreshClips;
+
+      CreateStudioBtn(D.Frm, D.Frm, 444, 434, 130, 34, 'Fechar', wbsDarkSlate).ModalResult := mrCancel;
+      CreateStudioBtn(D.Frm, D.Frm, 584, 434, 162, 34, 'Enviar Replay ao Ar', wbsSuccess, D.PlaySelectedClick);
+
+      Result := D.Frm.ShowModal = mrOk;
+      if Result then
+      begin
+        APlayFile := D.SelectedPlayFile;
+        ASpeedPct := D.SelectedSpeedPct;
+      end;
+    finally
+      D.Frm.Free;
+    end;
+  finally
+    D.Free;
+  end;
+end;
+
+{==============================================================================
+  11. MODAL: OVERLAY CHANNELS 1..4 MANAGER (PIP & LOWER-THIRD vMIX PRO)
+ ==============================================================================}
+type
+  TDlgOverlayStudio = class
+  public
+    Frm: TForm;
+    lblCh: array[1..4] of TWebLabel;
+    procedure RefreshRows;
+    procedure Off1(Sender: TObject);
+    procedure Off2(Sender: TObject);
+    procedure Off3(Sender: TObject);
+    procedure Off4(Sender: TObject);
+    procedure ClearAllClick(Sender: TObject);
+    procedure OpenGtClick(Sender: TObject);
+    procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+  end;
+
+procedure TDlgOverlayStudio.RefreshRows;
+var
+  I: Integer;
+begin
+  for I := 1 to 4 do
+  begin
+    if (FormExibicao <> nil) and FormExibicao.OverlayCanalAtivo(I) then
+    begin
+      lblCh[I].Font.Color := SColorEmerald;
+      lblCh[I].Caption := Format('NO AR — %s', [FormExibicao.TituloOverlayCanal(I)]);
+    end
+    else
+    begin
+      lblCh[I].Font.Color := SColorMuted;
+      lblCh[I].Caption := 'Inativo / Disponivel';
+    end;
+  end;
+end;
+
+procedure TDlgOverlayStudio.Off1(Sender: TObject); begin if FormExibicao <> nil then FormExibicao.DesativarOverlayCanal(1); RefreshRows; end;
+procedure TDlgOverlayStudio.Off2(Sender: TObject); begin if FormExibicao <> nil then FormExibicao.DesativarOverlayCanal(2); RefreshRows; end;
+procedure TDlgOverlayStudio.Off3(Sender: TObject); begin if FormExibicao <> nil then FormExibicao.DesativarOverlayCanal(3); RefreshRows; end;
+procedure TDlgOverlayStudio.Off4(Sender: TObject); begin if FormExibicao <> nil then FormExibicao.DesativarOverlayCanal(4); RefreshRows; end;
+procedure TDlgOverlayStudio.ClearAllClick(Sender: TObject); begin if FormExibicao <> nil then FormExibicao.DesativarTodosOverlays; RefreshRows; end;
+procedure TDlgOverlayStudio.OpenGtClick(Sender: TObject); begin ExecutarDialogoTitulosGC; RefreshRows; end;
+procedure TDlgOverlayStudio.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState); begin if Key = VK_ESCAPE then Frm.ModalResult := mrCancel; end;
+
+procedure ExecutarDialogoOverlayConfig(const ANotifyHwnd: HWND = 0);
+const
+  CH_DESC: array[1..4] of string = (
+    'Overlay 1 — PIP Canto Inferior Direito',
+    'Overlay 2 — PIP Canto Superior Direito',
+    'Overlay 3 — Lower-Third / GC Broadcast',
+    'Overlay 4 — PIP Canto Superior Esquerdo'
+  );
+var
+  D: TDlgOverlayStudio;
+  Hdr, PnlBody: TWebPanel;
+  I, Y: Integer;
+  OffEvt: TNotifyEvent;
+begin
+  D := TDlgOverlayStudio.Create;
+  try
+    D.Frm := CreateStudioForm('Gerenciador de Canais de Overlay (1..4) — PIP & GC', 720, 420, Hdr);
+    D.Frm.OnKeyDown := D.FormKeyDown;
+    try
+      PnlBody := CreateStudioPanel(D.Frm, D.Frm, 14, 62, 692, 296, wprDarkPreview);
+      for I := 1 to 4 do
+      begin
+        Y := 14 + (I - 1) * 68;
+        CreateStudioLabel(D.Frm, PnlBody, 16, Y, 380, CH_DESC[I], SColorSky, 9, True);
+        D.lblCh[I] := CreateStudioLabel(D.Frm, PnlBody, 16, Y + 22, 470, '-', SColorMuted, 8, False);
+        case I of
+          1: OffEvt := D.Off1;
+          2: OffEvt := D.Off2;
+          3: OffEvt := D.Off3;
+        else OffEvt := D.Off4;
+        end;
+        CreateStudioBtn(D.Frm, PnlBody, 530, Y + 6, 146, 34, 'Desligar Canal ' + IntToStr(I), wbsDarkDanger, OffEvt);
+      end;
+      D.RefreshRows;
+
+      CreateStudioBtn(D.Frm, D.Frm, 14, 372, 210, 34, 'Abrir Titulos GT / GC', wbsPrimary, D.OpenGtClick);
+      CreateStudioBtn(D.Frm, D.Frm, 234, 372, 220, 34, 'DESLIGAR TODOS OVERLAYS', wbsDanger, D.ClearAllClick);
+      CreateStudioBtn(D.Frm, D.Frm, 586, 372, 120, 34, 'Fechar', wbsDarkSlate).ModalResult := mrCancel;
+
+      D.Frm.ShowModal;
+    finally
+      D.Frm.Free;
+    end;
+  finally
+    D.Free;
+  end;
+end;
+
+{==============================================================================
+  12. MODAL: RELOGIOS DE PRODUCAO & DIAGNOSTICO HARDWARE (CLOCKS / STATS)
+ ==============================================================================}
+type
+  TDlgClocksStats = class
+  public
+    Frm: TForm;
+    RemainSec: Integer;
+    Running: Boolean;
+    lblClockNow, lblTimerRem: TWebLabel;
+    tmr: TTimer;
+    procedure OnTick(Sender: TObject);
+    procedure StartPauseClick(Sender: TObject);
+    procedure ResetClick(Sender: TObject);
+    procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+  end;
+
+procedure TDlgClocksStats.OnTick(Sender: TObject);
+var
+  R, M, S: Integer;
+begin
+  lblClockNow.Caption := FormatDateTime('hh:nn:ss', Now);
+  if Running and (RemainSec > 0) then
+    Dec(RemainSec);
+  R := RemainSec;
+  M := R div 60;
+  S := R mod 60;
+  lblTimerRem.Caption := Format('%.2d:%.2d', [M, S]);
+  if RemainSec <= 60 then
+    lblTimerRem.Font.Color := SColorRose
+  else if RemainSec <= 300 then
+    lblTimerRem.Font.Color := SColorAmber
+  else
+    lblTimerRem.Font.Color := SColorEmerald;
+end;
+
+procedure TDlgClocksStats.StartPauseClick(Sender: TObject); begin Running := not Running; end;
+procedure TDlgClocksStats.ResetClick(Sender: TObject); begin RemainSec := Max(60, G_VMixCfg.ProductionClockMin * 60); Running := False; OnTick(nil); end;
+procedure TDlgClocksStats.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState); begin if Key = VK_ESCAPE then Frm.ModalResult := mrCancel; end;
+
+procedure ExecutarDialogoClocksStats(const ACpuPct, ARenderMs, AFps: Double;
+  const AAudioInfo, AStreamInfo: string);
+var
+  D: TDlgClocksStats;
+  Hdr, PnlBody: TWebPanel;
+begin
+  D := TDlgClocksStats.Create;
+  try
+    D.RemainSec := Max(60, G_VMixCfg.ProductionClockMin * 60);
+    D.Running := True;
+    D.Frm := CreateStudioForm('Relogios de Producao & Estatisticas do Motor vMix Pro', 680, 420, Hdr);
+    D.Frm.OnKeyDown := D.FormKeyDown;
+    try
+      PnlBody := CreateStudioPanel(D.Frm, D.Frm, 14, 62, 652, 296, wprDarkPreview);
+      CreateStudioLabel(D.Frm, PnlBody, 16, 14, 280, 'HORA LOCAL DO ESTUDIO', SColorSky, 8, True);
+      D.lblClockNow := CreateStudioLabel(D.Frm, PnlBody, 16, 36, 280, FormatDateTime('hh:nn:ss', Now), SColorText, 24, True);
+      D.lblClockNow.Height := 42;
+
+      CreateStudioLabel(D.Frm, PnlBody, 330, 14, 300, 'CRONOMETRO DE CULTO / PRODUCAO', SColorAmber, 8, True);
+      D.lblTimerRem := CreateStudioLabel(D.Frm, PnlBody, 330, 36, 280, Format('%.2d:00', [G_VMixCfg.ProductionClockMin]), SColorEmerald, 24, True);
+      D.lblTimerRem.Height := 42;
+
+      CreateStudioBtn(D.Frm, PnlBody, 330, 88, 146, 30, 'Iniciar / Pausar', wbsPrimary, D.StartPauseClick);
+      CreateStudioBtn(D.Frm, PnlBody, 484, 88, 146, 30, 'Reiniciar Tempo', wbsDarkSlate, D.ResetClick);
+
+      CreateStudioLabel(D.Frm, PnlBody, 16, 138, 600, 'TELEMETRIA EM TEMPO REAL (GPU / AUDIO / STREAM / HARDWARE)', SColorSky, 8, True);
+      CreateStudioLabel(D.Frm, PnlBody, 16, 166, 610,
+        Format('Render Engine GPU: %.2f ms/frame  |  Estagio FPS: %.1f fps  |  CPU: %.1f%%',
+        [ARenderMs, AFps, ACpuPct]), SColorText, 9, True);
+      CreateStudioLabel(D.Frm, PnlBody, 16, 194, 610, 'Audio WASAPI: ' + AAudioInfo, SColorEmerald, 9, False);
+      CreateStudioLabel(D.Frm, PnlBody, 16, 220, 610, 'Stream / Rec: ' + AStreamInfo, SColorAmber, 9, False);
+      CreateStudioLabel(D.Frm, PnlBody, 16, 246, 610,
+        Format('Web Controller: http://%s:%d  |  NDI/OMT Publish: %s',
+        [ObterIPLocalLAN, G_VMixCfg.WebCtrlPort, G_VMixCfg.NdiPublishName]), SColorMuted, 8, False);
+
+      D.tmr := TTimer.Create(D.Frm);
+      D.tmr.Interval := 1000;
+      D.tmr.OnTimer := D.OnTick;
+      D.tmr.Enabled := True;
+
+      CreateStudioBtn(D.Frm, D.Frm, 546, 372, 120, 34, 'Fechar', wbsDarkSlate).ModalResult := mrCancel;
       D.Frm.ShowModal;
     finally
       D.Frm.Free;
