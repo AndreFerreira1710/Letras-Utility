@@ -2,6 +2,7 @@
 *.dcu
 *.~*
 *.ddp
+*.drc
 *.exe
 *.map
 *.tds
@@ -44,3 +45,15 @@ scratch_*
 verify_*.png
 main_dart.txt
 vlc-help.txt
+
+# Uploads recebidos da API Mobile
+MOBILE_UPLOADS/
+
+# Runtime cache, backups & recovery
+WebView2Profile/
+DATA/BACKUPS/
+LetrasRecovery.ini
+
+# Node / Mobile server dependencies & secrets
+node_modules/
+.env
