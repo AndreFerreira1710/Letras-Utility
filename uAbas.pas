@@ -254,6 +254,8 @@ begin
       Item.FormInstancia.Realign;
       if Assigned(Item.FormInstancia.OnResize) then
         Item.FormInstancia.OnResize(Item.FormInstancia);
+      if Item.FormInstancia.HandleAllocated then
+        RedrawWindow(Item.FormInstancia.Handle, nil, 0, RDW_INVALIDATE or RDW_ALLCHILDREN);
       if Item.FormInstancia.CanFocus then
         Item.FormInstancia.SetFocus;
     end;

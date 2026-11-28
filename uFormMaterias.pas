@@ -29,6 +29,7 @@ const
   WM_MATERIA_THUMB_DONE    = WM_APP + 248;
   WM_MATERIA_NETCACHE_READY = WM_APP + 249;
   WM_MATERIA_START_MIRROR  = WM_APP + 250;
+  WM_MATERIA_POST_SHOW     = WM_APP + 251;
 
 type
   TDeckViewMode = (dvmCards, dvmPlaylist, dvmMixer, dvmGrade);
@@ -227,6 +228,7 @@ type
   private
     FCarregando: Boolean;
     FInicializado: Boolean;
+    FEmAjusteLayout: Boolean;
     FViewMode: TDeckViewMode;
     FFTBAtivo: Boolean;
     FFadeOldVol: Integer;
@@ -420,6 +422,7 @@ type
     procedure WMMateriaThumbDone(var Msg: TMessage); message WM_MATERIA_THUMB_DONE;
     procedure WMMateriaNetCacheReady(var Msg: TMessage); message WM_MATERIA_NETCACHE_READY;
     procedure WMMateriaStartMirror(var Msg: TMessage); message WM_MATERIA_START_MIRROR;
+    procedure WMMateriaPostShow(var Msg: TMessage); message WM_MATERIA_POST_SHOW;
     function PrepararMidiaLocalAntesDeProjetar(const ACaminho, ATitulo: string;
       ATimeoutMs: Cardinal; out ALocalPath: string): Boolean;
     procedure AgendarPrefetchRedeLista;
@@ -3769,6 +3772,19 @@ begin
           btnPrevWebPopout.OnClick := btnPrevWebPopoutClick;
         end;
 
+        if (pnlTop <> nil) and (FBtnAddAgenda = nil) then
+        begin
+          FBtnAddAgenda := TWebButton.Create(Self);
+          FBtnAddAgenda.Parent := pnlTop;
+          FBtnAddAgenda.Top := btnFullscreenTelao.Top;
+          FBtnAddAgenda.Height := btnFullscreenTelao.Height;
+          FBtnAddAgenda.Width := 92;
+          FBtnAddAgenda.Anchors := [akTop, akLeft];
+          FBtnAddAgenda.ButtonStyle := wbsGhostBlue;
+          FBtnAddAgenda.Caption := '+ Agenda';
+          FBtnAddAgenda.OnClick := btnAddAgendaClick;
+        end;
+
         if pnlProgramVideo <> nil then
           pnlProgramVideo.OnResize := pnlProgramVideoResize;
         if FormExibicao <> nil then
@@ -3776,6 +3792,9 @@ begin
       finally
         EnableAlign;
       end;
+      Realign;
+      if pnlCentral <> nil then pnlCentral.Realign;
+      if pnlCardsDeck <> nil then pnlCardsDeck.Realign;
     end;
 
     cboPlayer.Items.Clear;
@@ -3796,9 +3815,11 @@ begin
     ProjectionManager.RegisterStudioHandler(OnExecutarAcaoRemotaOuAtalho);
     if FormExibicao <> nil then
       FormExibicao.ConfigurarPainelHostPadrao(pnlBoxProgram);
-    TargetHwnd := Handle;
+    TargetHwnd := 0;
     if (Application <> nil) and (Application.MainForm <> nil) and Application.MainForm.HandleAllocated then
-      TargetHwnd := Application.MainForm.Handle;
+      TargetHwnd := Application.MainForm.Handle
+    else if HandleAllocated then
+      TargetHwnd := Handle;
     if (TargetHwnd <> 0) and G_VMixCfg.WebCtrlEnabled and
        (Trim(G_VMixCfg.WebCtrlPinHash) <> '') and (not WebControllerServer.Running) then
     begin
@@ -3824,7 +3845,10 @@ begin
   end;
 
   AjustarLayoutMonitores;
-  AtualizarPreviewItem;
+  if Showing then
+    AtualizarPreviewItem
+  else
+    FPreviewPendenteLoad := True;
   PublicarSnapshotWeb;
 end;
 
@@ -3845,15 +3869,31 @@ end;
 procedure TFormMaterias.FormShow(Sender: TObject);
 begin
   if not FInicializado then
-    InicializarEstudioVMix
-  else
-  begin
-    AjustarLayoutMonitores;
-    RequisitarThumbsEDuracoesPendentes;
-    if FPreviewPendenteLoad and (not FPreviewVideoAberto) then
-      AtualizarPreviewItem;
-    InvalidarDeckAtivo;
-  end;
+    InicializarEstudioVMix;
+
+  Realign;
+  AjustarLayoutMonitores;
+  RequisitarThumbsEDuracoesPendentes;
+  if FPreviewPendenteLoad and (not FPreviewVideoAberto) then
+    AtualizarPreviewItem;
+  InvalidarDeckAtivo;
+
+  if HandleAllocated then
+    PostMessage(Handle, WM_MATERIA_POST_SHOW, 0, 0);
+end;
+
+procedure TFormMaterias.WMMateriaPostShow(var Msg: TMessage);
+begin
+  if (csDestroying in ComponentState) or (not Visible) or (not Showing) then
+    Exit;
+
+  Realign;
+  AjustarLayoutMonitores;
+  if FPreviewPendenteLoad and (not FPreviewVideoAberto) then
+    AtualizarPreviewItem;
+  InvalidarDeckAtivo;
+  if HandleAllocated then
+    RedrawWindow(Handle, nil, 0, RDW_INVALIDATE or RDW_ERASE or RDW_ALLCHILDREN or RDW_UPDATENOW);
 end;
 
 procedure TFormMaterias.FormResize(Sender: TObject);
@@ -3877,12 +3917,49 @@ var
   DeckW, DeckH, MonW, CenterW, Margin: Integer;
   DisponivelH, IdealDeckH: Integer;
 begin
+  if FEmAjusteLayout or (csDestroying in ComponentState) then
+    Exit;
   if (pnlStudioDeck = nil) or (pnlMonitorPreview = nil) or
      (pnlCenterSwitcher = nil) or (pnlMonitorProgram = nil) then
     Exit;
+  if (ClientWidth < 100) or (ClientHeight < 100) then
+    Exit;
 
+  FEmAjusteLayout := True;
+  try
+  { 0. Definir alturas/larguras dos containers estruturais e realinhar antes de medir ClientWidth }
   pnlTop.Height := 44;
   pnlBotoes.Height := 42;
+
+  DisponivelH := ClientHeight - pnlTop.Height - pnlBotoes.Height;
+  if pnlStudioTools <> nil then Dec(DisponivelH, pnlStudioTools.Height);
+  if pnlVmixBottomBar <> nil then Dec(DisponivelH, pnlVmixBottomBar.Height);
+
+  if DisponivelH < 240 then
+    IdealDeckH := 170
+  else
+  begin
+    IdealDeckH := Round(DisponivelH * 0.50);
+    if IdealDeckH < 220 then IdealDeckH := 220;
+    if IdealDeckH > 344 then IdealDeckH := 344;
+    if DisponivelH - IdealDeckH < 130 then
+      IdealDeckH := DisponivelH - 130;
+  end;
+  if IdealDeckH < 170 then IdealDeckH := 170;
+  pnlStudioDeck.Height := IdealDeckH;
+
+  if pnlStudioTools <> nil then
+    pnlStudioTools.Top := pnlBotoes.Top + pnlBotoes.Height;
+
+  if pnlAudioDock <> nil then
+  begin
+    pnlAudioDock.Visible := G_VMixCfg.AudioDockVisible;
+    pnlAudioDock.Width := EnsureRange(G_VMixCfg.AudioDockWidth, 210, 420);
+  end;
+
+  Realign;
+  if pnlCentral <> nil then pnlCentral.Realign;
+  if pnlCardsDeck <> nil then pnlCardsDeck.Realign;
 
   { 1. Ajuste responsivo do cabecalho superior (pnlTop) }
   if (pnlTop <> nil) and (btnFecharExibicao <> nil) and (btnFullscreenTelao <> nil) then
@@ -3908,19 +3985,13 @@ begin
     btnFecharExibicao.Left := pnlTop.ClientWidth - 12 - btnFecharExibicao.Width;
     btnFullscreenTelao.Left := btnFecharExibicao.Left - 8 - btnFullscreenTelao.Width;
 
-    if FBtnAddAgenda = nil then
+    if FBtnAddAgenda <> nil then
     begin
-      FBtnAddAgenda := TWebButton.Create(Self);
-      FBtnAddAgenda.Parent := pnlTop;
       FBtnAddAgenda.Top := btnFullscreenTelao.Top;
       FBtnAddAgenda.Height := btnFullscreenTelao.Height;
-      FBtnAddAgenda.Anchors := [akTop, akLeft];
-      FBtnAddAgenda.ButtonStyle := wbsGhostBlue;
-      FBtnAddAgenda.Caption := '+ Agenda';
-      FBtnAddAgenda.OnClick := btnAddAgendaClick;
+      FBtnAddAgenda.Width := 92;
+      FBtnAddAgenda.Left := btnFullscreenTelao.Left - 8 - FBtnAddAgenda.Width;
     end;
-    FBtnAddAgenda.Width := 92;
-    FBtnAddAgenda.Left := btnFullscreenTelao.Left - 8 - FBtnAddAgenda.Width;
 
     if (cboMonitores <> nil) and (cboPlayer <> nil) and (lblPlayer <> nil) then
     begin
@@ -3941,25 +4012,7 @@ begin
     end;
   end;
 
-  { 2. Ajuste vertical proporcional do deck dos monitores }
-  DisponivelH := ClientHeight - pnlTop.Height - pnlBotoes.Height;
-  if pnlStudioTools <> nil then Dec(DisponivelH, pnlStudioTools.Height);
-  if pnlVmixBottomBar <> nil then Dec(DisponivelH, pnlVmixBottomBar.Height);
-
-  if DisponivelH < 240 then
-    IdealDeckH := 170
-  else
-  begin
-    IdealDeckH := Round(DisponivelH * 0.50);
-    if IdealDeckH < 220 then IdealDeckH := 220;
-    if IdealDeckH > 344 then IdealDeckH := 344;
-    if DisponivelH - IdealDeckH < 130 then
-      IdealDeckH := DisponivelH - 130;
-  end;
-  if IdealDeckH < 170 then IdealDeckH := 170;
-  pnlStudioDeck.Height := IdealDeckH;
-
-  { 3. Ajuste dos monitores no deck central }
+  { 2. Ajuste dos monitores no deck central }
   DeckW := pnlStudioDeck.ClientWidth;
   DeckH := pnlStudioDeck.ClientHeight;
   Margin := 10;
@@ -3971,6 +4024,8 @@ begin
   pnlMonitorPreview.SetBounds(Margin, 4, MonW, DeckH - 8);
   pnlCenterSwitcher.SetBounds(Margin + MonW + 8, 4, CenterW, DeckH - 8);
   pnlMonitorProgram.SetBounds(Margin + MonW + 8 + CenterW + 8, 4, MonW, DeckH - 8);
+  pnlMonitorPreview.Realign;
+  pnlMonitorProgram.Realign;
 
   if lblPreviewTag <> nil then
     lblPreviewTag.Left := MonW - 76;
@@ -4165,18 +4220,20 @@ begin
     btnVmConfig.SetBounds(6 + DeckW * 13, 5, pnlVmixBottomBar.ClientWidth - (6 + DeckW * 13) - 6, 26);
   end;
 
-  if pnlAudioDock <> nil then
-  begin
-    pnlAudioDock.Visible := G_VMixCfg.AudioDockVisible;
-    pnlAudioDock.Width := EnsureRange(G_VMixCfg.AudioDockWidth, 210, 420);
-  end;
-
   if (pnlWebBarProg <> nil) and pnlWebBarProg.Visible then
     AtualizarBarraWebBrowserProgram;
   if (pnlWebBarPrev <> nil) and pnlWebBarPrev.Visible then
     AtualizarBarraWebBrowserPreview;
 
+  if pbTBarVertical <> nil then pbTBarVertical.Invalidate;
+  if pbScrubPreview <> nil then pbScrubPreview.Invalidate;
+  if pbScrubProgram <> nil then pbScrubProgram.Invalidate;
+  if (pbAudioDock <> nil) and (pnlAudioDock <> nil) and pnlAudioDock.Visible then
+    pbAudioDock.Invalidate;
   InvalidarDeckAtivo;
+  finally
+    FEmAjusteLayout := False;
+  end;
 end;
 
 procedure TFormMaterias.pnlProgramVideoResize(Sender: TObject);

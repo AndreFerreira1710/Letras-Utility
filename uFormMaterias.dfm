@@ -13,6 +13,7 @@ object FormMaterias: TFormMaterias
   AutoScroll = False
   OldCreateOrder = True
   Position = poScreenCenter
+  OnCreate = FormCreate
   OnResize = FormResize
   OnShow = FormShow
   PixelsPerInch = 96
