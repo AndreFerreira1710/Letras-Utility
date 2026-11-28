@@ -163,6 +163,9 @@ type
     FPort: Integer;
     FSessionID: Word;
     FLocalPacketID: Word;
+    FLastAckedRemoteID: Word;
+    FHasRemoteSeq: Boolean;
+    FGapSinceTick: Cardinal;
     FPendingAcks: array[0..7] of TAtemPendingAck;
     procedure SafeSend(Udp: TIdUDPClient; var Buf; Len: Integer);
     procedure SendHandshake(Udp: TIdUDPClient);
@@ -173,6 +176,7 @@ type
     procedure ConfirmarPendingAck(AAckID: Word);
     procedure RetransmitirPendingAcks(Udp: TIdUDPClient; NowTick: Cardinal);
     procedure ParseCommands(const Buf: array of Byte; Len: Integer);
+    procedure ResetRemoteSeq(AInicializado: Boolean);
     function NovoSessionID(ASeed: Integer): Word;
   protected
     procedure Execute; override;
@@ -251,8 +255,16 @@ begin
     FPort := APort;
   FSessionID := NovoSessionID(ASeed);
   FLocalPacketID := 0;
+  ResetRemoteSeq(False);
   FillChar(FPendingAcks, SizeOf(FPendingAcks), 0);
   Resume;
+end;
+
+procedure TAtemWorkerThread.ResetRemoteSeq(AInicializado: Boolean);
+begin
+  FLastAckedRemoteID := 0;
+  FHasRemoteSeq := AInicializado;
+  FGapSinceTick := 0;
 end;
 
 function TAtemWorkerThread.NovoSessionID(ASeed: Integer): Word;
@@ -346,13 +358,16 @@ end;
 procedure TAtemWorkerThread.ConfirmarPendingAck(AAckID: Word);
 var
   I: Integer;
+  Ack15, Pkt15: Word;
 begin
+  Ack15 := AAckID and $7FFF;
   for I := Low(FPendingAcks) to High(FPendingAcks) do
   begin
     if FPendingAcks[I].Active then
     begin
-      if (AAckID = FPendingAcks[I].PacketID) or
-         (Word(AAckID - FPendingAcks[I].PacketID) < $4000) then
+      Pkt15 := FPendingAcks[I].PacketID and $7FFF;
+      if (Ack15 = Pkt15) or
+         (((Ack15 - Pkt15) and $7FFF) < $4000) then
         FPendingAcks[I].Active := False;
     end;
   end;
@@ -386,7 +401,7 @@ procedure TAtemWorkerThread.SendDskAuto(Udp: TIdUDPClient; ADskIndex: Byte);
 var
   Pkt: array[0..23] of Byte;
 begin
-  Inc(FLocalPacketID);
+  FLocalPacketID := (FLocalPacketID + 1) and $7FFF;
   if FLocalPacketID = 0 then
     FLocalPacketID := 1;
   FillChar(Pkt, SizeOf(Pkt), 0);
@@ -417,7 +432,7 @@ procedure TAtemWorkerThread.SendDskOnAir(Udp: TIdUDPClient; ADskIndex: Byte; AOn
 var
   Pkt: array[0..23] of Byte;
 begin
-  Inc(FLocalPacketID);
+  FLocalPacketID := (FLocalPacketID + 1) and $7FFF;
   if FLocalPacketID = 0 then
     FLocalPacketID := 1;
   FillChar(Pkt, SizeOf(Pkt), 0);
@@ -512,11 +527,12 @@ var
   PeerIP: string;
   PeerPort, RecvLen, TimeoutMs, BurstCount, PktLen, EffLen, I: Integer;
   Flags: Byte;
-  InSession, AckID, RemoteID: Word;
+  InSession, AckID, RemoteID, SeqDiff: Word;
   NowTick, LastPacketTick, LastHelloTick: Cardinal;
   HelloAttempts, SeedCounter: Integer;
   LocalState: TAtemConnectionState;
   Cmds: TAtemCommandArray;
+  ProcessarPayload: Boolean;
 begin
   if FHost = '' then
   begin
@@ -595,6 +611,7 @@ begin
             if (Buf[12] = $02) or (Buf[12] = $04) then
             begin
               FSessionID := InSession;
+              ResetRemoteSeq(True);
               SendAck(Udp, 0);
               if LocalState <> acsConnected then
               begin
@@ -616,8 +633,61 @@ begin
           if InSession <> 0 then
             FSessionID := InSession;
 
+          ProcessarPayload := True;
+
           if (Flags and $08) <> 0 then
-            SendAck(Udp, RemoteID);
+          begin
+            RemoteID := RemoteID and $7FFF;
+            if RemoteID = 0 then
+            begin
+              SendAck(Udp, 0);
+            end
+            else if not FHasRemoteSeq then
+            begin
+              FLastAckedRemoteID := RemoteID;
+              FHasRemoteSeq := True;
+              FGapSinceTick := 0;
+              SendAck(Udp, FLastAckedRemoteID);
+            end
+            else
+            begin
+              SeqDiff := (RemoteID - FLastAckedRemoteID) and $7FFF;
+              if (SeqDiff = 1) or
+                 ((FLastAckedRemoteID = $7FFF) and (RemoteID = 1)) then
+              begin
+                // Pacote exatamente na sequencia esperada
+                FLastAckedRemoteID := RemoteID;
+                FGapSinceTick := 0;
+                SendAck(Udp, FLastAckedRemoteID);
+              end
+              else if (SeqDiff = 0) or (SeqDiff >= $4000) then
+              begin
+                // Pacote duplicado ou ja confirmado anteriormente
+                SendAck(Udp, FLastAckedRemoteID);
+                ProcessarPayload := False;
+              end
+              else
+              begin
+                // Lacuna detectada: pacote(s) anterior(es) perdido(s) em transito.
+                // Nao avanca o ACK cumulativo para forcar o ATEM a retransmitir a lacuna.
+                if FGapSinceTick = 0 then
+                  FGapSinceTick := NowTick;
+
+                if SafeTickDiff(NowTick, FGapSinceTick) >= 1200 then
+                begin
+                  // Failsafe: se o switcher nao retransmitir em 1,2s, sincroniza para evitar travamento
+                  FLastAckedRemoteID := RemoteID;
+                  FGapSinceTick := 0;
+                  SendAck(Udp, FLastAckedRemoteID);
+                end
+                else
+                begin
+                  SendAck(Udp, FLastAckedRemoteID);
+                  ProcessarPayload := False;
+                end;
+              end;
+            end;
+          end;
 
           if LocalState <> acsConnected then
           begin
@@ -625,7 +695,7 @@ begin
             FService.AtualizarEstadoConexao(acsConnected, '', False);
           end;
 
-          if EffLen > 12 then
+          if ProcessarPayload and (EffLen > 12) then
             ParseCommands(Buf, EffLen);
         end;
       end;
@@ -657,6 +727,7 @@ begin
           Inc(SeedCounter);
           FSessionID := NovoSessionID(SeedCounter);
           FLocalPacketID := 0;
+          ResetRemoteSeq(False);
           FillChar(FPendingAcks, SizeOf(FPendingAcks), 0);
           LocalState := acsConnecting;
           HelloAttempts := 1;
@@ -673,6 +744,7 @@ begin
           Inc(SeedCounter);
           FSessionID := NovoSessionID(SeedCounter);
           FLocalPacketID := 0;
+          ResetRemoteSeq(False);
           FillChar(FPendingAcks, SizeOf(FPendingAcks), 0);
           LocalState := acsConnecting;
           HelloAttempts := 1;
@@ -704,6 +776,7 @@ begin
           Inc(SeedCounter);
           FSessionID := NovoSessionID(SeedCounter);
           FLocalPacketID := 0;
+          ResetRemoteSeq(False);
           FillChar(FPendingAcks, SizeOf(FPendingAcks), 0);
           LocalState := acsConnecting;
           HelloAttempts := 1;
