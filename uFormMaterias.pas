@@ -18,7 +18,7 @@ interface
 
 uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
-  StdCtrls, ExtCtrls, ComCtrls, Menus, Jpeg, ActiveX, Math,
+  StdCtrls, ExtCtrls, ComCtrls, Menus, Jpeg, ActiveX, ShellAPI, Math,
   IB_Components, IB_Access, IB_Grid,
   uWebIcons, uWebButton, uWebLabel, uWebPanel, uWebInput, uWebToggle,
   uWebTrackBar, uWebGrid,
@@ -26,10 +26,11 @@ uses
   uWebBrowserEngine;
 
 const
-  WM_MATERIA_THUMB_DONE    = WM_APP + 248;
+  WM_MATERIA_THUMB_DONE     = WM_APP + 248;
   WM_MATERIA_NETCACHE_READY = WM_APP + 249;
-  WM_MATERIA_START_MIRROR  = WM_APP + 250;
-  WM_MATERIA_POST_SHOW     = WM_APP + 251;
+  WM_MATERIA_START_MIRROR   = WM_APP + 250;
+  WM_MATERIA_POST_SHOW      = WM_APP + 251;
+  WM_MATERIA_PROCESS_DROP   = WM_APP + 252;
 
 type
   TDeckViewMode = (dvmCards, dvmPlaylist, dvmMixer, dvmGrade);
@@ -417,6 +418,25 @@ type
     FBtnAddAgenda: TWebButton;
     lblStudioStatusBar: TWebLabel;
     FWebSnapshotTick: Integer;
+
+    { Drag & Drop Nativo Estilo vMix (OLE IDropTarget + Fallback WM_DROPFILES UIPI) }
+    FOleDropInited: Boolean;
+    FOleDropRegistered: Boolean;
+    FDropTargetObj: TObject;
+    FDropTargetIntf: IDropTarget;
+    FPendingDropPaths: array of WideString;
+    FPendingDropOnPreview: Boolean;
+    FDropHoverAtivo: Boolean;
+    FDropHoverQtd: Integer;
+    FDropHoverPreview: Boolean;
+
+    procedure WMDropFiles(var Msg: TWMDropFiles); message WM_DROPFILES;
+    procedure WMMateriaProcessDrop(var Msg: TMessage); message WM_MATERIA_PROCESS_DROP;
+    procedure RegistrarAceiteDragDropJanela;
+    procedure RevogarAceiteDragDropJanela;
+    procedure AtualizarHoverDrop(AAtivo: Boolean; AQtdValidos: Integer; const AScreenPt: TPoint);
+    procedure EnfileirarDropDeHDrop(AhDrop: THandle; const AScreenPt: TPoint; ATemScreenPt: Boolean);
+    procedure DesenharOverlayDropZone(ACanvas: TCanvas; const ARect: TRect);
 
     procedure WMVmixWebAction(var Msg: TMessage); message WM_VMIX_WEB_ACTION;
     procedure WMMateriaThumbDone(var Msg: TMessage); message WM_MATERIA_THUMB_DONE;
@@ -3085,6 +3105,7 @@ end;
 
 procedure TFormMaterias.DestroyWindowHandle;
 begin
+  RevogarAceiteDragDropJanela;
   if HandleAllocated then
     CancelarJobsThumbsDaJanela(Handle);
   if csDestroying in ComponentState then
@@ -3107,6 +3128,7 @@ begin
   if FThumbGen < 0 then
     FThumbGen := 0;
   InitGdiPlus;
+  RegistrarAceiteDragDropJanela;
   if FThumbPending <> nil then
     FThumbPending.Clear;
   if FInicializado and (not (csDestroying in ComponentState)) then
@@ -3116,6 +3138,15 @@ end;
 destructor TFormMaterias.Destroy;
 begin
   FThumbGen := -1;
+  RevogarAceiteDragDropJanela;
+  FDropTargetIntf := nil;
+  FDropTargetObj := nil;
+  if FOleDropInited then
+  begin
+    OleUninitialize;
+    FOleDropInited := False;
+  end;
+  SetLength(FPendingDropPaths, 0);
   if HandleAllocated then
     CancelarJobsThumbsDaJanela(Handle);
   if FTmrTriggerDelay <> nil then
@@ -6285,6 +6316,948 @@ begin
 end;
 
 { ============================================================================
+  DRAG & DROP NATIVO ESTILO VMIX (OLE IDropTarget + FALLBACK WM_DROPFILES UIPI)
+  ============================================================================ }
+
+const
+  MSGFLT_ALLOW_W32              = 1;
+  WM_COPYGLOBALDATA_W32         = $0049;
+  PROCESS_QUERY_LIMITED_INFO_W32 = $1000;
+  TOKEN_ELEVATION_TYPE_CLASS    = 18;
+  TOKEN_INTEGRITY_LEVEL_CLASS   = 25;
+  TOKEN_ELEVATION_TYPE_FULL_W32 = 2;
+
+type
+  TChangeWindowMessageFilterExProc = function(hWnd: HWND; message: UINT;
+    action: DWORD; pChangeFilterStruct: Pointer): BOOL; stdcall;
+  TChangeWindowMessageFilterProc = function(message: UINT; dwFlag: DWORD): BOOL; stdcall;
+  TGetShellWindowProc = function: HWND; stdcall;
+
+  TTokenMandatoryLabelW32 = record
+    Sid: Pointer;
+    Attributes: DWORD;
+  end;
+
+  TMateriasDropTarget = class(TInterfacedObject, IDropTarget)
+  private
+    FOwner: TFormMaterias;
+    FLastValidCount: Integer;
+  public
+    constructor Create(AOwner: TFormMaterias);
+    procedure Detach;
+    function DragEnter(const dataObj: IDataObject; grfKeyState: Longint;
+      pt: TPoint; var dwEffect: Longint): HResult; stdcall;
+    function DragOver(grfKeyState: Longint; pt: TPoint;
+      var dwEffect: Longint): HResult; stdcall;
+    function DragLeave: HResult; stdcall;
+    function Drop(const dataObj: IDataObject; grfKeyState: Longint; pt: TPoint;
+      var dwEffect: Longint): HResult; stdcall;
+  end;
+
+function ShellDragQueryFileW(hDrop: THandle; iFile: UINT; lpszFile: PWideChar;
+  cch: UINT): UINT; stdcall; external 'shell32.dll' name 'DragQueryFileW';
+function ShellDragQueryPoint(hDrop: THandle; var lppt: TPoint): BOOL; stdcall;
+  external 'shell32.dll' name 'DragQueryPoint';
+function KernelGetShortPathNameW(lpszLongPath, lpszShortPath: PWideChar;
+  cchBuffer: DWORD): DWORD; stdcall; external 'kernel32.dll' name 'GetShortPathNameW';
+function AdvGetTokenInformation(TokenHandle: THandle; TokenInformationClass: DWORD;
+  TokenInformation: Pointer; TokenInformationLength: DWORD;
+  var ReturnLength: DWORD): BOOL; stdcall; external 'advapi32.dll' name 'GetTokenInformation';
+function AdvGetSidSubAuthorityCount(pSid: Pointer): PByte; stdcall;
+  external 'advapi32.dll' name 'GetSidSubAuthorityCount';
+function AdvGetSidSubAuthority(pSid: Pointer; nSubAuthority: DWORD): PDWORD; stdcall;
+  external 'advapi32.dll' name 'GetSidSubAuthority';
+
+procedure LiberarMensagensDropUIPI(AWnd: HWND);
+var
+  HUser32: HMODULE;
+  FnEx: TChangeWindowMessageFilterExProc;
+  FnGlobal: TChangeWindowMessageFilterProc;
+begin
+  if AWnd = 0 then Exit;
+  HUser32 := GetModuleHandle('user32.dll');
+  if HUser32 = 0 then Exit;
+
+  @FnEx := GetProcAddress(HUser32, 'ChangeWindowMessageFilterEx');
+  if Assigned(FnEx) then
+  begin
+    FnEx(AWnd, WM_DROPFILES, MSGFLT_ALLOW_W32, nil);
+    FnEx(AWnd, WM_COPYDATA, MSGFLT_ALLOW_W32, nil);
+    FnEx(AWnd, WM_COPYGLOBALDATA_W32, MSGFLT_ALLOW_W32, nil);
+    Exit;
+  end;
+
+  @FnGlobal := GetProcAddress(HUser32, 'ChangeWindowMessageFilter');
+  if Assigned(FnGlobal) then
+  begin
+    FnGlobal(WM_DROPFILES, MSGFLT_ALLOW_W32);
+    FnGlobal(WM_COPYDATA, MSGFLT_ALLOW_W32);
+    FnGlobal(WM_COPYGLOBALDATA_W32, MSGFLT_ALLOW_W32);
+  end;
+end;
+
+function ObterIntegrityRidProcesso(AProcHandle: THandle; out ARid: DWORD): Boolean;
+var
+  HTok: THandle;
+  NeedLen: DWORD;
+  Buf: array[0..255] of Byte;
+  Lbl: ^TTokenMandatoryLabelW32;
+  PCount: PByte;
+  PRid: PDWORD;
+begin
+  Result := False;
+  ARid := 0;
+  HTok := 0;
+  if not OpenProcessToken(AProcHandle, TOKEN_QUERY, HTok) then
+    Exit;
+  try
+    NeedLen := 0;
+    FillChar(Buf, SizeOf(Buf), 0);
+    if AdvGetTokenInformation(HTok, TOKEN_INTEGRITY_LEVEL_CLASS, @Buf[0], SizeOf(Buf), NeedLen) then
+    begin
+      Lbl := @Buf[0];
+      if Lbl^.Sid <> nil then
+      begin
+        PCount := AdvGetSidSubAuthorityCount(Lbl^.Sid);
+        if (PCount <> nil) and (PCount^ > 0) then
+        begin
+          PRid := AdvGetSidSubAuthority(Lbl^.Sid, DWORD(PCount^ - 1));
+          if PRid <> nil then
+          begin
+            ARid := PRid^;
+            Result := True;
+          end;
+        end;
+      end;
+    end;
+  finally
+    CloseHandle(HTok);
+  end;
+end;
+
+function ProcessoAcimaDoExplorerUIPI: Boolean;
+var
+  MyRid, ShellRid, ShellPid, ElevType, NeedLen: DWORD;
+  HUser32: HMODULE;
+  FnGetShellWnd: TGetShellWindowProc;
+  ShellWnd: HWND;
+  HShellProc, HTok: THandle;
+begin
+  Result := False;
+  if ObterIntegrityRidProcesso(GetCurrentProcess, MyRid) then
+  begin
+    HUser32 := GetModuleHandle('user32.dll');
+    if HUser32 <> 0 then
+    begin
+      @FnGetShellWnd := GetProcAddress(HUser32, 'GetShellWindow');
+      if Assigned(FnGetShellWnd) then
+      begin
+        ShellWnd := FnGetShellWnd;
+        if ShellWnd <> 0 then
+        begin
+          ShellPid := 0;
+          GetWindowThreadProcessId(ShellWnd, @ShellPid);
+          if ShellPid <> 0 then
+          begin
+            HShellProc := OpenProcess(PROCESS_QUERY_LIMITED_INFO_W32, False, ShellPid);
+            if HShellProc = 0 then
+              HShellProc := OpenProcess(PROCESS_QUERY_INFORMATION, False, ShellPid);
+            if HShellProc <> 0 then
+            try
+              if ObterIntegrityRidProcesso(HShellProc, ShellRid) then
+              begin
+                Result := (MyRid > ShellRid);
+                Exit;
+              end;
+            finally
+              CloseHandle(HShellProc);
+            end;
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  HTok := 0;
+  if OpenProcessToken(GetCurrentProcess, TOKEN_QUERY, HTok) then
+  try
+    ElevType := 0;
+    NeedLen := 0;
+    if AdvGetTokenInformation(HTok, TOKEN_ELEVATION_TYPE_CLASS, @ElevType, SizeOf(ElevType), NeedLen) then
+      Result := (ElevType = TOKEN_ELEVATION_TYPE_FULL_W32);
+  finally
+    CloseHandle(HTok);
+  end;
+end;
+
+function ExtrairExtensaoWideLower(const AWPath: WideString): string;
+var
+  I, DotPos: Integer;
+  Ch: WideChar;
+begin
+  Result := '';
+  DotPos := 0;
+  for I := Length(AWPath) downto 1 do
+  begin
+    Ch := AWPath[I];
+    if (Ch = '\') or (Ch = '/') or (Ch = ':') then
+      Break;
+    if Ch = '.' then
+    begin
+      DotPos := I;
+      Break;
+    end;
+  end;
+  if (DotPos > 0) and (DotPos < Length(AWPath)) then
+    Result := LowerCase(string(Copy(AWPath, DotPos, Length(AWPath) - DotPos + 1)));
+end;
+
+function ExtrairTituloArquivoWide(const AWPath: WideString): string;
+var
+  I, SlashPos, DotPos: Integer;
+  BaseW, CleanW: WideString;
+  Ch: WideChar;
+  AnsiS: string;
+begin
+  SlashPos := 0;
+  DotPos := 0;
+  for I := Length(AWPath) downto 1 do
+  begin
+    Ch := AWPath[I];
+    if (DotPos = 0) and (Ch = '.') then
+      DotPos := I;
+    if (Ch = '\') or (Ch = '/') then
+    begin
+      SlashPos := I;
+      Break;
+    end;
+  end;
+
+  if (DotPos > SlashPos + 1) then
+    BaseW := Copy(AWPath, SlashPos + 1, DotPos - SlashPos - 1)
+  else
+    BaseW := Copy(AWPath, SlashPos + 1, MaxInt);
+
+  CleanW := '';
+  for I := 1 to Length(BaseW) do
+  begin
+    Ch := BaseW[I];
+    if Ord(Ch) >= 32 then
+      CleanW := CleanW + Ch;
+  end;
+
+  AnsiS := Trim(string(CleanW));
+  { Remove '?' gerados por emojis fora da pagina WIN1252 preservando texto util }
+  if WideString(AnsiS) <> CleanW then
+  begin
+    Result := '';
+    for I := 1 to Length(AnsiS) do
+      if AnsiS[I] <> '?' then
+        Result := Result + AnsiS[I];
+    Result := Trim(Result);
+  end
+  else
+    Result := AnsiS;
+
+  if Result = '' then
+    Result := 'Midia Drop';
+end;
+
+function ClassificarExtensaoMidiaDrop(const AExtLower: string;
+  out ADbTipo, ASubTipo: string): Boolean;
+begin
+  Result := True;
+  if (AExtLower = '.mp4') or (AExtLower = '.mkv') or (AExtLower = '.mov') or
+     (AExtLower = '.wmv') or (AExtLower = '.avi') or (AExtLower = '.mpeg') or
+     (AExtLower = '.mpg') or (AExtLower = '.webm') or (AExtLower = '.m4v') or
+     (AExtLower = '.ts') or (AExtLower = '.mts') or (AExtLower = '.m2ts') or
+     (AExtLower = '.flv') or (AExtLower = '.3gp') or (AExtLower = '.vob') or
+     (AExtLower = '.asf') then
+  begin
+    ADbTipo  := 'VIDEO';
+    ASubTipo := 'VIDEO';
+    Exit;
+  end;
+
+  if (AExtLower = '.jpg') or (AExtLower = '.jpeg') or (AExtLower = '.png') or
+     (AExtLower = '.bmp') or (AExtLower = '.gif') or (AExtLower = '.webp') or
+     (AExtLower = '.tif') or (AExtLower = '.tiff') or (AExtLower = '.jfif') or
+     (AExtLower = '.ico') then
+  begin
+    ADbTipo  := 'IMAGEM';
+    ASubTipo := 'IMAGEM';
+    Exit;
+  end;
+
+  if (AExtLower = '.mp3') or (AExtLower = '.wav') or (AExtLower = '.aac') or
+     (AExtLower = '.m4a') or (AExtLower = '.ogg') or (AExtLower = '.flac') or
+     (AExtLower = '.wma') or (AExtLower = '.opus') then
+  begin
+    ADbTipo  := 'AUDIO';
+    ASubTipo := 'AUDIO';
+    Exit;
+  end;
+
+  ADbTipo  := '';
+  ASubTipo := '';
+  Result   := False;
+end;
+
+function NormalizarCaminhoDropParaBanco(const AWPath: WideString; out ACaminhoAnsi: string): Boolean;
+var
+  CandAnsi: string;
+  ShortBuf: array[0..1023] of WideChar;
+  ShortLen: DWORD;
+begin
+  Result := False;
+  ACaminhoAnsi := '';
+  if Length(AWPath) = 0 then Exit;
+
+  CandAnsi := Trim(string(AWPath));
+  if (CandAnsi <> '') and (Length(CandAnsi) <= 300) and
+     (WideString(CandAnsi) = AWPath) then
+  begin
+    ACaminhoAnsi := CandAnsi;
+    Result := True;
+    Exit;
+  end;
+
+  FillChar(ShortBuf, SizeOf(ShortBuf), 0);
+  ShortLen := KernelGetShortPathNameW(PWideChar(AWPath), @ShortBuf[0], Length(ShortBuf) - 1);
+  if ShortLen > 0 then
+  begin
+    CandAnsi := Trim(string(WideString(PWideChar(@ShortBuf[0]))));
+    if (CandAnsi <> '') and (Length(CandAnsi) <= 300) then
+    begin
+      ACaminhoAnsi := CandAnsi;
+      Result := True;
+      Exit;
+    end;
+  end;
+
+  if (CandAnsi <> '') and (Length(CandAnsi) <= 300) and ArquivoExisteFast(CandAnsi) then
+  begin
+    ACaminhoAnsi := CandAnsi;
+    Result := True;
+  end;
+end;
+
+function ContarItensAceitaveisEmHDrop(AhDrop: THandle): Integer;
+var
+  Total, I, Len: UINT;
+  WPath: WideString;
+  Attrs: DWORD;
+  DbT, SubT: string;
+begin
+  Result := 0;
+  if AhDrop = 0 then Exit;
+  Total := ShellDragQueryFileW(AhDrop, $FFFFFFFF, nil, 0);
+  if Total = 0 then Exit;
+
+  for I := 0 to Total - 1 do
+  begin
+    Len := ShellDragQueryFileW(AhDrop, I, nil, 0);
+    if Len = 0 then Continue;
+    SetLength(WPath, Len);
+    ShellDragQueryFileW(AhDrop, I, PWideChar(WPath), Len + 1);
+    if ClassificarExtensaoMidiaDrop(ExtrairExtensaoWideLower(WPath), DbT, SubT) then
+      Inc(Result)
+    else
+    begin
+      Attrs := GetFileAttributesW(PWideChar(WPath));
+      if (Attrs <> DWORD(-1)) and ((Attrs and FILE_ATTRIBUTE_DIRECTORY) <> 0) then
+        Inc(Result);
+    end;
+  end;
+end;
+
+function InspecionarDataObjectHDrop(const ADataObj: IDataObject): Integer;
+var
+  Fmt: TFormatEtc;
+  Medium: TStgMedium;
+begin
+  Result := 0;
+  if ADataObj = nil then Exit;
+  Fmt.cfFormat := CF_HDROP;
+  Fmt.ptd      := nil;
+  Fmt.dwAspect := DVASPECT_CONTENT;
+  Fmt.lindex   := -1;
+  Fmt.tymed    := TYMED_HGLOBAL;
+  FillChar(Medium, SizeOf(Medium), 0);
+  if Succeeded(ADataObj.GetData(Fmt, Medium)) then
+  try
+    if Medium.hGlobal <> 0 then
+      Result := ContarItensAceitaveisEmHDrop(Medium.hGlobal);
+  finally
+    ReleaseStgMedium(Medium);
+  end;
+end;
+
+procedure OrdenarWideStrings(var AArr: array of WideString; ACount: Integer);
+var
+  I, J: Integer;
+  Tmp: WideString;
+begin
+  for I := 1 to ACount - 1 do
+  begin
+    Tmp := AArr[I];
+    J := I - 1;
+    while (J >= 0) and
+          (CompareStringW(LOCALE_USER_DEFAULT, NORM_IGNORECASE,
+             PWideChar(AArr[J]), Length(AArr[J]),
+             PWideChar(Tmp), Length(Tmp)) = CSTR_GREATER_THAN) do
+    begin
+      AArr[J + 1] := AArr[J];
+      Dec(J);
+    end;
+    AArr[J + 1] := Tmp;
+  end;
+end;
+
+{ TMateriasDropTarget }
+
+constructor TMateriasDropTarget.Create(AOwner: TFormMaterias);
+begin
+  inherited Create;
+  FOwner := AOwner;
+  FLastValidCount := 0;
+end;
+
+procedure TMateriasDropTarget.Detach;
+begin
+  FOwner := nil;
+end;
+
+function TMateriasDropTarget.DragEnter(const dataObj: IDataObject;
+  grfKeyState: Longint; pt: TPoint; var dwEffect: Longint): HResult;
+begin
+  FLastValidCount := InspecionarDataObjectHDrop(dataObj);
+  if (FOwner <> nil) and (FLastValidCount > 0) then
+  begin
+    dwEffect := DROPEFFECT_COPY;
+    FOwner.AtualizarHoverDrop(True, FLastValidCount, pt);
+  end
+  else
+  begin
+    dwEffect := DROPEFFECT_NONE;
+    if FOwner <> nil then
+      FOwner.AtualizarHoverDrop(False, 0, pt);
+  end;
+  Result := S_OK;
+end;
+
+function TMateriasDropTarget.DragOver(grfKeyState: Longint; pt: TPoint;
+  var dwEffect: Longint): HResult;
+begin
+  if (FOwner <> nil) and (FLastValidCount > 0) then
+  begin
+    dwEffect := DROPEFFECT_COPY;
+    FOwner.AtualizarHoverDrop(True, FLastValidCount, pt);
+  end
+  else
+    dwEffect := DROPEFFECT_NONE;
+  Result := S_OK;
+end;
+
+function TMateriasDropTarget.DragLeave: HResult;
+begin
+  FLastValidCount := 0;
+  if FOwner <> nil then
+    FOwner.AtualizarHoverDrop(False, 0, Point(0, 0));
+  Result := S_OK;
+end;
+
+function TMateriasDropTarget.Drop(const dataObj: IDataObject;
+  grfKeyState: Longint; pt: TPoint; var dwEffect: Longint): HResult;
+var
+  Fmt: TFormatEtc;
+  Medium: TStgMedium;
+begin
+  FLastValidCount := 0;
+  if FOwner = nil then
+  begin
+    dwEffect := DROPEFFECT_NONE;
+    Result := S_OK;
+    Exit;
+  end;
+
+  FOwner.AtualizarHoverDrop(False, 0, pt);
+
+  Fmt.cfFormat := CF_HDROP;
+  Fmt.ptd      := nil;
+  Fmt.dwAspect := DVASPECT_CONTENT;
+  Fmt.lindex   := -1;
+  Fmt.tymed    := TYMED_HGLOBAL;
+  FillChar(Medium, SizeOf(Medium), 0);
+  if Succeeded(dataObj.GetData(Fmt, Medium)) then
+  try
+    if Medium.hGlobal <> 0 then
+    begin
+      FOwner.EnfileirarDropDeHDrop(Medium.hGlobal, pt, True);
+      dwEffect := DROPEFFECT_COPY;
+    end
+    else
+      dwEffect := DROPEFFECT_NONE;
+  finally
+    ReleaseStgMedium(Medium);
+  end
+  else
+    dwEffect := DROPEFFECT_NONE;
+
+  Result := S_OK;
+end;
+
+procedure TFormMaterias.RegistrarAceiteDragDropJanela;
+var
+  HR: HResult;
+  DropObj: TMateriasDropTarget;
+begin
+  if (not HandleAllocated) or (csDestroying in ComponentState) then
+    Exit;
+
+  LiberarMensagensDropUIPI(Handle);
+  FOleDropRegistered := False;
+
+  { Em execucao padrao (mesmo Integrity Level do Explorer), registra IDropTarget
+    OLE para highlight em tempo real no Deck/Preview. Caso o app esteja rodando
+    elevado acima do Explorer (UIPI), usa WM_DROPFILES + filtro UIPI que nao sofre
+    E_ACCESSDENIED no COM RPC. }
+  if not ProcessoAcimaDoExplorerUIPI then
+  begin
+    if not FOleDropInited then
+      FOleDropInited := Succeeded(OleInitialize(nil));
+    if FOleDropInited then
+    begin
+      if FDropTargetIntf = nil then
+      begin
+        DropObj := TMateriasDropTarget.Create(Self);
+        FDropTargetObj  := DropObj;
+        FDropTargetIntf := DropObj;
+      end;
+      HR := RegisterDragDrop(Handle, FDropTargetIntf);
+      FOleDropRegistered := (HR = S_OK) or (HR = DRAGDROP_E_ALREADYREGISTERED);
+    end;
+  end;
+
+  if not FOleDropRegistered then
+    DragAcceptFiles(Handle, True);
+end;
+
+procedure TFormMaterias.RevogarAceiteDragDropJanela;
+begin
+  FDropHoverAtivo   := False;
+  FDropHoverQtd     := 0;
+  FDropHoverPreview := False;
+
+  if HandleAllocated then
+  begin
+    if FOleDropRegistered then
+    begin
+      RevokeDragDrop(Handle);
+      FOleDropRegistered := False;
+    end
+    else
+      DragAcceptFiles(Handle, False);
+  end;
+
+  if (csDestroying in ComponentState) and (FDropTargetObj <> nil) then
+    TMateriasDropTarget(FDropTargetObj).Detach;
+end;
+
+procedure TFormMaterias.AtualizarHoverDrop(AAtivo: Boolean; AQtdValidos: Integer;
+  const AScreenPt: TPoint);
+var
+  SobrePrev, Mudou: Boolean;
+  PrevPt: TPoint;
+begin
+  SobrePrev := False;
+  if AAtivo and (pnlMonitorPreview <> nil) and pnlMonitorPreview.Showing then
+  begin
+    PrevPt := pnlMonitorPreview.ScreenToClient(AScreenPt);
+    SobrePrev := PtInRect(pnlMonitorPreview.ClientRect, PrevPt);
+  end;
+
+  Mudou := (FDropHoverAtivo <> AAtivo) or
+           (FDropHoverQtd <> AQtdValidos) or
+           (FDropHoverPreview <> SobrePrev);
+  if not Mudou then Exit;
+
+  FDropHoverAtivo   := AAtivo;
+  FDropHoverQtd     := AQtdValidos;
+  FDropHoverPreview := SobrePrev;
+
+  if lblStudioStatusBar <> nil then
+  begin
+    if not AAtivo then
+      lblStudioStatusBar.Caption := 'Studio Pro Pronto'
+    else if SobrePrev then
+      lblStudioStatusBar.Caption := Format('Solte no Preview para adicionar e carregar (%d item(ns))', [AQtdValidos])
+    else
+      lblStudioStatusBar.Caption := Format('Solte para adicionar %d entrada(s) ao Deck', [AQtdValidos]);
+  end;
+
+  if pbCards <> nil then pbCards.Invalidate;
+  if pbPlaylist <> nil then pbPlaylist.Invalidate;
+end;
+
+procedure TFormMaterias.DesenharOverlayDropZone(ACanvas: TCanvas; const ARect: TRect);
+var
+  BoxR, BannerR, TxtR: TRect;
+  AccBorder, AccBg: TColor;
+  Msg: string;
+  BannerW, BannerH, Cx, Cy: Integer;
+begin
+  if (not FDropHoverAtivo) or (ACanvas = nil) then Exit;
+  if (ARect.Right - ARect.Left < 80) or (ARect.Bottom - ARect.Top < 48) then Exit;
+
+  if FDropHoverPreview then
+  begin
+    AccBorder := RGB(245, 158, 11);
+    AccBg     := RGB(69, 26, 3);
+    if FDropHoverQtd = 1 then
+      Msg := '+ SOLTAR E CARREGAR NO PREVIEW (1 M'#205'DIA)'
+    else
+      Msg := Format('+ SOLTAR E CARREGAR NO PREVIEW (%d M'#205'DIAS)', [FDropHoverQtd]);
+  end
+  else
+  begin
+    AccBorder := RGB(16, 185, 129);
+    AccBg     := RGB(6, 78, 59);
+    if FDropHoverQtd = 1 then
+      Msg := '+ SOLTE AQUI PARA ADICIONAR AO DECK (1 M'#205'DIA)'
+    else
+      Msg := Format('+ SOLTE AQUI PARA ADICIONAR AO DECK (%d M'#205'DIAS)', [FDropHoverQtd]);
+  end;
+
+  BoxR := Rect(ARect.Left + 4, ARect.Top + 4, ARect.Right - 4, ARect.Bottom - 4);
+  ACanvas.Brush.Style := bsClear;
+  ACanvas.Pen.Style   := psSolid;
+  ACanvas.Pen.Width   := 2;
+  ACanvas.Pen.Color   := AccBorder;
+  ACanvas.Rectangle(BoxR.Left, BoxR.Top, BoxR.Right, BoxR.Bottom);
+  ACanvas.Pen.Width   := 1;
+
+  BannerW := Min(BoxR.Right - BoxR.Left - 24, 430);
+  BannerH := 42;
+  Cx := (BoxR.Left + BoxR.Right) div 2;
+  Cy := (BoxR.Top + BoxR.Bottom) div 2;
+  BannerR := Rect(Cx - (BannerW div 2), Cy - (BannerH div 2),
+                  Cx + (BannerW div 2), Cy + (BannerH div 2));
+
+  DrawSmoothRoundRect(ACanvas, BannerR, 8, AccBg, AccBorder, 2);
+  ACanvas.Font.Name  := 'Inter';
+  ACanvas.Font.Size  := 9;
+  ACanvas.Font.Style := [fsBold];
+  ACanvas.Font.Color := clWhite;
+  ACanvas.Brush.Style := bsClear;
+  TxtR := BannerR;
+  DrawText(ACanvas.Handle, PChar(Msg), -1, TxtR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+end;
+
+procedure TFormMaterias.EnfileirarDropDeHDrop(AhDrop: THandle;
+  const AScreenPt: TPoint; ATemScreenPt: Boolean);
+var
+  Total, I, Len: UINT;
+  BaseIdx: Integer;
+  WPath: WideString;
+  PrevPt: TPoint;
+begin
+  if (AhDrop = 0) or (csDestroying in ComponentState) then Exit;
+  Total := ShellDragQueryFileW(AhDrop, $FFFFFFFF, nil, 0);
+  if Total = 0 then Exit;
+
+  if ATemScreenPt and (pnlMonitorPreview <> nil) and pnlMonitorPreview.Showing then
+  begin
+    PrevPt := pnlMonitorPreview.ScreenToClient(AScreenPt);
+    FPendingDropOnPreview := PtInRect(pnlMonitorPreview.ClientRect, PrevPt);
+  end
+  else
+    FPendingDropOnPreview := False;
+
+  BaseIdx := Length(FPendingDropPaths);
+  SetLength(FPendingDropPaths, BaseIdx + Integer(Total));
+  for I := 0 to Total - 1 do
+  begin
+    Len := ShellDragQueryFileW(AhDrop, I, nil, 0);
+    if Len > 0 then
+    begin
+      SetLength(WPath, Len);
+      ShellDragQueryFileW(AhDrop, I, PWideChar(WPath), Len + 1);
+      FPendingDropPaths[BaseIdx + Integer(I)] := WPath;
+    end
+    else
+      FPendingDropPaths[BaseIdx + Integer(I)] := '';
+  end;
+
+  if HandleAllocated then
+    PostMessage(Handle, WM_MATERIA_PROCESS_DROP, 0, 0);
+end;
+
+procedure TFormMaterias.WMDropFiles(var Msg: TWMDropFiles);
+var
+  ClientPt, ScreenPt: TPoint;
+  HasPt: Boolean;
+begin
+  Msg.Result := 0;
+  if Msg.Drop = 0 then Exit;
+  try
+    ClientPt := Point(0, 0);
+    HasPt := ShellDragQueryPoint(Msg.Drop, ClientPt);
+    if HasPt then
+      ScreenPt := ClientToScreen(ClientPt)
+    else
+      ScreenPt := Point(0, 0);
+    EnfileirarDropDeHDrop(Msg.Drop, ScreenPt, HasPt);
+  finally
+    DragFinish(Msg.Drop);
+  end;
+end;
+
+procedure TFormMaterias.WMMateriaProcessDrop(var Msg: TMessage);
+var
+  RawPaths, ExpandedFiles, DirFiles: array of WideString;
+  ExpandedCount, DirCount, I, J: Integer;
+  DropOnPrev: Boolean;
+  WItem, DirMask, SubFile: WideString;
+  Attrs: DWORD;
+  FindData: TWin32FindDataW;
+  HFind: THandle;
+  DbTipo, SubTipo, CaminhoAnsi, TituloLimpo, UltimoTitulo: string;
+  ProxOrdem, NewId, FirstNewId, DurSeg, AddedCount, IgnoredCount, IdxFirst: Integer;
+  OldCarregando: Boolean;
+
+  procedure AppendExpandedFile(const AFileW: WideString);
+  begin
+    if ExpandedCount >= Length(ExpandedFiles) then
+      SetLength(ExpandedFiles, Max(16, Length(ExpandedFiles) * 2));
+    ExpandedFiles[ExpandedCount] := AFileW;
+    Inc(ExpandedCount);
+  end;
+
+begin
+  if (csDestroying in ComponentState) or (Length(FPendingDropPaths) = 0) then
+    Exit;
+
+  DropOnPrev := FPendingDropOnPreview;
+  FPendingDropOnPreview := False;
+  SetLength(RawPaths, Length(FPendingDropPaths));
+  for I := 0 to High(FPendingDropPaths) do
+    RawPaths[I] := FPendingDropPaths[I];
+  SetLength(FPendingDropPaths, 0);
+
+  ExpandedCount := 0;
+  IgnoredCount  := 0;
+
+  for I := 0 to High(RawPaths) do
+  begin
+    WItem := RawPaths[I];
+    if Length(WItem) = 0 then Continue;
+
+    Attrs := GetFileAttributesW(PWideChar(WItem));
+    if (Attrs <> DWORD(-1)) and ((Attrs and FILE_ATTRIBUTE_DIRECTORY) <> 0) then
+    begin
+      if (WItem[Length(WItem)] = '\') or (WItem[Length(WItem)] = '/') then
+        DirMask := WItem + '*'
+      else
+        DirMask := WItem + '\*';
+
+      DirCount := 0;
+      SetLength(DirFiles, 0);
+      HFind := Windows.FindFirstFileW(PWideChar(DirMask), FindData);
+      if HFind <> INVALID_HANDLE_VALUE then
+      try
+        repeat
+          if (FindData.dwFileAttributes and FILE_ATTRIBUTE_DIRECTORY) = 0 then
+          begin
+            SubFile := WideString(PWideChar(@FindData.cFileName[0]));
+            if ClassificarExtensaoMidiaDrop(ExtrairExtensaoWideLower(SubFile), DbTipo, SubTipo) then
+            begin
+              if DirCount >= Length(DirFiles) then
+                SetLength(DirFiles, Max(16, Length(DirFiles) * 2));
+              if (WItem[Length(WItem)] = '\') or (WItem[Length(WItem)] = '/') then
+                DirFiles[DirCount] := WItem + SubFile
+              else
+                DirFiles[DirCount] := WItem + '\' + SubFile;
+              Inc(DirCount);
+            end;
+          end;
+        until not Windows.FindNextFileW(HFind, FindData);
+      finally
+        Windows.FindClose(HFind);
+      end;
+
+      if DirCount > 1 then
+        OrdenarWideStrings(DirFiles, DirCount);
+      for J := 0 to DirCount - 1 do
+        AppendExpandedFile(DirFiles[J]);
+    end
+    else if ClassificarExtensaoMidiaDrop(ExtrairExtensaoWideLower(WItem), DbTipo, SubTipo) then
+      AppendExpandedFile(WItem)
+    else
+      Inc(IgnoredCount);
+  end;
+
+  if ExpandedCount = 0 then
+  begin
+    if lblStudioStatusBar <> nil then
+      lblStudioStatusBar.Caption := 'Nenhum arquivo de v'#237'deo/imagem compat'#237'vel no item arrastado.';
+    Exit;
+  end;
+
+  if dmDados = nil then Exit;
+  if not dmDados.qrMaterias.Active then
+    dmDados.qrMaterias.Open;
+
+  ProxOrdem := dmDados.qrMaterias.RecordCount + 1;
+  for I := 0 to High(FListaCache) do
+    if FListaCache[I].Ordem >= ProxOrdem then
+      ProxOrdem := FListaCache[I].Ordem + 1;
+
+  AddedCount   := 0;
+  FirstNewId   := 0;
+  UltimoTitulo := '';
+
+  OldCarregando := FCarregando;
+  FCarregando   := True;
+  dmDados.qrMaterias.DisableControls;
+  try
+    for I := 0 to ExpandedCount - 1 do
+    begin
+      if not ClassificarExtensaoMidiaDrop(ExtrairExtensaoWideLower(ExpandedFiles[I]), DbTipo, SubTipo) then
+      begin
+        Inc(IgnoredCount);
+        Continue;
+      end;
+      if not NormalizarCaminhoDropParaBanco(ExpandedFiles[I], CaminhoAnsi) then
+      begin
+        Inc(IgnoredCount);
+        Continue;
+      end;
+
+      TituloLimpo := ExtrairTituloArquivoWide(ExpandedFiles[I]);
+
+      dmDados.qrMaterias.Insert;
+      if dmDados.qrMaterias.FieldByName('ID_MATERIA').IsNull then
+        dmDados.qrMaterias.FieldByName('ID_MATERIA').AsInteger := dmDados.ObterProximoID('GEN_MATERIAS_ID');
+      NewId := dmDados.qrMaterias.FieldByName('ID_MATERIA').AsInteger;
+
+      dmDados.qrMaterias.FieldByName('TITULO').AsString          := Copy(TituloLimpo, 1, 100);
+      dmDados.qrMaterias.FieldByName('TIPO').AsString            := DbTipo;
+      dmDados.qrMaterias.FieldByName('CAMINHO_ARQUIVO').AsString := Copy(CaminhoAnsi, 1, 300);
+      dmDados.qrMaterias.FieldByName('ORDEM').AsInteger          := ProxOrdem;
+      dmDados.qrMaterias.FieldByName('DATA_CADASTRO').AsDateTime := Now;
+      if dmDados.qrMaterias.FindField('FONTE_SUBTIPO') <> nil then
+        dmDados.qrMaterias.FieldByName('FONTE_SUBTIPO').AsString := SubTipo;
+      if dmDados.qrMaterias.FindField('DISPOSITIVO_ID') <> nil then
+        dmDados.qrMaterias.FieldByName('DISPOSITIVO_ID').AsString := Copy(CaminhoAnsi, 1, 300);
+      if dmDados.qrMaterias.FindField('VOLUME') <> nil then
+        dmDados.qrMaterias.FieldByName('VOLUME').AsInteger := 100;
+      if dmDados.qrMaterias.FindField('AUDIO_ATIVO') <> nil then
+      begin
+        if DbTipo = 'IMAGEM' then
+          dmDados.qrMaterias.FieldByName('AUDIO_ATIVO').AsString := 'N'
+        else
+          dmDados.qrMaterias.FieldByName('AUDIO_ATIVO').AsString := 'S';
+      end;
+      if dmDados.qrMaterias.FindField('VELOCIDADE') <> nil then
+        dmDados.qrMaterias.FieldByName('VELOCIDADE').AsInteger := 100;
+      if ((DbTipo = 'VIDEO') or (DbTipo = 'AUDIO')) and
+         (dmDados.qrMaterias.FindField('DURACAO_SEG') <> nil) then
+      begin
+        DurSeg := ObterDuracaoCachePorID(NewId, CaminhoAnsi);
+        if DurSeg > 0 then
+          dmDados.qrMaterias.FieldByName('DURACAO_SEG').AsInteger := DurSeg;
+      end;
+      dmDados.qrMaterias.Post;
+
+      if FirstNewId = 0 then
+        FirstNewId := NewId;
+      UltimoTitulo := TituloLimpo;
+      Inc(ProxOrdem);
+      Inc(AddedCount);
+    end;
+  finally
+    dmDados.qrMaterias.EnableControls;
+    FCarregando := OldCarregando;
+  end;
+
+  if AddedCount <= 0 then
+  begin
+    if lblStudioStatusBar <> nil then
+      lblStudioStatusBar.Caption := 'N'#227'o foi poss'#237'vel importar o(s) arquivo(s) arrastado(s).';
+    Exit;
+  end;
+
+  dmDados.IB_Transaction1.CommitRetaining;
+  SincronizarCacheMaterias;
+
+  { Garante visibilidade imediata se filtro/busca ativa esconderia o novo item }
+  IdxFirst := ObterIndiceCachePorId(FirstNewId);
+  if (IdxFirst >= 0) and (not ItemPassaFiltro(FListaCache[IdxFirst])) then
+  begin
+    if (edtBuscaCards <> nil) and (Trim(edtBuscaCards.Text) <> '') then
+    begin
+      FCardSearchQuery := '';
+      edtBuscaCards.Text := '';
+    end;
+    if not SameText(FCategoryFilter, 'ALL') then
+      AplicarFiltroCategoria('ALL');
+  end;
+
+  { Se soltou direto no Monitor Preview, ou se o Preview nao esta reproduzindo video em cue,
+    seleciona o primeiro item recem-adicionado no Preview pronto para Cut / Fade }
+  if DropOnPrev or (FIdPreviewAtivo <= 0) or (not FEstaTocandoPreview) then
+  begin
+    OldCarregando := FCarregando;
+    FCarregando := True;
+    try
+      PosicionarDatasetPorId(FirstNewId);
+    finally
+      FCarregando := OldCarregando;
+    end;
+    AtualizarPreviewItem;
+  end
+  else if FIdPreviewAtivo > 0 then
+  begin
+    OldCarregando := FCarregando;
+    FCarregando := True;
+    try
+      PosicionarDatasetPorId(FIdPreviewAtivo);
+    finally
+      FCarregando := OldCarregando;
+    end;
+  end;
+
+  { Rola o Deck para exibir os novos cards adicionados no final da fila }
+  if (FViewMode = dvmCards) and (pbCards <> nil) and (Length(FListaCache) > 0) then
+  begin
+    pbCards.Invalidate;
+    pbCards.Update;
+    if FCardsContentH > pbCards.ClientHeight then
+      FCardsScrollY := Max(0, FCardsContentH - pbCards.ClientHeight + 16);
+  end
+  else if (FViewMode = dvmPlaylist) and (pbPlaylist <> nil) and (Length(FListaCache) > 0) then
+  begin
+    FPlaylistContentH := (Length(FListaCache) * 40) + 8;
+    if FPlaylistContentH > Max(40, pbPlaylist.ClientHeight - 54) then
+      FPlaylistScrollY := Max(0, FPlaylistContentH - Max(40, pbPlaylist.ClientHeight - 54));
+  end;
+
+  InvalidarDeckAtivo;
+  PublicarSnapshotWeb;
+
+  if lblStudioStatusBar <> nil then
+  begin
+    if AddedCount = 1 then
+      lblStudioStatusBar.Caption := Format('+ Entrada adicionada: %s', [UltimoTitulo])
+    else if IgnoredCount > 0 then
+      lblStudioStatusBar.Caption := Format('+ %d m'#237'dias adicionadas ao Deck (%d ignorada(s))', [AddedCount, IgnoredCount])
+    else
+      lblStudioStatusBar.Caption := Format('+ %d m'#237'dias adicionadas ao Deck', [AddedCount]);
+  end;
+end;
+
+{ ============================================================================
   GERENCIAMENTO DE ENTRADAS (ADD IMAGEM, ADD VIDEO, REMOVER, LIMPAR)
   ============================================================================ }
 
@@ -7105,8 +8078,9 @@ begin
     C.Font.Color := RGB(100, 116, 139);
     C.Brush.Style := bsClear;
     TempR := R;
-    DrawText(C.Handle, 'NENHUMA ENTRADA CADASTRADA. CLIQUE EM "+ ADD INPUT" PARA INICIAR.',
+    DrawText(C.Handle, 'NENHUMA ENTRADA CADASTRADA. ARRASTE V'#205'DEOS/IMAGENS AQUI OU CLIQUE EM "+ ADD INPUT".',
       -1, TempR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+    DesenharOverlayDropZone(C, R);
     Exit;
   end;
 
@@ -7375,6 +8349,8 @@ begin
         2, RGB(59, 130, 246), clNone, 0);
     end;
   end;
+
+  DesenharOverlayDropZone(C, R);
 end;
 
 procedure TFormMaterias.pbCardsMouseDown(Sender: TObject; Button: TMouseButton;
@@ -8026,8 +9002,9 @@ begin
     C.Font.Size := 10;
     C.Font.Color := RGB(100, 116, 139);
     TempR := Rect(12, 54, R.Right - 12, R.Bottom - 12);
-    DrawText(C.Handle, 'PLAYLIST VAZIA. ADICIONE IMAGENS OU V'#205'DEOS PARA MONTAR O ROTEIRO DO CULTO.',
+    DrawText(C.Handle, 'PLAYLIST VAZIA. ARRASTE V'#205'DEOS/IMAGENS AQUI OU ADICIONE ENTRADAS PARA O ROTEIRO.',
       -1, TempR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+    DesenharOverlayDropZone(C, Rect(0, 48, R.Right, R.Bottom));
     Exit;
   end;
 
@@ -8228,6 +9205,8 @@ begin
     DrawSmoothRoundRect(C, Rect(BtnR.Left, RightX, BtnR.Right, RightX + OvlX),
       2, RGB(59, 130, 246), clNone, 0);
   end;
+
+  DesenharOverlayDropZone(C, Rect(0, 48, R.Right, R.Bottom));
 end;
 
 procedure TFormMaterias.pbPlaylistMouseDown(Sender: TObject; Button: TMouseButton;
