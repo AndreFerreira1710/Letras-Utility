@@ -1,0 +1,95 @@
+INSTALACAO - LETRAS UTILITY
+===========================
+
+CONTEUDO
+  INSTALAR.bat    -> Instala tudo automaticamente (execute como Administrador)
+  Firebird\       -> Firebird 2.5 (servidor de banco de dados, 64 bits)
+  LetrasUtility\  -> Sistema completo pronto para uso (Versao 1.1.8 - Release 023):
+                     - LetrasUtility.exe (executavel principal compilado em v1.1.8)
+                     - LetrasImgLoader.exe (abertura instantanea de imagens via IPC)
+                     - DATA\LETRAS.FDB (banco limpo na Release 23 com Biblia ARC completa,
+                       acervo WMB, snippets de cultos, perfis de stream/audio/titulos,
+                       horarios de cultos e operadores padrao)
+                     - DATA\wmb_index.db e DATA\mensagens_wmb_completo.json (indice FTS5 WMB)
+                     - bin\ (fbclient.dll, isql.exe, gbak.exe para backup automatico)
+                     - Scripts PowerShell/Python: index_hinos.ps1, index_hinos.py,
+                       gerar_hino.ps1, template_hino.pptx, gerar_docx_hino.ps1,
+                       gerar_docx_mensagem.ps1, gemini_wmb_search.py, build_wmb_index.py,
+                       import_mensagens_tabernaculo.py
+                     - mobile\ (server\ Node/Fastify LAN + web\ SPA Web +
+                       LetrasUtility-Mobile.apk para Android)
+                     - Manuais: MANUAL_DO_SISTEMA_LETRAS_UTILITY.pdf,
+                       MANUAL_CONFIGURACAO_IA_LETRAS_UTILITY.pdf e
+                       Letras_Utility_v1.1.8_Melhorias_Interativo.html
+                     - FONTS\, HINOS_IMPRESSOS\, logos, INIs (LetrasConfig.ini,
+                       EstilosHino.ini, EstilosBiblia.ini) e pastas vazias
+                       (HINOS, DESTAQUES, MOBILE_UPLOADS, RECORDINGS, REPLAY, DATA\BACKUPS)
+
+RECURSOS INCLUIDOS (Versao 1.1.8 - Release 023)
+  - Biblia Sagrada ARC: 66 livros e 31.106 versiculos com suporte multiversao
+  - Acervo Completo William M. Branham: 415 mensagens e 91.165 paragrafos +
+    Busca Hibrida SQLite FTS5 / Gemini IA (inclui modo --local-only offline)
+  - Modulo Biblia & Mensagens integrado com Estudos de Culto e geracao de DOCX
+  - Apresentador Nativo de Hinos (.pptx): projecao direta em GPU, edicao
+    persistente de letras, Miniplayer flutuante e motor de busca dtSearch
+  - Pesquisador de Letras na Internet [letras.mus.br] + Gerador de Slides (.pptx)
+  - Agenda Unificada do Culto, Historico do Culto, Relatorio CCLI e Retencao
+  - Estudio Broadcast vMix Pro: dual-deck Preview/Program em GPU/EVR, T-Bar,
+    Mixer de Audio 5-Bus (Master, A, B, C, D) com Ducking, Chroma Key,
+    Titulos GC Dinamicos, MultiView, Replay, Gravacao/Streaming RTMP/SRT,
+    Bridge NDI/OMT, Controle PTZ VISCA, Atalhos/MIDI, Web Browser (WebView2)
+    e integracao ATEM Switcher
+  - Visualizador de Imagens Pro + LetrasImgLoader.exe (Laser, Zoom/Pan suave,
+    anotacoes vetoriais, pinos numerados, Ambient Blur e Lower-Third)
+  - Editor de Destaques estilo VS Code com espelhamento em TXT e Snippets
+  - API Mobile LAN (:3001) + Interface Web LAN (:3002) + App Android (.apk)
+    com Stage Display (/palco), Modo Congregacao (/igreja), Tally Light e
+    controle remoto ao vivo do Telao e Estudio
+  - Backup automatico via gbak.exe e Crash Recovery (LetrasRecovery.ini)
+
+COMO INSTALAR NO OUTRO COMPUTADOR
+  1. Copie esta pasta INSTALACAO inteira para o outro computador (pen drive ou rede)
+     ou descompacte LetrasUtility.rar mantendo a estrutura de pastas.
+  2. Clique com o botao direito em INSTALAR.bat > Executar como administrador.
+     (Isso instala o Firebird 2.5, libera as portas 3050, 8088, 3001 e 3002
+     no Firewall, copia o sistema para C:\LetrasUtility e cria o atalho.)
+  3. Abra o atalho "Letras Utility" criado na Area de Trabalho.
+  4. Copie os hinos (.pptx) para C:\LetrasUtility\HINOS (ou outra pasta no PC).
+     Em Configuracoes > Caminhos, confira a pasta dos hinos e clique em Salvar
+     para indexar o catalogo.
+  Login padrao: estudio / somentecrer2010   (ou admin / admin)
+
+COMO USAR NO CELULAR ANDROID E NO NAVEGADOR (LAN)
+  - PC / Navegador na rede: ao iniciar o LetrasUtility.exe, escolha "Mobile + Web"
+    (ou ative pelo painel API Mobile / Web). Acesse no navegador de outro PC
+    ou celular na mesma rede Wi-Fi/cabo: http://<IP-DO-PC>:3002
+    Rotas extras: /palco (Stage Display) e /igreja (Modo Congregacao).
+  - Android: copie e instale o arquivo mobile\LetrasUtility-Mobile.apk no celular
+    e informe o IP local do servidor na porta 3001.
+  - Se os hinos ficarem fora de C:\LetrasUtility\HINOS, ajuste HINOS_DIR em
+    C:\LetrasUtility\mobile\server\.env com o mesmo caminho configurado no PC.
+
+INSTALACAO MANUAL (alternativa)
+  - Copie Firebird\Firebird_2_5 para C:\Firebird, execute bin\instsvc.exe install -auto
+    e inicie o servico FirebirdServerDefaultInstance.
+  - Copie LetrasUtility\ para a pasta desejada e abra LetrasUtility.exe. O banco
+    e localizado automaticamente em DATA\LETRAS.FDB na pasta do executavel.
+
+REQUISITOS NO OUTRO PC (nao inclusos)
+  Obrigatorios:
+  - Windows 10 ou Windows 11 64 bits com PowerShell
+  - Microsoft Edge WebView2 Runtime (nativo no Windows 10/11)
+
+  Opcionais (conforme os recursos utilizados):
+  - Node.js 22+ LTS -> necessario para a API Mobile (:3001) e Interface Web (:3002)
+  - Python 3.10+    -> necessario para Busca IA Gemini/WMB e scripts .py
+  - FFmpeg          -> recomendado em C:\ffmpeg\bin para Streaming, Gravacao e Replay
+  - Microsoft PowerPoint / Word -> apenas para abrir PPT externo ou exportar DOCX
+  - VLC Media Player (C:\Program Files\VideoLAN\VLC) -> opcional para midia legada
+
+NOTAS
+  - Os hinos (.pptx) e o indice deles NAO acompanham a instalacao: cada PC
+    define a sua pasta de hinos.
+  - Se o Firebird 2.5 ja estiver instalado no outro PC, pule a etapa dele.
+  - O executavel e 32 bits (LARGE_ADDRESS_AWARE); fbclient.dll e gds32.dll (32 bits)
+    ja acompanham na pasta raiz do sistema e bin\fbclient.dll na subpasta bin\.

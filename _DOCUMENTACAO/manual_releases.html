@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Manual de Releases e Migrações de Banco de Dados - Letras Utility</title>
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 16mm 16mm 18mm 16mm;
+    }
+    
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+      color: #1e293b;
+      background-color: #ffffff;
+      line-height: 1.55;
+      font-size: 10pt;
+      margin: 0;
+      padding: 0;
+    }
+
+    .header-banner {
+      border-bottom: 3px solid #2563eb;
+      padding-bottom: 12px;
+      margin-bottom: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+    }
+
+    .header-title-area h1 {
+      font-size: 20pt;
+      margin: 0 0 4px 0;
+      color: #0f172a;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+    }
+
+    .header-title-area .subtitle {
+      font-size: 10.5pt;
+      color: #475569;
+      margin: 0;
+      font-weight: 500;
+    }
+
+    .header-meta {
+      text-align: right;
+      font-size: 8.5pt;
+      color: #64748b;
+    }
+
+    .header-meta strong {
+      color: #334155;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      font-size: 7.5pt;
+      font-weight: 600;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .badge-primary {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+    }
+
+    .badge-success {
+      background: #f0fdf4;
+      color: #15803d;
+      border: 1px solid #bbf7d0;
+    }
+
+    h2 {
+      font-size: 13.5pt;
+      color: #0f172a;
+      border-left: 4px solid #2563eb;
+      padding-left: 10px;
+      margin-top: 26px;
+      margin-bottom: 12px;
+      font-weight: 700;
+      page-break-after: avoid;
+    }
+
+    h3 {
+      font-size: 11pt;
+      color: #1e3a8a;
+      margin-top: 18px;
+      margin-bottom: 8px;
+      font-weight: 600;
+      page-break-after: avoid;
+    }
+
+    p {
+      margin-top: 0;
+      margin-bottom: 10px;
+      text-align: justify;
+    }
+
+    ul, ol {
+      margin-top: 0;
+      margin-bottom: 12px;
+      padding-left: 22px;
+    }
+
+    li {
+      margin-bottom: 5px;
+    }
+
+    .card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+
+    .callout {
+      border-left: 4px solid #3b82f6;
+      background: #f0f7ff;
+      padding: 10px 14px;
+      border-radius: 0 6px 6px 0;
+      margin: 14px 0;
+      font-size: 9.5pt;
+    }
+
+    .callout-warning {
+      border-left-color: #f59e0b;
+      background: #fffbeb;
+    }
+
+    .callout-danger {
+      border-left-color: #ef4444;
+      background: #fef2f2;
+    }
+
+    .callout-success {
+      border-left-color: #10b981;
+      background: #ecfdf5;
+    }
+
+    .callout-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .callout-warning .callout-title { color: #b45309; }
+    .callout-danger .callout-title { color: #b91c1c; }
+    .callout-success .callout-title { color: #047857; }
+    .callout-title { color: #1d4ed8; }
+
+    pre, code {
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 8.8pt;
+    }
+
+    code {
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 2px 5px;
+      border-radius: 4px;
+      border: 1px solid #e2e8f0;
+    }
+
+    pre {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 12px 14px;
+      border-radius: 6px;
+      overflow-x: auto;
+      margin: 10px 0 14px 0;
+      line-height: 1.45;
+      border: 1px solid #334155;
+      page-break-inside: avoid;
+    }
+
+    pre code {
+      background: transparent;
+      color: inherit;
+      padding: 0;
+      border: none;
+    }
+
+    .keyword { color: #f43f5e; font-weight: 600; }
+    .function { color: #38bdf8; }
+    .string { color: #34d399; }
+    .comment { color: #94a3b8; font-style: italic; }
+    .number { color: #fbbf24; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 9pt;
+      page-break-inside: avoid;
+    }
+
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 7px 10px;
+      text-align: left;
+    }
+
+    th {
+      background-color: #f1f5f9;
+      color: #0f172a;
+      font-weight: 600;
+    }
+
+    tr:nth-child(even) td {
+      background-color: #f8fafc;
+    }
+
+    .step-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      background: #ffffff;
+      page-break-inside: avoid;
+    }
+
+    .step-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+
+    .step-number {
+      background: #2563eb;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 9.5pt;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .step-title {
+      font-weight: 700;
+      font-size: 10.5pt;
+      color: #0f172a;
+    }
+
+    .checklist {
+      list-style-type: none;
+      padding-left: 0;
+    }
+
+    .checklist li {
+      position: relative;
+      padding-left: 26px;
+      margin-bottom: 6px;
+    }
+
+    .checklist li::before {
+      content: '☐';
+      position: absolute;
+      left: 2px;
+      top: -1px;
+      font-size: 12pt;
+      color: #2563eb;
+      font-weight: bold;
+    }
+
+    .footer-note {
+      margin-top: 30px;
+      border-top: 1px solid #e2e8f0;
+      padding-top: 10px;
+      font-size: 8pt;
+      color: #94a3b8;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- CABEÇALHO PRINCIPAL -->
+  <div class="header-banner">
+    <div class="header-title-area">
+      <h1>MANUAL DE GESTÃO DE RELEASES</h1>
+      <p class="subtitle">Guia Operacional e Técnico de Atualização do Executável e Banco de Dados (Firebird 2.5)</p>
+    </div>
+    <div class="header-meta">
+      <div><strong>Projeto:</strong> Letras Utility</div>
+      <div><strong>Módulo:</strong> <code>uAtualizaRelease.pas</code></div>
+      <div><strong>Data da Versão:</strong> 06/11/2026</div>
+      <div><span class="badge badge-success">Documento Oficial</span></div>
+    </div>
+  </div>
+
+  <!-- INTRODUÇÃO -->
+  <h2>1. Visão Geral da Arquitetura de Releases</h2>
+  <p>
+    O <strong>Letras Utility</strong> adota uma arquitetura de versionamento automatizado e não-visual (sem intervenção de janelas modais invasivas para o usuário final). As atualizações estruturais do banco de dados (DDL) e regras de integridade (DML) são aplicadas no <strong>primeiro login com sucesso</strong> realizado após a substituição do arquivo executável <code>LetrasUtility.exe</code>.
+  </p>
+  <p>
+    O mecanismo é centralizado na unit <code>uAtualizaRelease.pas</code> e possui os seguintes pilares:
+  </p>
+
+  <div class="card">
+    <table style="margin: 0; border: none;">
+      <tr style="background: transparent;">
+        <td style="border: none; width: 33%; vertical-align: top; padding: 4px 10px;">
+          <strong style="color: #2563eb;">1. Idempotência Garantida</strong><br>
+          <span style="font-size: 8.5pt; color: #64748b;">
+            Toda operação DDL verifica previamente o catálogo de metadados do Firebird (<code>RDB$RELATIONS</code>, <code>RDB$RELATION_FIELDS</code>, etc.). Nenhum comando falha por já existir.
+          </span>
+        </td>
+        <td style="border: none; width: 33%; vertical-align: top; padding: 4px 10px;">
+          <strong style="color: #2563eb;">2. Auditoria Silenciosa</strong><br>
+          <span style="font-size: 8.5pt; color: #64748b;">
+            Cada release aplicada registra na tabela <code>CONTROLE_RELEASES</code> o operador responsável, data/hora e log completo, além do arquivo <code>Releases.log</code>.
+          </span>
+        </td>
+        <td style="border: none; width: 33%; vertical-align: top; padding: 4px 10px;">
+          <strong style="color: #2563eb;">3. Isolamento Transacional</strong><br>
+          <span style="font-size: 8.5pt; color: #64748b;">
+            Utiliza <code>TIB_DSQL</code> com transações dedicadas (<code>tiCommitted</code>), garantindo <code>Commit</code> imediato de metadados sem conflitar com datasets abertos.
+          </span>
+        </td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="callout callout-success">
+    <div class="callout-title">Gatilho Automático Logo Após o Login</div>
+    O processo é executado no ponto de entrada <code>LetrasUtility.dpr</code> imediatamente após <code>FormLogin.ShowModal = mrOk</code>. Se o banco já estiver na última release, a verificação consome poucos milissegundos e a tela principal é aberta instantaneamente.
+  </div>
+
+  <!-- FLUXOGRAMA DE EXECUÇÃO -->
+  <h2>2. Fluxo de Execução no Inicializador (DPR)</h2>
+  <pre><code>[ Inicialização do App: LetrasUtility.dpr ]
+             │
+             ▼
+[ FormLogin.ShowModal: Operador digita credenciais ]
+             │
+      Autenticado? ─── NÃO ───► [ Aplicação Encerra ]
+             │ SIM
+             ▼
+[ uAtualizaRelease.ExecutarAtualizacaoReleases ]
+   ├─► 1. Fecha temporariamente datasets para liberar locks de metadados
+   ├─► 2. Garante a tabela CONTROLE_RELEASES
+   ├─► 3. Consulta última release aplicada no banco
+   ├─► 4. Se houver release pendente (ex: Release 3):
+   │        • Executa comandos SQL (DDL / DML)
+   │        • Registra na CONTROLE_RELEASES com o usuário logado
+   │        • Registra detalhes em Releases.log
+   └─► 5. Restaura e reabre os datasets e configurações
+             │
+             ▼
+[ Application.CreateForm(TFormPrincipal, FormPrincipal) ] ──► [ Sistema Pronto ]</code></pre>
+
+  <!-- PASSO A PASSO PARA SUBIR UMA RELEASE -->
+  <div class="page-break"></div>
+  <h2>3. Procedimento Passo a Passo para Criar e Subir uma Release</h2>
+
+  <div class="step-box">
+    <div class="step-header">
+      <div class="step-number">1</div>
+      <div class="step-title">Planejar as Alterações de Banco de Dados</div>
+    </div>
+    <p>
+      Defina claramente o que a nova release precisa implementar:
+    </p>
+    <ul>
+      <li><strong>Novas Tabelas:</strong> Nome da tabela, chave primária e colunas necessárias.</li>
+      <li><strong>Novos Campos:</strong> Nome da tabela existente, nome da coluna e tipo de dado compatível (ex: <code>VARCHAR(100)</code>, <code>TIMESTAMP</code>, <code>INTEGER</code>, <code>BLOB SUB_TYPE TEXT</code>).</li>
+      <li><strong>Modificações/Correções:</strong> Alteração de tipos de campos existentes ou updates de dados padrão.</li>
+      <li><strong>Generators e Triggers:</strong> Sequenciadores para auto-incremento de IDs.</li>
+    </ul>
+  </div>
+
+  <div class="step-box">
+    <div class="step-header">
+      <div class="step-number">2</div>
+      <div class="step-title">Codificar a Nova Release em <code>uAtualizaRelease.pas</code></div>
+    </div>
+    <p>
+      Abra a unit <code>uAtualizaRelease.pas</code> e siga estes 3 pontos obrigatórios:
+    </p>
+    
+    <p><strong>A) Atualizar as Constantes no topo da unit:</strong></p>
+    <pre><code><span class="keyword">const</span>
+  <span class="comment">// Incrementar a versao do sistema:</span>
+  VERSAO_SISTEMA_ATUAL = <span class="string">'1.0.2'</span>; 
+  <span class="comment">// Incrementar o codigo numerico da release:</span>
+  ULTIMA_RELEASE_CODIGO = <span class="number">3</span>; </code></pre>
+
+    <p><strong>B) Criar a função da nova release na seção <code>implementation</code>:</strong></p>
+    <pre><code><span class="keyword">function</span> <span class="function">AplicarRelease_003</span>(<span class="keyword">var</span> ALog: <span class="keyword">string</span>; <span class="keyword">out</span> AErro: <span class="keyword">string</span>): Boolean;
+<span class="keyword">begin</span>
+  Result := True;
+  AErro := <span class="string">''</span>;
+  ALog := ALog + FormatDateTime(<span class="string">'hh:nn:ss'</span>, Now) + 
+          <span class="string">' - Aplicando Release 003: Novos recursos de hinos e materias.'</span>#13#10;
+
+  <span class="comment">// Exemplo 1: Adicionar novos campos</span>
+  AdicionarCampoSeNaoExistir(<span class="string">'HINOS'</span>, <span class="string">'TOM_MUSICAL'</span>, <span class="string">'VARCHAR(10)'</span>);
+  AdicionarCampoSeNaoExistir(<span class="string">'MATERIAS'</span>, <span class="string">'DURACAO_SEGUNDOS'</span>, <span class="string">'INTEGER DEFAULT 0'</span>);
+
+  <span class="comment">// Exemplo 2: Criar nova tabela</span>
+  <span class="keyword">if not</span> TabelaExiste(<span class="string">'ETIQUETAS'</span>) <span class="keyword">then</span>
+  <span class="keyword">begin</span>
+    CriarTabelaSeNaoExistir(<span class="string">'ETIQUETAS'</span>,
+      <span class="string">'ID_ETIQUETA INTEGER NOT NULL PRIMARY KEY, '</span> +
+      <span class="string">'NOME VARCHAR(50) NOT NULL, '</span> +
+      <span class="string">'COR_HEX VARCHAR(7)'</span>, AErro);
+
+    CriarGeneratorSeNaoExistir(<span class="string">'GEN_ETIQUETAS_ID'</span>);
+  <span class="keyword">end</span>;
+
+  <span class="comment">// Exemplo 3: Executar correcao ou atualizacao SQL nos dados</span>
+  ExecutarComandoSQL(
+    <span class="string">'UPDATE CONFIGURACOES SET VERSAO_SISTEMA = '''</span> + VERSAO_SISTEMA_ATUAL + <span class="string">''', '</span> +
+    <span class="string">'DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP WHERE ID_CONFIG = 1'</span>);
+
+  ALog := ALog + FormatDateTime(<span class="string">'hh:nn:ss'</span>, Now) + <span class="string">' - Release 003 concluida com sucesso.'</span>#13#10;
+<span class="keyword">end</span>;</code></pre>
+
+    <p><strong>C) Chamar a nova release dentro de <code>ProcessarAtualizacaoReleases</code>:</strong></p>
+    <pre><code>    <span class="comment">// --- RELEASE 3 ---</span>
+    <span class="keyword">if not</span> ReleaseJaAplicada(<span class="number">3</span>) <span class="keyword">then</span>
+    <span class="keyword">begin</span>
+      LogRelease := <span class="string">''</span>;
+      SucessoRelease := AplicarRelease_003(LogRelease, Erro);
+      <span class="keyword">if</span> SucessoRelease <span class="keyword">then</span>
+      <span class="keyword">begin</span>
+        RegistrarRelease(<span class="number">3</span>, <span class="string">'1.0.2'</span>, <span class="string">'Novos campos em hinos, materias e tabela etiquetas'</span>, 
+          LogRelease, <span class="string">'SUCESSO'</span>);
+        Inc(ATotalAplicadas);
+      <span class="keyword">end</span>
+      <span class="keyword">else</span>
+      <span class="keyword">begin</span>
+        RegistrarRelease(<span class="number">3</span>, <span class="string">'1.0.2'</span>, <span class="string">'Falha na Release 003'</span>, 
+          LogRelease + <span class="string">' ERRO: '</span> + Erro, <span class="string">'ERRO'</span>);
+        AMensagens := <span class="string">'Falha na Release 003: '</span> + Erro;
+        Result := False;
+        Exit;
+      <span class="keyword">end</span>;
+    <span class="keyword">end</span>;</code></pre>
+  </div>
+
+  <div class="page-break"></div>
+  <div class="step-box">
+    <div class="step-header">
+      <div class="step-number">3</div>
+      <div class="step-title">Atualizar a Versão do Executável no Delphi (DOF / Project Options)</div>
+    </div>
+    <p>
+      No Delphi 7, acesse <strong>Project ➔ Options ➔ Version Info</strong> (ou edite o arquivo <code>LetrasUtility.dof</code>):
+    </p>
+    <ul>
+      <li>Marque a opção <code>Include version information in project</code>.</li>
+      <li>Atualize os campos: <code>MajorVer</code>, <code>MinorVer</code>, <code>Release</code> e <code>Build</code>.</li>
+      <li>Exemplo: <code>FileVersion = 1.0.2.0</code> e <code>ProductVersion = 1.0.2.0</code>.</li>
+    </ul>
+  </div>
+
+  <div class="step-box">
+    <div class="step-header">
+      <div class="step-number">4</div>
+      <div class="step-title">Compilar e Realizar o Build Completo</div>
+    </div>
+    <p>
+      Compile o projeto gerando o binário limpo. Pelo prompt do sistema operacional ou terminal:
+    </p>
+    <pre><code>dcc32.exe -B LetrasUtility.dpr</code></pre>
+    <p>
+      Certifique-se de que a compilação gerou <code>Exit Code 0</code> e atualizou o <code>LetrasUtility.exe</code>.
+    </p>
+  </div>
+
+  <div class="step-box">
+    <div class="step-header">
+      <div class="step-number">5</div>
+      <div class="step-title">Testar em Base Local / Homologação</div>
+    </div>
+    <ol>
+      <li>Inicie o <code>LetrasUtility.exe</code> com uma cópia local do banco <code>LETRAS.FDB</code>.</li>
+      <li>Efetue o login com um operador válido.</li>
+      <li>Verifique se o arquivo <code>Releases.log</code> contém os registros da nova release com status <code>[SUCESSO]</code>.</li>
+      <li>Feche a aplicação e abra novamente, efetuando novo login: certifique-se de que nenhuma migration é reaplicada desnecessariamente.</li>
+    </ol>
+  </div>
+
+  <div class="step-box">
+    <div class="step-header">
+      <div class="step-number">6</div>
+      <div class="step-title">Procedimento de Publicação em Produção (Deploy)</div>
+    </div>
+    <div class="callout callout-warning">
+      <div class="callout-title">Regra de Segurança: Backup Obrigatório</div>
+      Antes de substituir o executável em produção, sempre copie o arquivo <code>DATA\LETRAS.FDB</code> para uma pasta segura de backup (ex: <code>DATA\BKP_LETRAS_YYYYMMDD.FDB</code>) ou execute o utilitário <code>gbak.exe</code>.
+    </div>
+
+    <ol>
+      <li><strong>Encerrar sessões:</strong> Certifique-se de que nenhum operador está com o <code>LetrasUtility.exe</code> aberto na máquina ou na rede.</li>
+      <li><strong>Fazer Backup:</strong> Faça a cópia de segurança do banco <code>LETRAS.FDB</code>.</li>
+      <li><strong>Substituir o Executável:</strong> Copie o novo <code>LetrasUtility.exe</code> compilado para a pasta de instalação da igreja/estúdio.</li>
+      <li><strong>Primeiro Login (Execução do Deploy):</strong> Abra o <code>LetrasUtility.exe</code> e realize o primeiro login com qualquer operador (ex: <code>estudio</code> ou operador administrativo).</li>
+      <li><strong>Verificação:</strong> O primeiro login atualiza o banco de forma transparente e rápida. A partir deste momento, todas as estações já podem utilizar a nova versão normalmente.</li>
+    </ol>
+  </div>
+
+  <!-- CATÁLOGO DE FUNÇÕES -->
+  <div class="page-break"></div>
+  <h2>4. Catálogo de Funções Disponíveis em <code>uAtualizaRelease.pas</code></h2>
+  <p>
+    A unit fornece um conjunto completo de funções que abstraem a complexidade de catálogo do Firebird:
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 28%;">Função</th>
+        <th style="width: 32%;">Finalidade</th>
+        <th>Exemplo de Uso em Delphi</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>TabelaExiste</code></td>
+        <td>Verifica se uma tabela existe em <code>RDB$RELATIONS</code>.</td>
+        <td><code>if not TabelaExiste('LOG_ACESSO') then ...</code></td>
+      </tr>
+      <tr>
+        <td><code>CampoExiste</code></td>
+        <td>Verifica se uma coluna existe em <code>RDB$RELATION_FIELDS</code>.</td>
+        <td><code>if not CampoExiste('HINOS', 'TOM') then ...</code></td>
+      </tr>
+      <tr>
+        <td><code>GeneratorExiste</code></td>
+        <td>Verifica se um gerador de sequências existe.</td>
+        <td><code>if not GeneratorExiste('GEN_LOG_ID') then ...</code></td>
+      </tr>
+      <tr>
+        <td><code>TriggerExiste</code></td>
+        <td>Verifica se uma trigger existe no banco.</td>
+        <td><code>if not TriggerExiste('BI_HINOS_TOM') then ...</code></td>
+      </tr>
+      <tr>
+        <td><code>IndiceExiste</code></td>
+        <td>Verifica se um índice já foi criado.</td>
+        <td><code>if not IndiceExiste('IDX_HINOS_TOM') then ...</code></td>
+      </tr>
+      <tr>
+        <td><code>CriarTabelaSeNaoExistir</code></td>
+        <td>Executa <code>CREATE TABLE</code> seguro caso ela não exista.</td>
+        <td><code>CriarTabelaSeNaoExistir('TAGS', 'ID INT PRIMARY KEY, NOME VARCHAR(30)');</code></td>
+      </tr>
+      <tr>
+        <td><code>AdicionarCampoSeNaoExistir</code></td>
+        <td>Executa <code>ALTER TABLE ADD</code> seguro caso a coluna não exista.</td>
+        <td><code>AdicionarCampoSeNaoExistir('OPERADORES', 'TELEFONE', 'VARCHAR(20)');</code></td>
+      </tr>
+      <tr>
+        <td><code>AlterarTipoCampo</code></td>
+        <td>Executa <code>ALTER COLUMN TYPE</code> ou adiciona se não existir.</td>
+        <td><code>AlterarTipoCampo('CONFIGURACOES', 'CAMINHO_HINOS', 'VARCHAR(400)', Erro);</code></td>
+      </tr>
+      <tr>
+        <td><code>RemoverCampoSeExistir</code></td>
+        <td>Executa <code>ALTER TABLE DROP</code> com segurança.</td>
+        <td><code>RemoverCampoSeExistir('OPERADORES', 'CAMPO_LEGADO', Erro);</code></td>
+      </tr>
+      <tr>
+        <td><code>CriarGeneratorSeNaoExistir</code></td>
+        <td>Cria um <code>GENERATOR</code> no banco.</td>
+        <td><code>CriarGeneratorSeNaoExistir('GEN_TAGS_ID');</code></td>
+      </tr>
+      <tr>
+        <td><code>CriarIndiceSeNaoExistir</code></td>
+        <td>Cria um índice de performance.</td>
+        <td><code>CriarIndiceSeNaoExistir('IDX_OP_EMAIL', 'OPERADORES', 'EMAIL');</code></td>
+      </tr>
+      <tr>
+        <td><code>ExecutarComandoSQL</code></td>
+        <td>Executa qualquer DDL/DML com commit imediato.</td>
+        <td><code>ExecutarComandoSQL('UPDATE CONFIGURACOES SET ...');</code></td>
+      </tr>
+      <tr>
+        <td><code>ReleaseJaAplicada</code></td>
+        <td>Verifica se o número da release já foi gravado com sucesso.</td>
+        <td><code>if not ReleaseJaAplicada(3) then ...</code></td>
+      </tr>
+      <tr>
+        <td><code>RegistrarRelease</code></td>
+        <td>Grava a release na tabela <code>CONTROLE_RELEASES</code>.</td>
+        <td><code>RegistrarRelease(3, '1.0.2', 'Descricao', Log, 'SUCESSO');</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- REGRAS DE OURO DO FIREBIRD -->
+  <h2>5. Regras Críticas para o Firebird 2.5</h2>
+  
+  <div class="card">
+    <ol style="margin-bottom: 0;">
+      <li>
+        <strong>Sem Ponto-e-Vírgula (<code>;</code>) na API do Firebird:</strong><br>
+        A API nativa do Firebird rejeita instruções com <code>;</code> no final. A função <code>ExecutarComandoSQL</code> trata isso automaticamente removendo pontuações terminais antes do envio para o <code>TIB_DSQL</code>.
+      </li>
+      <li style="margin-top: 8px;">
+        <strong>Nomes de Tabelas e Colunas sempre em Maiúsculas (UPPERCASE):</strong><br>
+        Por padrão do Firebird, nomes de objetos sem aspas duplas são registrados em caixa alta. Todas as funções de verificação já convertem os parâmetros para maiúsculas (<code>UpperCase(Trim(...))</code>).
+      </li>
+      <li style="margin-top: 8px;">
+        <strong>Fechamento de Datasets antes de DDL:</strong><br>
+        Se tabelas como <code>HINOS</code> estiverem com um <code>TIB_Query</code> aberto, o Firebird bloqueia alterações estruturais (lock conflict). A rotina <code>ProcessarAtualizacaoReleases</code> fecha preventivamente todos os datasets do <code>dmDados</code>, executa os DDLs e reabre tudo após a conclusão.
+      </li>
+    </ol>
+  </div>
+
+  <!-- TROUBLESHOOTING E CHECKLIST -->
+  <h2>6. Resolução de Incidentes e Checklist Final</h2>
+
+  <div class="callout callout-danger">
+    <div class="callout-title">O que fazer se uma Release registrar STATUS = 'ERRO'?</div>
+    <ol style="margin: 4px 0 0 0; padding-left: 20px;">
+      <li>Abra o arquivo <code>Releases.log</code> localizado junto ao executável para identificar a mensagem exata do Firebird.</li>
+      <li>Corrija o comando SQL correspondente na unit <code>uAtualizaRelease.pas</code>.</li>
+      <li>No banco de desenvolvimento, remova o registro da release com erro: 
+        <code>DELETE FROM CONTROLE_RELEASES WHERE ID_RELEASE = X; COMMIT;</code></li>
+      <li>Recompile e inicie o executável para rodar a release corrigida.</li>
+    </ol>
+  </div>
+
+  <h3>Checklist Rápido do Desenvolvedor antes de Gerar o Executável Final:</h3>
+  <ul class="checklist">
+    <li>Incrementou a constante <code>VERSAO_SISTEMA_ATUAL</code> em <code>uAtualizaRelease.pas</code>.</li>
+    <li>Incrementou a constante <code>ULTIMA_RELEASE_CODIGO</code> em <code>uAtualizaRelease.pas</code>.</li>
+    <li>Criou a função <code>AplicarRelease_XXX</code> com tratamentos idempotentes.</li>
+    <li>Adicionou o bloco <code>if not ReleaseJaAplicada(X) then ...</code> em <code>ProcessarAtualizacaoReleases</code>.</li>
+    <li>Atualizou o <code>FileVersion</code> nas opções de projeto do Delphi.</li>
+    <li>Testou a compilação completa (<code>dcc32 -B LetrasUtility.dpr</code>) com sucesso.</li>
+    <li>Efetuou teste com banco local e confirmou o status no <code>Releases.log</code>.</li>
+  </ul>
+
+  <!-- RODAPÉ -->
+  <div class="footer-note">
+    <span>Letras Utility — Somente Crer Uberlândia</span>
+    <span>Documentação Técnica de Engenharia de Software</span>
+    <span>Página Oficial de Referência</span>
+  </div>
+
+</body>
+</html>
