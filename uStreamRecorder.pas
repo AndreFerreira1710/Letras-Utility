@@ -38,6 +38,7 @@ type
     FLastAudioDev: string;
     FLastDualRec: Boolean;
     FLastRecordingFile: string;
+    FLastRecordStartAt: TDateTime;
     FUserStopped: Boolean;
     FReconnectCount: Integer;
     FLastReconnectTick: Cardinal;
@@ -61,6 +62,7 @@ type
     function ObterTelemetria: TStreamTelemetry;
     function EstaAtivo: Boolean;
     property LastRecordingFile: string read FLastRecordingFile;
+    property LastRecordStartAt: TDateTime read FLastRecordStartAt;
 
     procedure ListarPerfisDoBanco(out APerfis: TStreamProfileArray);
     function SalvarPerfilNoBanco(var APerfil: TStreamProfileInfo): Boolean;
@@ -692,6 +694,7 @@ begin
     FPipeStdinWrite := hStdinW;
     FPipeStderrRead := hStderrR;
     FStartTick := GetTickCount;
+    FLastRecordStartAt := Now;
 
     FLock.Enter;
     try

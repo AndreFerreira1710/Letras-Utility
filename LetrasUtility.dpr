@@ -68,6 +68,7 @@ uses
   uTextoUtils in 'uTextoUtils.pas',
   uDtSearchEngine in 'uDtSearchEngine.pas',
   uHinoParser in 'uHinoParser.pas',
+  uZipWriterNativo in 'uZipWriterNativo.pas',
   uFormAgendaCulto in 'uFormAgendaCulto.pas' {FormAgendaCulto},
   uImagemAssociacaoIPC in 'uImagemAssociacaoIPC.pas',
   uFormVisualizadorImagens in 'uFormVisualizadorImagens.pas' {FormVisualizadorImagens},
@@ -95,10 +96,8 @@ begin
 
   if LoginOk then
   begin
-    // Releases ja foram verificadas em ConectarBanco antes do login; garante datasets operacionais abertos
-    if (dmDados <> nil) and dmDados.cnMestre.Connected then
-      dmDados.AbrirDatasetsOperacionais;
-
+    // P-03 Boot Instantaneo: os datasets pesados (qrHinos com letras 8KB, qrMaterias, etc.)
+    // sao abertos sob demanda (Lazy-Open) em cada modulo sem bloquear a criacao do Cockpit
     Application.CreateForm(TFormPrincipal, FormPrincipal);
     Application.Run;
   end;

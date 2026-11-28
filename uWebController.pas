@@ -117,7 +117,7 @@ begin
   FLock := TCriticalSection.Create;
   FActionQueue := TStringList.Create;
   FServer := TIdHTTPServer.Create(nil);
-  FServer.KeepAlive := False;
+  FServer.KeepAlive := True;
   FServer.SessionState := False;
   FServer.AutoStartSession := False;
   FServer.SessionTimeOut := 0;

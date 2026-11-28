@@ -62,6 +62,7 @@ type
     function VerificarPinWebController(const APinInformado: string): Boolean;
     procedure DefinirPinWebController(const ANovoPin: string);
     function ExecutarBackupGbakAutomatico(AForcar: Boolean; out ACaminhoBackup, AErro: string): Boolean;
+    procedure IniciarBackupGbakEmBackground(AForcar: Boolean = False);
     function IniFileName: string;
     procedure criaQuery(out q: TIB_Query; tr: TIB_Transaction = nil; cn: TIB_Connection = nil);
   end;
@@ -88,7 +89,7 @@ var
 
 implementation
 
-uses Forms, uFormAguarde, uAtualizaRelease;
+uses Forms, uFormAguarde, uAtualizaRelease, uZipWriterNativo;
 
 {$R *.dfm}
 
@@ -1166,6 +1167,8 @@ type
     Autor: string;
     Pasta: string;
     Letra: string;
+    MTimeInt: Integer;
+    TamanhoInt: Integer;
     Seen: Boolean;
   end;
 var
@@ -1173,10 +1176,10 @@ var
   KeyIndex: TStringList;
   DupIds: TList;
   qrRead, qrUpd, qrIns, qrDel: TIB_Query;
-  I, J, K, N, IdxPos: Integer;
+  I, J, K, N, IdxPos, NovoMTime, NovoTam: Integer;
   Linha, CamKey, LetraNorm: string;
-  Campos: array[0..5] of string;
-  Alterado: Boolean;
+  Campos: array[0..7] of string;
+  Alterado, TemColsInc: Boolean;
 begin
   Result := False;
   AQtd := 0;
@@ -1212,7 +1215,13 @@ begin
     qrDel.IB_Transaction := IB_Transaction1;
 
     try
-      qrRead.SQL.Text := 'SELECT ID_HINO, CAMINHO_ARQUIVO, NUMERO, TITULO, AUTOR, PASTA, LETRA_TEXTO FROM HINOS ORDER BY ID_HINO';
+      TemColsInc := CampoExiste('HINOS', 'ARQ_MTIME') and CampoExiste('HINOS', 'ARQ_TAMANHO');
+      if TemColsInc then
+        qrRead.SQL.Text := 'SELECT ID_HINO, CAMINHO_ARQUIVO, NUMERO, TITULO, AUTOR, PASTA, LETRA_TEXTO, ' +
+                           'COALESCE(ARQ_MTIME, 0) AS ARQ_MTIME, COALESCE(ARQ_TAMANHO, 0) AS ARQ_TAMANHO ' +
+                           'FROM HINOS ORDER BY ID_HINO'
+      else
+        qrRead.SQL.Text := 'SELECT ID_HINO, CAMINHO_ARQUIVO, NUMERO, TITULO, AUTOR, PASTA, LETRA_TEXTO FROM HINOS ORDER BY ID_HINO';
       qrRead.Open;
       while not qrRead.Eof do
       begin
@@ -1231,6 +1240,16 @@ begin
           Snaps[N].Autor := Trim(qrRead.FieldByName('AUTOR').AsString);
           Snaps[N].Pasta := Trim(qrRead.FieldByName('PASTA').AsString);
           Snaps[N].Letra := qrRead.FieldByName('LETRA_TEXTO').AsString;
+          if TemColsInc then
+          begin
+            Snaps[N].MTimeInt := qrRead.FieldByName('ARQ_MTIME').AsInteger;
+            Snaps[N].TamanhoInt := qrRead.FieldByName('ARQ_TAMANHO').AsInteger;
+          end
+          else
+          begin
+            Snaps[N].MTimeInt := 0;
+            Snaps[N].TamanhoInt := 0;
+          end;
           Snaps[N].Seen := False;
           if CamKey <> '' then
             KeyIndex.AddObject(CamKey, TObject(N));
@@ -1239,42 +1258,56 @@ begin
       end;
       qrRead.Close;
 
-      qrUpd.SQL.Text := 'UPDATE HINOS SET NUMERO = :P_NUM, TITULO = :P_TIT, AUTOR = :P_AUT, ' +
-                        'PASTA = :P_PASTA, CAMINHO_ARQUIVO = :P_CAM, LETRA_TEXTO = :P_LETRA ' +
-                        'WHERE ID_HINO = :P_ID';
-      qrIns.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) ' +
-                        'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA)';
+      if TemColsInc then
+      begin
+        qrUpd.SQL.Text := 'UPDATE HINOS SET NUMERO = :P_NUM, TITULO = :P_TIT, AUTOR = :P_AUT, ' +
+                          'PASTA = :P_PASTA, CAMINHO_ARQUIVO = :P_CAM, LETRA_TEXTO = :P_LETRA, ' +
+                          'ARQ_MTIME = :P_MTIME, ARQ_TAMANHO = :P_TAM ' +
+                          'WHERE ID_HINO = :P_ID';
+        qrIns.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO, ARQ_MTIME, ARQ_TAMANHO) ' +
+                          'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA, :P_MTIME, :P_TAM)';
+      end
+      else
+      begin
+        qrUpd.SQL.Text := 'UPDATE HINOS SET NUMERO = :P_NUM, TITULO = :P_TIT, AUTOR = :P_AUT, ' +
+                          'PASTA = :P_PASTA, CAMINHO_ARQUIVO = :P_CAM, LETRA_TEXTO = :P_LETRA ' +
+                          'WHERE ID_HINO = :P_ID';
+        qrIns.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) ' +
+                          'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA)';
+      end;
       qrDel.SQL.Text := 'DELETE FROM HINOS WHERE ID_HINO = :P_ID';
 
       for I := 0 to ALinhas.Count - 1 do
       begin
-        if (I mod 25 = 0) and (FormAguarde <> nil) then
+        if (I mod 50 = 0) and (FormAguarde <> nil) then
           AtualizarAguarde('Gravando Hinos no Banco de Dados...',
             Format('Sincronizando hino %d de %d...', [I + 1, ALinhas.Count]));
 
         Linha := ALinhas[I];
         if Trim(Linha) = '' then
           Continue;
-        for J := 0 to 5 do
+        for J := 0 to 7 do
           Campos[J] := '';
         N := 0;
         K := 1;
         for J := 1 to Length(Linha) do
           if Linha[J] = #9 then
           begin
-            if N < 5 then
+            if N < 7 then
               Campos[N] := Copy(Linha, K, J - K);
             Inc(N);
             K := J + 1;
           end;
-        if N <> 5 then
+        if (N <> 5) and (N <> 7) then
           Continue;
-        Campos[5] := Copy(Linha, K, MaxInt);
+        Campos[N] := Copy(Linha, K, MaxInt);
 
         CamKey := UpperCase(Trim(Campos[4]));
         if CamKey = '' then
           Continue;
         LetraNorm := StringReplace(Campos[5], #1, #13#10, [rfReplaceAll]);
+        NovoMTime := StrToIntDef(Trim(Campos[6]), 0);
+        NovoTam := StrToIntDef(Trim(Campos[7]), 0);
 
         if KeyIndex.Find(CamKey, IdxPos) then
         begin
@@ -1285,7 +1318,9 @@ begin
                       (Snaps[K].Autor <> Trim(Campos[2])) or
                       (Snaps[K].Pasta <> Trim(Campos[3])) or
                       (Snaps[K].CamRaw <> Trim(Campos[4])) or
-                      (Snaps[K].Letra <> LetraNorm);
+                      (Snaps[K].Letra <> LetraNorm) or
+                      (TemColsInc and (NovoTam > 0) and
+                       ((Snaps[K].MTimeInt <> NovoMTime) or (Snaps[K].TamanhoInt <> NovoTam)));
           if Alterado then
           begin
             qrUpd.ParamByName('P_ID').AsInteger := Snaps[K].IdHino;
@@ -1295,6 +1330,11 @@ begin
             qrUpd.ParamByName('P_PASTA').AsString := Copy(Trim(Campos[3]), 1, 150);
             qrUpd.ParamByName('P_CAM').AsString := Copy(Trim(Campos[4]), 1, 300);
             qrUpd.ParamByName('P_LETRA').AsString := LetraNorm;
+            if TemColsInc then
+            begin
+              qrUpd.ParamByName('P_MTIME').AsInteger := NovoMTime;
+              qrUpd.ParamByName('P_TAM').AsInteger := NovoTam;
+            end;
             qrUpd.ExecSQL;
             Inc(AQtdUpd);
           end;
@@ -1307,6 +1347,11 @@ begin
           qrIns.ParamByName('P_PASTA').AsString := Copy(Trim(Campos[3]), 1, 150);
           qrIns.ParamByName('P_CAM').AsString := Copy(Trim(Campos[4]), 1, 300);
           qrIns.ParamByName('P_LETRA').AsString := LetraNorm;
+          if TemColsInc then
+          begin
+            qrIns.ParamByName('P_MTIME').AsInteger := NovoMTime;
+            qrIns.ParamByName('P_TAM').AsInteger := NovoTam;
+          end;
           qrIns.ExecSQL;
           Inc(AQtdIns);
         end;
@@ -1398,25 +1443,18 @@ end;
 
 function TdmDados.ReindexarHinos(out AQtd: Integer; out AErro: string): Boolean;
 var
-  Script, Tmp, Pasta, Cmd: string;
-  SI: TStartupInfo;
-  PI: TProcessInformation;
-  Cod: Cardinal;
+  Pasta: string;
   Linhas: TStringList;
-  QtdIns, QtdUpd, QtdDel: Integer;
-  qr: TIB_Query;
+  Existentes: THinoScanSnapArray;
+  qrSnap: TIB_Query;
+  N, QtdCache, QtdLidos, QtdIns, QtdUpd, QtdDel: Integer;
+  TemColsInc: Boolean;
 begin
   Result := False;
   AQtd := 0;
   AErro := '';
 
-  Script := ExtractFilePath(ParamStr(0)) + 'index_hinos.ps1';
   Pasta := ExcludeTrailingPathDelimiter(Trim(G_CaminhoHinos));
-  if not FileExists(Script) then
-  begin
-    AErro := 'Arquivo index_hinos.ps1 nao encontrado na pasta do sistema.';
-    Exit;
-  end;
   if (Pasta = '') or not DirectoryExists(Pasta) then
   begin
     AErro := 'A pasta dos hinos nao existe: ' + Pasta;
@@ -1428,64 +1466,53 @@ begin
     Exit;
   end;
 
-  SetLength(Tmp, MAX_PATH + 1);
-  SetLength(Tmp, GetTempPath(MAX_PATH, PChar(Tmp)));
-  Tmp := IncludeTrailingPathDelimiter(Tmp) +
-    Format('letras_hinos_%d_%d.tsv', [GetCurrentProcessId, GetTickCount]);
-  if FileExists(Tmp) then
-    SysUtils.DeleteFile(Tmp);
-
-  Cmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + Script +
-         '" -Pasta "' + Pasta + '" -Saida "' + Tmp + '"';
-  FillChar(SI, SizeOf(SI), 0);
-  SI.cb := SizeOf(SI);
-  SI.dwFlags := STARTF_USESHOWWINDOW;
-  SI.wShowWindow := SW_HIDE;
-  if not CreateProcess(nil, PChar(Cmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, SI, PI) then
-  begin
-    AErro := 'Nao foi possivel executar o PowerShell.';
-    Exit;
-  end;
-  ExibirAguarde(True, 'Sincronizando e Indexando Hinos...',
-    'Lendo apresenta'#231#245'es PowerPoint (.pptx) da pasta configurada...');
+  ExibirAguarde(True, 'Sincronizando Hinos Incrementalmente...',
+    'Verificando altera'#231#245'es em mem'#243'ria (Engine ZIP Nativa)...');
+  SetLength(Existentes, 0);
+  Linhas := TStringList.Create;
+  qrSnap := TIB_Query.Create(nil);
   try
-    try
-      while WaitForSingleObject(PI.hProcess, 35) = WAIT_TIMEOUT do
-      begin
-        if FormAguarde <> nil then
-          FormAguarde.AvancarAnimacao
-        else
-          Application.ProcessMessages;
-      end;
-      GetExitCodeProcess(PI.hProcess, Cod);
-    finally
-      CloseHandle(PI.hProcess);
-      CloseHandle(PI.hThread);
-    end;
-
-    if not FileExists(Tmp) then
+    qrSnap.IB_Connection := cnMestre;
+    qrSnap.IB_Transaction := IB_Transaction1;
+    TemColsInc := CampoExiste('HINOS', 'ARQ_MTIME') and CampoExiste('HINOS', 'ARQ_TAMANHO');
+    if TemColsInc then
     begin
-      AErro := 'A leitura dos arquivos PowerPoint falhou.';
+      qrSnap.SQL.Text :=
+        'SELECT CAMINHO_ARQUIVO, NUMERO, TITULO, AUTOR, PASTA, LETRA_TEXTO, ' +
+        'COALESCE(ARQ_MTIME, 0) AS ARQ_MTIME, COALESCE(ARQ_TAMANHO, 0) AS ARQ_TAMANHO ' +
+        'FROM HINOS';
+      qrSnap.Open;
+      while not qrSnap.Eof do
+      begin
+        N := Length(Existentes);
+        SetLength(Existentes, N + 1);
+        Existentes[N].CamRaw := Trim(qrSnap.FieldByName('CAMINHO_ARQUIVO').AsString);
+        Existentes[N].CamKey := UpperCase(Existentes[N].CamRaw);
+        Existentes[N].Numero := Trim(qrSnap.FieldByName('NUMERO').AsString);
+        Existentes[N].Titulo := Trim(qrSnap.FieldByName('TITULO').AsString);
+        Existentes[N].Autor := Trim(qrSnap.FieldByName('AUTOR').AsString);
+        Existentes[N].Pasta := Trim(qrSnap.FieldByName('PASTA').AsString);
+        Existentes[N].Letra := qrSnap.FieldByName('LETRA_TEXTO').AsString;
+        Existentes[N].MTimeInt := qrSnap.FieldByName('ARQ_MTIME').AsInteger;
+        Existentes[N].TamanhoInt := qrSnap.FieldByName('ARQ_TAMANHO').AsInteger;
+        qrSnap.Next;
+      end;
+      qrSnap.Close;
+    end;
+
+    if not EscanearHinosIncrementalNativo(Pasta, Existentes, Linhas,
+         AQtd, QtdCache, QtdLidos, AErro) then
       Exit;
-    end;
 
-    AtualizarAguarde('Gravando Hinos no Banco de Dados...',
-      'Atualizando '#237'ndice de busca r'#225'pida no Firebird...');
+    AtualizarAguarde('Atualizando Banco Firebird...',
+      Format('%d em cache instant'#226'neo | %d lido(s) do disco...', [QtdCache, QtdLidos]));
 
-    Linhas := TStringList.Create;
-    qr := TIB_Query.Create(nil);
-    try
-      Linhas.LoadFromFile(Tmp);
-
-      Result := SincronizarHinosTsvNoBanco(Linhas, AQtd, QtdIns, QtdUpd, QtdDel, AErro);
-    finally
-      qr.Free;
-      Linhas.Free;
-      SysUtils.DeleteFile(Tmp);
-    end;
-
+    Result := SincronizarHinosTsvNoBanco(Linhas, AQtd, QtdIns, QtdUpd, QtdDel, AErro);
     qrHinos.Open;
   finally
+    qrSnap.Free;
+    Linhas.Free;
+    SetLength(Existentes, 0);
     ExibirAguarde(False);
   end;
 end;
@@ -1541,25 +1568,13 @@ end;
 function TdmDados.GerarPowerPointHino(const ANomeHino, AAutor, ALetra, APastaDestino: string;
   out ACaminhoGerado: string; out AErro: string): Boolean;
 var
-  Script, Template, TmpIn, PastaFinal, Num, TitLimpo, NomeArq, Cmd, AutorFinal: string;
-  Linhas: TStringList;
-  SI: TStartupInfo;
-  PI: TProcessInformation;
-  Cod: Cardinal;
+  Template, PastaFinal, Num, TitLimpo, NomeArq, AutorFinal: string;
 begin
   Result := False;
   ACaminhoGerado := '';
   AErro := '';
 
-  Script := ExtractFilePath(ParamStr(0)) + 'gerar_hino.ps1';
   Template := ExtractFilePath(ParamStr(0)) + 'template_hino.pptx';
-
-  if not FileExists(Script) then
-  begin
-    AErro := 'Arquivo gerar_hino.ps1 n'#227'o encontrado na pasta do sistema.';
-    Exit;
-  end;
-
   if not FileExists(Template) then
   begin
     AErro := 'Arquivo template_hino.pptx n'#227'o encontrado na pasta do sistema.';
@@ -1588,66 +1603,8 @@ begin
   if AutorFinal = '' then
     AutorFinal := 'Desconhecido';
 
-  SetLength(TmpIn, MAX_PATH + 1);
-  SetLength(TmpIn, GetTempPath(MAX_PATH, PChar(TmpIn)));
-  TmpIn := IncludeTrailingPathDelimiter(TmpIn) + 'letras_gerar_hino.txt';
-  if FileExists(TmpIn) then
-    SysUtils.DeleteFile(TmpIn);
-
-  Linhas := TStringList.Create;
-  try
-    Linhas.Add(Trim(ANomeHino));
-    Linhas.Add(AutorFinal);
-    Linhas.Add(ACaminhoGerado);
-    Linhas.Add(ALetra);
-    Linhas.SaveToFile(TmpIn);
-  finally
-    Linhas.Free;
-  end;
-
-  if FileExists(ACaminhoGerado) then
-    SysUtils.DeleteFile(ACaminhoGerado);
-
-  Cmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + Script +
-         '" -Entrada "' + TmpIn + '"';
-
-  FillChar(SI, SizeOf(SI), 0);
-  SI.cb := SizeOf(SI);
-  SI.dwFlags := STARTF_USESHOWWINDOW;
-  SI.wShowWindow := SW_HIDE;
-
-  if not CreateProcess(nil, PChar(Cmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, SI, PI) then
-  begin
-    SysUtils.DeleteFile(TmpIn);
-    AErro := 'N'#227'o foi poss'#237'vel executar o PowerShell para gerar o arquivo .pptx.';
-    Exit;
-  end;
-
-  ExibirAguarde(True, 'Gerando Apresenta'#231#227'o PowerPoint...',
-    'Montando slides e aplicando formata'#231#227'o do hino "' + Trim(ANomeHino) + '"...');
-  try
-    try
-      while WaitForSingleObject(PI.hProcess, 35) = WAIT_TIMEOUT do
-      begin
-        if FormAguarde <> nil then
-          FormAguarde.AvancarAnimacao
-        else
-          Application.ProcessMessages;
-      end;
-      GetExitCodeProcess(PI.hProcess, Cod);
-    finally
-      CloseHandle(PI.hProcess);
-      CloseHandle(PI.hThread);
-      SysUtils.DeleteFile(TmpIn);
-    end;
-  finally
-    ExibirAguarde(False);
-  end;
-
-  if (Cod = 0) and FileExists(ACaminhoGerado) then
-    Result := True
-  else
-    AErro := 'Falha ao gerar o arquivo PowerPoint (.pptx). Verifique se o arquivo n'#227'o est'#225' aberto no PowerPoint.';
+  Result := GerarPptxHinoNativo(Template, Trim(ANomeHino), AutorFinal, ALetra,
+    ACaminhoGerado, AErro) and FileExists(ACaminhoGerado);
 end;
 
 function TdmDados.RegistrarHinoNoBanco(const ANomeHino, AAutor, ALetra, ACaminhoArquivo: string;
@@ -1655,6 +1612,9 @@ function TdmDados.RegistrarHinoNoBanco(const ANomeHino, AAutor, ALetra, ACaminho
 var
   Num, TitLimpo, NomeArq, AutorFinal, PastaNome, CaminhoRel, RaizHinos, LetraLimpa: string;
   qr: TIB_Query;
+  SR: TSearchRec;
+  MTimeVal, TamVal: Integer;
+  TemColsInc: Boolean;
 begin
   Result := False;
   AErro := '';
@@ -1690,6 +1650,16 @@ begin
   if Length(LetraLimpa) > 8000 then
     LetraLimpa := Copy(LetraLimpa, 1, 8000);
 
+  MTimeVal := 0;
+  TamVal := 0;
+  if (ACaminhoArquivo <> '') and (FindFirst(ACaminhoArquivo, faAnyFile, SR) = 0) then
+  begin
+    MTimeVal := SR.Time;
+    TamVal := SR.Size;
+    SysUtils.FindClose(SR);
+  end;
+  TemColsInc := CampoExiste('HINOS', 'ARQ_MTIME') and CampoExiste('HINOS', 'ARQ_TAMANHO');
+
   qr := TIB_Query.Create(nil);
   try
     qr.IB_Connection := cnMestre;
@@ -1701,15 +1671,25 @@ begin
       if not qr.IsEmpty then
       begin
         qr.Close;
-        qr.SQL.Text := 'UPDATE HINOS SET NUMERO = :P_NUM, TITULO = :P_TIT, AUTOR = :P_AUT, ' +
-                       'PASTA = :P_PASTA, CAMINHO_ARQUIVO = :P_CAM, LETRA_TEXTO = :P_LETRA ' +
-                       'WHERE UPPER(CAMINHO_ARQUIVO) = UPPER(:P_CAM)';
+        if TemColsInc then
+          qr.SQL.Text := 'UPDATE HINOS SET NUMERO = :P_NUM, TITULO = :P_TIT, AUTOR = :P_AUT, ' +
+                         'PASTA = :P_PASTA, CAMINHO_ARQUIVO = :P_CAM, LETRA_TEXTO = :P_LETRA, ' +
+                         'ARQ_MTIME = :P_MTIME, ARQ_TAMANHO = :P_TAM ' +
+                         'WHERE UPPER(CAMINHO_ARQUIVO) = UPPER(:P_CAM)'
+        else
+          qr.SQL.Text := 'UPDATE HINOS SET NUMERO = :P_NUM, TITULO = :P_TIT, AUTOR = :P_AUT, ' +
+                         'PASTA = :P_PASTA, CAMINHO_ARQUIVO = :P_CAM, LETRA_TEXTO = :P_LETRA ' +
+                         'WHERE UPPER(CAMINHO_ARQUIVO) = UPPER(:P_CAM)';
       end
       else
       begin
         qr.Close;
-        qr.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) ' +
-                       'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA)';
+        if TemColsInc then
+          qr.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO, ARQ_MTIME, ARQ_TAMANHO) ' +
+                         'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA, :P_MTIME, :P_TAM)'
+        else
+          qr.SQL.Text := 'INSERT INTO HINOS (NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO) ' +
+                         'VALUES (:P_NUM, :P_TIT, :P_AUT, :P_PASTA, :P_CAM, :P_LETRA)';
       end;
       qr.ParamByName('P_NUM').AsString := Copy(Num, 1, 10);
       qr.ParamByName('P_TIT').AsString := Copy(TitLimpo, 1, 150);
@@ -1717,6 +1697,11 @@ begin
       qr.ParamByName('P_PASTA').AsString := Copy(PastaNome, 1, 150);
       qr.ParamByName('P_CAM').AsString := Copy(CaminhoRel, 1, 300);
       qr.ParamByName('P_LETRA').AsString := LetraLimpa;
+      if TemColsInc then
+      begin
+        qr.ParamByName('P_MTIME').AsInteger := MTimeVal;
+        qr.ParamByName('P_TAM').AsInteger := TamVal;
+      end;
       qr.ExecSQL;
 
       IB_Transaction1.CommitRetaining;
@@ -1734,8 +1719,8 @@ end;
 
 function TdmDados.ObterMensagemInspiradora(out ATipo, ATitulo, ARef, ATexto: string): Boolean;
 var
-  Qtd: Integer;
-  IndiceAleatorio: Integer;
+  Qtd, IndiceAleatorio: Integer;
+  qrFast: TIB_Query;
 begin
   Result := False;
   ATipo := 'VERSICULO';
@@ -1743,25 +1728,41 @@ begin
   ARef := 'Salmos 23:1 (ARC)';
   ATexto := 'O SENHOR e o meu pastor; nada me faltara.';
 
-  if not qrDedicatorias.Active then
-    qrDedicatorias.Open;
+  if (not cnMestre.Connected) or (not TabelaExiste('DEDICATORIAS')) then
+    Exit;
 
-  if not qrDedicatorias.IsEmpty then
-  begin
-    Qtd := qrDedicatorias.RecordCount;
-    if Qtd > 0 then
-    begin
-      Randomize;
-      IndiceAleatorio := Random(Qtd);
-      qrDedicatorias.First;
-      qrDedicatorias.MoveBy(IndiceAleatorio);
+  qrFast := TIB_Query.Create(nil);
+  try
+    qrFast.IB_Connection := cnMestre;
+    qrFast.IB_Transaction := IB_Transaction1;
+    try
+      qrFast.SQL.Text := 'SELECT COUNT(*) AS QTD FROM DEDICATORIAS';
+      qrFast.Open;
+      Qtd := qrFast.FieldByName('QTD').AsInteger;
+      qrFast.Close;
 
-      ATipo   := qrDedicatorias.FieldByName('TIPO').AsString;
-      ATitulo := qrDedicatorias.FieldByName('TITULO').AsString;
-      ARef    := qrDedicatorias.FieldByName('REFERENCIA').AsString;
-      ATexto  := qrDedicatorias.FieldByName('TEXTO').AsString;
-      Result  := True;
+      if Qtd > 0 then
+      begin
+        Randomize;
+        IndiceAleatorio := Random(Qtd);
+        qrFast.SQL.Text := Format(
+          'SELECT FIRST 1 SKIP %d TIPO, TITULO, REFERENCIA, TEXTO FROM DEDICATORIAS',
+          [IndiceAleatorio]);
+        qrFast.Open;
+        if not qrFast.IsEmpty then
+        begin
+          ATipo   := qrFast.FieldByName('TIPO').AsString;
+          ATitulo := qrFast.FieldByName('TITULO').AsString;
+          ARef    := qrFast.FieldByName('REFERENCIA').AsString;
+          ATexto  := qrFast.FieldByName('TEXTO').AsString;
+          Result  := True;
+        end;
+        qrFast.Close;
+      end;
+    except
     end;
+  finally
+    qrFast.Free;
   end;
 end;
 
@@ -2140,7 +2141,7 @@ end;
 
 function TdmDados.ExecutarBackupGbakAutomatico(AForcar: Boolean; out ACaminhoBackup, AErro: string): Boolean;
 var
-  GbakExe, PastaBkp, DataHoje, Cmd, DbAlvo: string;
+  GbakExe, PastaBkp, DataHoje, Cmd, DbAlvo, ArqFbk, ArqZip: string;
   SI: TStartupInfo;
   PI: TProcessInformation;
   ExitCode: DWORD;
@@ -2166,9 +2167,14 @@ begin
     ForceDirectories(PastaBkp);
 
   DataHoje := FormatDateTime('yyyymmdd', Now);
-  ACaminhoBackup := PastaBkp + '\LETRAS_' + DataHoje + '.fbk';
-  if (not AForcar) and FileExists(ACaminhoBackup) then
+  ArqFbk := PastaBkp + '\LETRAS_' + DataHoje + '.fbk';
+  ArqZip := ArqFbk + '.zip';
+  if (not AForcar) and (FileExists(ArqZip) or FileExists(ArqFbk)) then
   begin
+    if FileExists(ArqZip) then
+      ACaminhoBackup := ArqZip
+    else
+      ACaminhoBackup := ArqFbk;
     Result := True;
     Exit;
   end;
@@ -2179,7 +2185,7 @@ begin
     DbAlvo := '127.0.0.1:' + Trim(G_BancoFB);
 
   Cmd := Format('"%s" -b -g -user "%s" -password "%s" "%s" "%s"',
-    [GbakExe, Trim(G_UsuarioFB), Trim(G_SenhaFB), DbAlvo, ACaminhoBackup]);
+    [GbakExe, Trim(G_UsuarioFB), Trim(G_SenhaFB), DbAlvo, ArqFbk]);
 
   FillChar(SI, SizeOf(SI), 0);
   SI.cb := SizeOf(SI);
@@ -2201,7 +2207,7 @@ begin
     end;
     ExitCode := 1;
     GetExitCodeProcess(PI.hProcess, ExitCode);
-    Result := (ExitCode = 0) and FileExists(ACaminhoBackup);
+    Result := (ExitCode = 0) and FileExists(ArqFbk);
     if not Result then
       AErro := Format('gbak retornou codigo %d.', [ExitCode]);
   finally
@@ -2211,10 +2217,15 @@ begin
 
   if Result then
   begin
+    if CompactarArquivoUnicoZip(ArqFbk, ArqZip, True) and FileExists(ArqZip) then
+      ACaminhoBackup := ArqZip
+    else
+      ACaminhoBackup := ArqFbk;
+
     Arqs := TStringList.Create;
     try
       Arqs.Sorted := True;
-      if FindFirst(PastaBkp + '\LETRAS_*.fbk', faAnyFile, SR) = 0 then
+      if FindFirst(PastaBkp + '\LETRAS_*.fbk*', faAnyFile, SR) = 0 then
       begin
         try
           repeat
@@ -2230,6 +2241,140 @@ begin
     finally
       Arqs.Free;
     end;
+  end;
+end;
+
+var
+  G_BkpBgRunning: Integer = 0;
+
+type
+  TBkpGbakBgThread = class(TThread)
+  private
+    FGbakExe: string;
+    FDbAlvo: string;
+    FUser: string;
+    FPass: string;
+    FPastaBkp: string;
+    FArqFbk: string;
+    FArqZip: string;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(const AGbakExe, ADbAlvo, AUser, APass, APastaBkp, AArqFbk, AArqZip: string);
+  end;
+
+constructor TBkpGbakBgThread.Create(const AGbakExe, ADbAlvo, AUser, APass,
+  APastaBkp, AArqFbk, AArqZip: string);
+begin
+  inherited Create(True);
+  FreeOnTerminate := True;
+  FGbakExe := AGbakExe;
+  FDbAlvo := ADbAlvo;
+  FUser := AUser;
+  FPass := APass;
+  FPastaBkp := APastaBkp;
+  FArqFbk := AArqFbk;
+  FArqZip := AArqZip;
+  Resume;
+end;
+
+procedure TBkpGbakBgThread.Execute;
+var
+  Cmd: string;
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  ExitCode: DWORD;
+  SR: TSearchRec;
+  Arqs: TStringList;
+  I: Integer;
+begin
+  try
+    Cmd := Format('"%s" -b -g -user "%s" -password "%s" "%s" "%s"',
+      [FGbakExe, FUser, FPass, FDbAlvo, FArqFbk]);
+    FillChar(SI, SizeOf(SI), 0);
+    SI.cb := SizeOf(SI);
+    SI.dwFlags := STARTF_USESHOWWINDOW;
+    SI.wShowWindow := SW_HIDE;
+    if CreateProcess(nil, PChar(Cmd), nil, nil, False, $08000000, nil, nil, SI, PI) then
+    begin
+      try
+        if WaitForSingleObject(PI.hProcess, 60000) = WAIT_TIMEOUT then
+          TerminateProcess(PI.hProcess, 1)
+        else
+        begin
+          ExitCode := 1;
+          GetExitCodeProcess(PI.hProcess, ExitCode);
+          if (ExitCode = 0) and FileExists(FArqFbk) then
+          begin
+            CompactarArquivoUnicoZip(FArqFbk, FArqZip, True);
+            Arqs := TStringList.Create;
+            try
+              Arqs.Sorted := True;
+              if FindFirst(FPastaBkp + '\LETRAS_*.fbk*', faAnyFile, SR) = 0 then
+              begin
+                try
+                  repeat
+                    if (SR.Attr and faDirectory) = 0 then
+                      Arqs.Add(FPastaBkp + '\' + SR.Name);
+                  until FindNext(SR) <> 0;
+                finally
+                  SysUtils.FindClose(SR);
+                end;
+              end;
+              for I := 0 to Arqs.Count - 8 do
+                SysUtils.DeleteFile(Arqs[I]);
+            finally
+              Arqs.Free;
+            end;
+          end;
+        end;
+      finally
+        CloseHandle(PI.hThread);
+        CloseHandle(PI.hProcess);
+      end;
+    end;
+  finally
+    InterlockedExchange(G_BkpBgRunning, 0);
+  end;
+end;
+
+procedure TdmDados.IniciarBackupGbakEmBackground(AForcar: Boolean);
+var
+  GbakExe, PastaBkp, DataHoje, DbAlvo, ArqFbk, ArqZip: string;
+begin
+  if InterlockedExchange(G_BkpBgRunning, 1) <> 0 then Exit;
+  try
+    GbakExe := 'C:\Firebird\Firebird_2_5\bin\gbak.exe';
+    if not FileExists(GbakExe) then
+      GbakExe := ExtractFilePath(ParamStr(0)) + 'bin\gbak.exe';
+    if not FileExists(GbakExe) then
+    begin
+      InterlockedExchange(G_BkpBgRunning, 0);
+      Exit;
+    end;
+
+    PastaBkp := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) + 'DATA\BACKUPS';
+    if not DirectoryExists(PastaBkp) then
+      ForceDirectories(PastaBkp);
+
+    DataHoje := FormatDateTime('yyyymmdd', Now);
+    ArqFbk := PastaBkp + '\LETRAS_' + DataHoje + '.fbk';
+    ArqZip := ArqFbk + '.zip';
+    if (not AForcar) and (FileExists(ArqZip) or FileExists(ArqFbk)) then
+    begin
+      InterlockedExchange(G_BkpBgRunning, 0);
+      Exit;
+    end;
+
+    if Trim(G_ServidorFB) <> '' then
+      DbAlvo := Trim(G_ServidorFB) + ':' + Trim(G_BancoFB)
+    else
+      DbAlvo := '127.0.0.1:' + Trim(G_BancoFB);
+
+    TBkpGbakBgThread.Create(GbakExe, DbAlvo, Trim(G_UsuarioFB), Trim(G_SenhaFB),
+      PastaBkp, ArqFbk, ArqZip);
+  except
+    InterlockedExchange(G_BkpBgRunning, 0);
   end;
 end;
 

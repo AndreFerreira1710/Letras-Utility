@@ -18,6 +18,9 @@ type
     RefId: Integer;
     RefChave: string;
     Observacao: string;
+    DuracaoSeg: Integer;
+    ArquivoIntegro: Boolean;
+    HoraPrevistaStr: string;
     Concluido: Boolean;
   end;
 
@@ -72,12 +75,20 @@ type
     procedure btnLimparConcluidosClick(Sender: TObject);
   private
     FItens: TAgendaCultoArray;
+    FbtnPreFlight: TWebButton;
+    FbtnEditarDuracao: TWebButton;
+    FbtnExportLupack: TWebButton;
+    FbtnImportLupack: TWebButton;
     procedure AplicarEstilos;
     procedure AjustarLayout;
     procedure CarregarLista(ASelecionarId: Integer = 0);
     procedure AtualizarEstadoBotoes;
     function ObterItemSelecionado(out AItem: TAgendaCultoItem): Boolean;
     procedure ExecutarItem(const AItem: TAgendaCultoItem; AProjetarAgora: Boolean);
+    procedure btnPreFlightClick(Sender: TObject);
+    procedure btnEditarDuracaoClick(Sender: TObject);
+    procedure btnExportLupackClick(Sender: TObject);
+    procedure btnImportLupackClick(Sender: TObject);
   public
     procedure Recarregar;
     function EscolherRegistroTabela(const ATituloDlg, APlaceholder, ATipoModulo: string;
@@ -127,18 +138,22 @@ var
   FormAgendaCulto: TFormAgendaCulto;
 
 function AgendaAdicionarItem(const ATipoModulo, ATitulo, ASubtitulo: string;
-  ARefId: Integer; const ARetChave: string; const AObs: string = ''): Integer;
+  ARefId: Integer; const ARetChave: string; const AObs: string = ''; ADuracaoSeg: Integer = 0): Integer;
 procedure AgendaListarItens(out AItens: TAgendaCultoArray);
 function AgendaMoverItem(AIdAgenda, ADelta: Integer): Boolean;
 function AgendaAlternarConcluido(AIdAgenda: Integer; AForcarValor: Integer = -1): Boolean;
 function AgendaAtualizarObs(AIdAgenda: Integer; const AObs: string): Boolean;
+function AgendaAtualizarDuracao(AIdAgenda, ADuracaoSeg: Integer): Boolean;
 function AgendaRemoverItem(AIdAgenda: Integer): Boolean;
 function AgendaLimparConcluidos: Integer;
+function ExecutarPreFlightCultoReport(const AItens: TAgendaCultoArray;
+  out ATudoOk: Boolean; out ARelatorio: string): Boolean;
 
 implementation
 
 uses
-  udmDados, uAtualizaRelease, uAbas, uWebDialog, uTextoUtils,
+  udmDados, uAtualizaRelease, uAbas, uWebDialog, uTextoUtils, uHinoParser,
+  uZipWriterNativo, uAudioMixer, uVMixContracts,
   uFormHinos, uHinoSlideEngine, uFormApresentadorHino, uFormBibliaMens,
   uFormDestaques, uFormCadDestaque, uFormMaterias, uFormVisualizadorImagens,
   uHistoricoCultoService;
@@ -158,22 +173,175 @@ begin
       'ID_AGENDA INTEGER NOT NULL PRIMARY KEY, ORDEM INTEGER DEFAULT 0, ' +
       'TIPO_MODULO VARCHAR(20) NOT NULL, TITULO VARCHAR(180) NOT NULL, ' +
       'SUBTITULO VARCHAR(180), REF_ID INTEGER DEFAULT 0, REF_CHAVE VARCHAR(300), ' +
-      'OBSERVACAO VARCHAR(250), CONCLUIDO CHAR(1) DEFAULT ''N'', ' +
+      'OBSERVACAO VARCHAR(250), DURACAO_SEG INTEGER DEFAULT 240, ' +
+      'CONCLUIDO CHAR(1) DEFAULT ''N'', ' +
       'DATA_CRIACAO TIMESTAMP DEFAULT CURRENT_TIMESTAMP', DummyErr);
+    LimparCacheTabelaExiste;
+  end
+  else if not CampoExiste('AGENDA_CULTO', 'DURACAO_SEG') then
+  begin
+    AdicionarCampoSeNaoExistir('AGENDA_CULTO', 'DURACAO_SEG', 'INTEGER DEFAULT 240', DummyErr);
     LimparCacheTabelaExiste;
   end;
 end;
 
-function AgendaAdicionarItem(const ATipoModulo, ATitulo, ASubtitulo: string;
-  ARefId: Integer; const ARetChave: string; const AObs: string): Integer;
+function EstimarDuracaoPadraoAgenda(const ATipoModulo: string; ARefId: Integer): Integer;
+var
+  Tipo: string;
+  qr: TIB_Query;
+begin
+  Tipo := UpperCase(Trim(ATipoModulo));
+  if Tipo = 'HINO' then
+    Result := 270
+  else if Tipo = 'BIBLIA' then
+    Result := 300
+  else if Tipo = 'MENSAGEM' then
+    Result := 2100
+  else if Tipo = 'DESTAQUE' then
+    Result := 90
+  else if Tipo = 'MATERIA' then
+  begin
+    Result := 180;
+    if (ARefId > 0) and (dmDados <> nil) and dmDados.cnMestre.Connected and
+       TabelaExiste('MATERIAS') and CampoExiste('MATERIAS', 'DURACAO_SEGUNDOS') then
+    begin
+      qr := TIB_Query.Create(nil);
+      try
+        qr.IB_Connection := dmDados.cnMestre;
+        qr.IB_Transaction := dmDados.IB_Transaction1;
+        qr.SQL.Text := 'SELECT COALESCE(DURACAO_SEGUNDOS, 0) AS D FROM MATERIAS WHERE ID_MATERIA = :ID';
+        qr.ParamByName('ID').AsInteger := ARefId;
+        qr.Open;
+        if (not qr.IsEmpty) and (qr.FieldByName('D').AsInteger > 0) then
+          Result := qr.FieldByName('D').AsInteger;
+        qr.Close;
+      except
+      end;
+      qr.Free;
+    end;
+  end
+  else
+    Result := 240;
+end;
+
+function ExpandirCaminhoAgenda(const ACaminhoBruto, ABasePreferencial: string): string;
+var
+  S, AppDir: string;
+begin
+  S := Trim(ACaminhoBruto);
+  Result := S;
+  if S = '' then Exit;
+  if FileExists(S) then
+  begin
+    Result := ExpandFileName(S);
+    Exit;
+  end;
+  if (ABasePreferencial <> '') and (not ((Length(S) >= 2) and (S[2] = ':'))) then
+  begin
+    Result := IncludeTrailingPathDelimiter(ABasePreferencial) + S;
+    if FileExists(Result) then Exit;
+  end;
+  AppDir := ExtractFilePath(ParamStr(0));
+  if not ((Length(S) >= 2) and (S[2] = ':')) then
+  begin
+    Result := ExpandFileName(AppDir + S);
+    if FileExists(Result) then Exit;
+  end;
+  Result := S;
+end;
+
+function ResolverCaminhoFisicoAgendaItem(const AItem: TAgendaCultoItem;
+  out ACaminhoResolvido: string): Boolean;
 var
   qr: TIB_Query;
-  MaxOrd, NovoId: Integer;
+  CamDb: string;
+begin
+  ACaminhoResolvido := '';
+  if (AItem.TipoModulo = 'BIBLIA') or (AItem.TipoModulo = 'MENSAGEM') or
+     (AItem.TipoModulo = 'DESTAQUE') then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  if AItem.TipoModulo = 'HINO' then
+  begin
+    CamDb := Trim(AItem.RefChave);
+    if (CamDb = '') and (AItem.RefId > 0) and (dmDados <> nil) and dmDados.cnMestre.Connected then
+    begin
+      qr := TIB_Query.Create(nil);
+      try
+        qr.IB_Connection := dmDados.cnMestre;
+        qr.IB_Transaction := dmDados.IB_Transaction1;
+        qr.SQL.Text := 'SELECT FIRST 1 CAMINHO_ARQUIVO FROM HINOS WHERE ID_HINO = :ID';
+        qr.ParamByName('ID').AsInteger := AItem.RefId;
+        qr.Open;
+        if not qr.IsEmpty then
+          CamDb := Trim(qr.FieldByName('CAMINHO_ARQUIVO').AsString);
+        qr.Close;
+      finally
+        qr.Free;
+      end;
+    end;
+    ACaminhoResolvido := ExpandirCaminhoAgenda(CamDb, udmDados.G_CaminhoHinos);
+    Result := (ACaminhoResolvido <> '') and FileExists(ACaminhoResolvido);
+    Exit;
+  end;
+
+  CamDb := Trim(AItem.RefChave);
+  if (CamDb = '') and (AItem.RefId > 0) and (AItem.TipoModulo = 'MATERIA') and
+     (dmDados <> nil) and dmDados.cnMestre.Connected then
+  begin
+    qr := TIB_Query.Create(nil);
+    try
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := dmDados.IB_Transaction1;
+      qr.SQL.Text := 'SELECT FIRST 1 CAMINHO_ARQUIVO FROM MATERIAS WHERE ID_MATERIA = :ID';
+      qr.ParamByName('ID').AsInteger := AItem.RefId;
+      qr.Open;
+      if not qr.IsEmpty then
+        CamDb := Trim(qr.FieldByName('CAMINHO_ARQUIVO').AsString);
+      qr.Close;
+    finally
+      qr.Free;
+    end;
+  end;
+  ACaminhoResolvido := ExpandirCaminhoAgenda(CamDb, '');
+  Result := (ACaminhoResolvido <> '') and FileExists(ACaminhoResolvido);
+end;
+
+function FormatarDuracaoCurtaSeg(ASeg: Integer): string;
+var
+  M, S: Integer;
+begin
+  if ASeg <= 0 then ASeg := 60;
+  M := ASeg div 60;
+  S := ASeg mod 60;
+  if (M > 0) and (S > 0) and (M < 15) then
+    Result := Format('%dm%.2ds', [M, S])
+  else if M >= 60 then
+    Result := Format('%dh%.2dm', [M div 60, M mod 60])
+  else
+    Result := Format('%d min', [Max(1, (ASeg + 30) div 60)]);
+end;
+
+function AgendaAdicionarItem(const ATipoModulo, ATitulo, ASubtitulo: string;
+  ARefId: Integer; const ARetChave: string; const AObs: string; ADuracaoSeg: Integer): Integer;
+var
+  qr: TIB_Query;
+  MaxOrd, NovoId, DurEfetiva: Integer;
+  TemDur: Boolean;
 begin
   Result := 0;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
   GarantirTabelaAgenda;
 
+  if ADuracaoSeg > 0 then
+    DurEfetiva := EnsureRange(ADuracaoSeg, 10, 14400)
+  else
+    DurEfetiva := EstimarDuracaoPadraoAgenda(ATipoModulo, ARefId);
+
+  TemDur := CampoExiste('AGENDA_CULTO', 'DURACAO_SEG');
   NovoId := dmDados.ObterProximoID('GEN_AGENDA_CULTO_ID');
   qr := TIB_Query.Create(nil);
   try
@@ -184,10 +352,16 @@ begin
     MaxOrd := qr.FieldByName('MAX_ORD').AsInteger;
     qr.Close;
 
-    qr.SQL.Text :=
-      'INSERT INTO AGENDA_CULTO (ID_AGENDA, ORDEM, TIPO_MODULO, TITULO, SUBTITULO, ' +
-      '  REF_ID, REF_CHAVE, OBSERVACAO, CONCLUIDO) ' +
-      'VALUES (:ID, :ORD, :TIPO, :TIT, :SUB, :RID, :RCH, :OBS, ''N'')';
+    if TemDur then
+      qr.SQL.Text :=
+        'INSERT INTO AGENDA_CULTO (ID_AGENDA, ORDEM, TIPO_MODULO, TITULO, SUBTITULO, ' +
+        '  REF_ID, REF_CHAVE, OBSERVACAO, DURACAO_SEG, CONCLUIDO) ' +
+        'VALUES (:ID, :ORD, :TIPO, :TIT, :SUB, :RID, :RCH, :OBS, :DUR, ''N'')'
+    else
+      qr.SQL.Text :=
+        'INSERT INTO AGENDA_CULTO (ID_AGENDA, ORDEM, TIPO_MODULO, TITULO, SUBTITULO, ' +
+        '  REF_ID, REF_CHAVE, OBSERVACAO, CONCLUIDO) ' +
+        'VALUES (:ID, :ORD, :TIPO, :TIT, :SUB, :RID, :RCH, :OBS, ''N'')';
     qr.ParamByName('ID').AsInteger := NovoId;
     qr.ParamByName('ORD').AsInteger := MaxOrd + 1;
     qr.ParamByName('TIPO').AsString := Copy(UpperCase(Trim(ATipoModulo)), 1, 20);
@@ -196,6 +370,8 @@ begin
     qr.ParamByName('RID').AsInteger := ARefId;
     qr.ParamByName('RCH').AsString := Copy(Trim(ARetChave), 1, 300);
     qr.ParamByName('OBS').AsString := Copy(Trim(AObs), 1, 250);
+    if TemDur then
+      qr.ParamByName('DUR').AsInteger := DurEfetiva;
     qr.ExecSQL;
 
     if dmDados.IB_Transaction1.InTransaction then
@@ -209,20 +385,30 @@ end;
 procedure AgendaListarItens(out AItens: TAgendaCultoArray);
 var
   qr: TIB_Query;
-  N: Integer;
+  N, I, AcumSeg: Integer;
+  TemDur: Boolean;
+  BaseNow: TDateTime;
+  DummyPath: string;
 begin
   SetLength(AItens, 0);
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
   if not TabelaExiste('AGENDA_CULTO') then Exit;
 
+  TemDur := CampoExiste('AGENDA_CULTO', 'DURACAO_SEG');
   qr := TIB_Query.Create(nil);
   try
     qr.IB_Connection := dmDados.cnMestre;
     qr.IB_Transaction := dmDados.IB_Transaction1;
-    qr.SQL.Text :=
-      'SELECT ID_AGENDA, ORDEM, TIPO_MODULO, TITULO, SUBTITULO, REF_ID, REF_CHAVE, ' +
-      '  OBSERVACAO, CONCLUIDO ' +
-      'FROM AGENDA_CULTO ORDER BY ORDEM, ID_AGENDA';
+    if TemDur then
+      qr.SQL.Text :=
+        'SELECT ID_AGENDA, ORDEM, TIPO_MODULO, TITULO, SUBTITULO, REF_ID, REF_CHAVE, ' +
+        '  OBSERVACAO, COALESCE(DURACAO_SEG, 0) AS DUR_SEG, CONCLUIDO ' +
+        'FROM AGENDA_CULTO ORDER BY ORDEM, ID_AGENDA'
+    else
+      qr.SQL.Text :=
+        'SELECT ID_AGENDA, ORDEM, TIPO_MODULO, TITULO, SUBTITULO, REF_ID, REF_CHAVE, ' +
+        '  OBSERVACAO, 0 AS DUR_SEG, CONCLUIDO ' +
+        'FROM AGENDA_CULTO ORDER BY ORDEM, ID_AGENDA';
     qr.Open;
     while not qr.Eof do
     begin
@@ -236,12 +422,29 @@ begin
       AItens[N].RefId := qr.FieldByName('REF_ID').AsInteger;
       AItens[N].RefChave := Trim(qr.FieldByName('REF_CHAVE').AsString);
       AItens[N].Observacao := Trim(qr.FieldByName('OBSERVACAO').AsString);
+      AItens[N].DuracaoSeg := qr.FieldByName('DUR_SEG').AsInteger;
+      if AItens[N].DuracaoSeg <= 0 then
+        AItens[N].DuracaoSeg := EstimarDuracaoPadraoAgenda(AItens[N].TipoModulo, AItens[N].RefId);
       AItens[N].Concluido := (UpperCase(Trim(qr.FieldByName('CONCLUIDO').AsString)) = 'S');
       qr.Next;
     end;
     qr.Close;
   finally
     qr.Free;
+  end;
+
+  BaseNow := Now;
+  AcumSeg := 0;
+  for I := 0 to High(AItens) do
+  begin
+    AItens[I].ArquivoIntegro := ResolverCaminhoFisicoAgendaItem(AItens[I], DummyPath);
+    if AItens[I].Concluido then
+      AItens[I].HoraPrevistaStr := 'Feito'
+    else
+    begin
+      AItens[I].HoraPrevistaStr := '~' + FormatDateTime('hh:nn', BaseNow + (AcumSeg / 86400.0));
+      Inc(AcumSeg, Max(30, AItens[I].DuracaoSeg));
+    end;
   end;
 end;
 
@@ -350,6 +553,120 @@ begin
     Result := True;
   finally
     qr.Free;
+  end;
+end;
+
+function AgendaAtualizarDuracao(AIdAgenda, ADuracaoSeg: Integer): Boolean;
+var
+  qr: TIB_Query;
+begin
+  Result := False;
+  if (AIdAgenda <= 0) or (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+  GarantirTabelaAgenda;
+  if not CampoExiste('AGENDA_CULTO', 'DURACAO_SEG') then Exit;
+  qr := TIB_Query.Create(nil);
+  try
+    qr.IB_Connection := dmDados.cnMestre;
+    qr.IB_Transaction := dmDados.IB_Transaction1;
+    qr.SQL.Text := 'UPDATE AGENDA_CULTO SET DURACAO_SEG = :D WHERE ID_AGENDA = :ID';
+    qr.ParamByName('D').AsInteger := EnsureRange(ADuracaoSeg, 10, 14400);
+    qr.ParamByName('ID').AsInteger := AIdAgenda;
+    qr.ExecSQL;
+    if dmDados.IB_Transaction1.InTransaction then
+      dmDados.IB_Transaction1.CommitRetaining;
+    Result := True;
+  finally
+    qr.Free;
+  end;
+end;
+
+function ExecutarPreFlightCultoReport(const AItens: TAgendaCultoArray;
+  out ATudoOk: Boolean; out ARelatorio: string): Boolean;
+var
+  SL: TStringList;
+  DbOk, MonOk, ArqOk, FtsOk, AudioOk, BkpOk: Boolean;
+  RelDb, I, QtdAusentes, TotalPendSeg: Integer;
+  AppDir, FtsPath, PastaBkp, DataHoje, BkpZip, BkpFbk, DummyPath: string;
+begin
+  Result := True;
+  AppDir := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)));
+  SL := TStringList.Create;
+  try
+    // 1. Firebird + Release 24
+    DbOk := (dmDados <> nil) and dmDados.cnMestre.Connected;
+    RelDb := 0;
+    if DbOk then
+      RelDb := ObterUltimaReleaseAplicada;
+    if DbOk and (RelDb >= ULTIMA_RELEASE_CODIGO) then
+      SL.Add(Format('[OK] Banco Firebird 2.5 online (Release %d / v%s)', [RelDb, VERSAO_SISTEMA_ATUAL]))
+    else if DbOk then
+      SL.Add(Format('[AVISO] Banco Firebird conectado na Release %d (esperada %d)', [RelDb, ULTIMA_RELEASE_CODIGO]))
+    else
+      SL.Add('[FALHA] Conex'#227'o Firebird 2.5 indispon'#237'vel');
+
+    // 2. Monitor Secundario 16:9
+    MonOk := Screen.MonitorCount >= 2;
+    if MonOk then
+      SL.Add(Format('[OK] Sa'#237'da de Tel'#227'o detectada (%d monitores ativos - %dx%d)',
+        [Screen.MonitorCount, Screen.Monitors[1].Width, Screen.Monitors[1].Height]))
+    else
+      SL.Add('[AVISO] Apenas 1 monitor detectado (conecte HDMI/NDI antes de projetar ao vivo)');
+
+    // 3. Integridade de arquivos na Agenda
+    QtdAusentes := 0;
+    TotalPendSeg := 0;
+    for I := 0 to High(AItens) do
+    begin
+      if not AItens[I].Concluido then
+        Inc(TotalPendSeg, Max(30, AItens[I].DuracaoSeg));
+      if not ResolverCaminhoFisicoAgendaItem(AItens[I], DummyPath) then
+      begin
+        Inc(QtdAusentes);
+        SL.Add(Format('   -> [AUSENTE] #%d %s (%s)', [I + 1, AItens[I].Titulo, AItens[I].TipoModulo]));
+      end;
+    end;
+    ArqOk := (QtdAusentes = 0);
+    if ArqOk then
+      SL.Add(Format('[OK] Arquivos da Agenda verificados (%d iten(s), ~%d min pendentes)',
+        [Length(AItens), Max(0, (TotalPendSeg + 30) div 60)]))
+    else
+      SL.Insert(2, Format('[FALHA] %d arquivo(s) .pptx/m'#237'dia ausente(s) no disco:', [QtdAusentes]));
+
+    // 4. Indice WMB FTS5
+    FtsPath := AppDir + 'DATA\wmb_index.db';
+    FtsOk := FileExists(FtsPath);
+    if FtsOk then
+      SL.Add('[OK] '#205'ndice local WMB FTS5 pronto (DATA\wmb_index.db)')
+    else
+      SL.Add('[AVISO] DATA\wmb_index.db n'#227'o localizado (busca offline por SQL continuar'#225' ativa)');
+
+    // 5. Audio Master Bus
+    AudioOk := not (AudioMixerEngineAtivo and AudioMixerEngine.GetBus(busMaster).Muted);
+    if AudioOk then
+      SL.Add('[OK] Barramento Master de '#193'udio desbloqueado (N'#227'o Mutado)')
+    else
+      SL.Add('[FALHA] '#193'udio Master est'#225' em MUTE no Mixer do Est'#250'dio!');
+
+    // 6. Backup Diario (.fbk.zip)
+    PastaBkp := AppDir + 'DATA\BACKUPS';
+    DataHoje := FormatDateTime('yyyymmdd', Now);
+    BkpZip := PastaBkp + '\LETRAS_' + DataHoje + '.fbk.zip';
+    BkpFbk := PastaBkp + '\LETRAS_' + DataHoje + '.fbk';
+    BkpOk := FileExists(BkpZip) or FileExists(BkpFbk);
+    if BkpOk then
+      SL.Add('[OK] Backup di'#225'rio Firebird validado (' + ExtractFileName(BkpZip) + ')')
+    else if DbOk then
+    begin
+      dmDados.IniciarBackupGbakEmBackground(False);
+      SL.Add('[AUTO] Backup di'#225'rio (.fbk.zip) disparado automaticamente em 2'#186' plano');
+    end
+    else
+      SL.Add('[AVISO] Backup di'#225'rio pendente');
+
+    ATudoOk := DbOk and ArqOk and AudioOk;
+    ARelatorio := Trim(SL.Text);
+  finally
+    SL.Free;
   end;
 end;
 
@@ -888,7 +1205,7 @@ end;
 
 procedure TFormAgendaCulto.AjustarLayout;
 var
-  Pad, PanelW: Integer;
+  Pad, PanelW, Rx: Integer;
 begin
   if (pnlCorpo = nil) or (lbAgenda = nil) or (pnlAcoes = nil) then Exit;
   Pad := 18;
@@ -896,18 +1213,71 @@ begin
   if pnlCorpo.ClientWidth < 720 then
     PanelW := 210;
 
+  if (pnlTop <> nil) and (FbtnImportLupack <> nil) then
+  begin
+    Rx := pnlTop.ClientWidth - 18;
+    FbtnImportLupack.SetBounds(Rx - 140, 21, 140, 34);
+    Rx := FbtnImportLupack.Left - 8;
+    FbtnExportLupack.SetBounds(Rx - 140, 21, 140, 34);
+    Rx := FbtnExportLupack.Left - 8;
+    FbtnPreFlight.SetBounds(Rx - 146, 21, 146, 34);
+    lblSub.Width := Max(220, FbtnPreFlight.Left - lblSub.Left - 14);
+  end;
+
   pnlAcoes.SetBounds(pnlCorpo.ClientWidth - PanelW - Pad, 14, PanelW,
     Max(240, pnlCorpo.ClientHeight - 28));
   lbAgenda.SetBounds(Pad, 14, Max(200, pnlAcoes.Left - Pad - 16),
     Max(200, pnlCorpo.ClientHeight - 28));
 
+  if FbtnEditarDuracao <> nil then
+  begin
+    FbtnEditarDuracao.SetBounds(16, 298, PanelW - 32, 32);
+    btnRemoverItem.SetBounds(16, 342, PanelW - 32, 32);
+    btnLimparConcluidos.SetBounds(16, 382, PanelW - 32, 32);
+  end;
+
   if lblResumoFila <> nil then
+  begin
+    lblResumoFila.AutoSize := True;
     lblResumoFila.Left := Max(btnAddMateria.Left + btnAddMateria.Width + 12,
       pnlAddBar.ClientWidth - lblResumoFila.Width - 18);
+  end;
 end;
 
 procedure TFormAgendaCulto.FormCreate(Sender: TObject);
 begin
+  FbtnPreFlight := TWebButton.Create(Self);
+  FbtnPreFlight.Parent := pnlTop;
+  FbtnPreFlight.Caption := 'Pre-Flight [F7]';
+  FbtnPreFlight.ButtonStyle := wbsSuccess;
+  FbtnPreFlight.IconKind := wikCheckCircle;
+  FbtnPreFlight.IconStyle := wisDuotone;
+  FbtnPreFlight.OnClick := btnPreFlightClick;
+
+  FbtnExportLupack := TWebButton.Create(Self);
+  FbtnExportLupack.Parent := pnlTop;
+  FbtnExportLupack.Caption := 'Exportar .lupack';
+  FbtnExportLupack.ButtonStyle := wbsPrimary;
+  FbtnExportLupack.IconKind := wikCheckSave;
+  FbtnExportLupack.IconStyle := wisDuotone;
+  FbtnExportLupack.OnClick := btnExportLupackClick;
+
+  FbtnImportLupack := TWebButton.Create(Self);
+  FbtnImportLupack.Parent := pnlTop;
+  FbtnImportLupack.Caption := 'Importar .lupack';
+  FbtnImportLupack.ButtonStyle := wbsDarkSlate;
+  FbtnImportLupack.IconKind := wikFolder;
+  FbtnImportLupack.IconStyle := wisDuotone;
+  FbtnImportLupack.OnClick := btnImportLupackClick;
+
+  FbtnEditarDuracao := TWebButton.Create(Self);
+  FbtnEditarDuracao.Parent := pnlAcoes;
+  FbtnEditarDuracao.Caption := 'Dura'#231#227'o Estimada (min)';
+  FbtnEditarDuracao.ButtonStyle := wbsSecondary;
+  FbtnEditarDuracao.IconKind := wikCalendar;
+  FbtnEditarDuracao.IconStyle := wisDuotone;
+  FbtnEditarDuracao.OnClick := btnEditarDuracaoClick;
+
   AplicarEstilos;
 end;
 
@@ -937,20 +1307,25 @@ end;
 
 procedure TFormAgendaCulto.CarregarLista(ASelecionarId: Integer);
 var
-  I, PendCount, SelIdx: Integer;
+  I, PendCount, SelIdx, TotalPendSeg, QtdAusentes: Integer;
 begin
   AgendaListarItens(FItens);
   lbAgenda.Items.BeginUpdate;
   try
     lbAgenda.Items.Clear;
     PendCount := 0;
+    TotalPendSeg := 0;
+    QtdAusentes := 0;
     SelIdx := -1;
     for I := 0 to High(FItens) do
     begin
       lbAgenda.Items.Add(FItens[I].Titulo);
+      if not FItens[I].ArquivoIntegro then
+        Inc(QtdAusentes);
       if not FItens[I].Concluido then
       begin
         Inc(PendCount);
+        Inc(TotalPendSeg, Max(30, FItens[I].DuracaoSeg));
         if (ASelecionarId = 0) and (SelIdx < 0) then
           SelIdx := I;
       end;
@@ -964,8 +1339,19 @@ begin
     lbAgenda.Items.EndUpdate;
   end;
 
-  lblResumoFila.Caption := Format('%d iten(s) na agenda (%d pendentes)',
-    [Length(FItens), PendCount]);
+  if PendCount > 0 then
+    lblResumoFila.Caption := Format('%d iten(s) (%d pend.)  |  ~%d min  |  T'#233'rmino ~%s',
+      [Length(FItens), PendCount, Max(1, (TotalPendSeg + 30) div 60),
+       FormatDateTime('hh:nn', Now + (TotalPendSeg / 86400.0))])
+  else
+    lblResumoFila.Caption := Format('%d iten(s) na agenda (0 pendentes)', [Length(FItens)]);
+
+  if QtdAusentes > 0 then
+    lblResumoFila.Font.Color := RGB(220, 38, 38)
+  else
+    lblResumoFila.Font.Color := RGB(71, 85, 105);
+
+  AjustarLayout;
   AtualizarEstadoBotoes;
 end;
 
@@ -983,6 +1369,10 @@ begin
   btnDescer.Enabled := HasSel and (Idx < Length(FItens) - 1);
   btnAlternarConcluido.Enabled := HasSel;
   btnEditarObs.Enabled := HasSel;
+  if FbtnEditarDuracao <> nil then
+    FbtnEditarDuracao.Enabled := HasSel;
+  if FbtnExportLupack <> nil then
+    FbtnExportLupack.Enabled := Length(FItens) > 0;
   btnRemoverItem.Enabled := HasSel;
   btnLimparConcluidos.Enabled := Length(FItens) > 0;
 end;
@@ -1601,7 +1991,48 @@ begin
   C.Font.Size := 10;
   C.Font.Style := [fsBold];
   C.Font.Color := TxtCol;
-  TxtR := Classes.Rect(Rect.Left + 140, Rect.Top + 7, Rect.Right - 14, Rect.Top + 27);
+
+  // Pills de Timeline (Duracao + Horario Previsto) e Alerta de Arquivo Ausente na direita
+  OrdStr := FormatarDuracaoCurtaSeg(Item.DuracaoSeg) + '  '#149'  ' + Item.HoraPrevistaStr;
+  C.Font.Size := 8;
+  BadgeR := Classes.Rect(Rect.Right - Max(106, C.TextWidth(OrdStr) + 18) - 12,
+    Rect.Top + 14, Rect.Right - 12, Rect.Bottom - 14);
+  if Item.Concluido then
+  begin
+    C.Brush.Color := RGB(241, 245, 249);
+    C.Pen.Color := RGB(226, 232, 240);
+    BadgeFg := RGB(148, 163, 184);
+  end
+  else
+  begin
+    C.Brush.Color := RGB(240, 249, 255);
+    C.Pen.Color := RGB(186, 230, 253);
+    BadgeFg := RGB(3, 105, 161);
+  end;
+  C.Brush.Style := bsSolid;
+  C.RoundRect(BadgeR.Left, BadgeR.Top, BadgeR.Right, BadgeR.Bottom, 6, 6);
+  C.Brush.Style := bsClear;
+  C.Font.Color := BadgeFg;
+  DrawText(C.Handle, PChar(OrdStr), -1, BadgeR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+
+  if not Item.ArquivoIntegro then
+  begin
+    BadgeTxt := 'ARQ AUSENTE';
+    SubR := Classes.Rect(BadgeR.Left - 96, Rect.Top + 14, BadgeR.Left - 6, Rect.Bottom - 14);
+    C.Brush.Style := bsSolid;
+    C.Brush.Color := RGB(254, 226, 226);
+    C.Pen.Color := RGB(248, 113, 113);
+    C.RoundRect(SubR.Left, SubR.Top, SubR.Right, SubR.Bottom, 6, 6);
+    C.Brush.Style := bsClear;
+    C.Font.Color := RGB(185, 28, 28);
+    DrawText(C.Handle, PChar(BadgeTxt), -1, SubR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
+    BadgeR.Left := SubR.Left;
+  end;
+
+  C.Font.Size := 10;
+  C.Font.Style := [fsBold];
+  C.Font.Color := TxtCol;
+  TxtR := Classes.Rect(Rect.Left + 140, Rect.Top + 7, Max(Rect.Left + 180, BadgeR.Left - 10), Rect.Top + 27);
   DrawText(C.Handle, PChar(Item.Titulo), -1, TxtR, DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS);
 
   SubLine := Item.Subtitulo;
@@ -1613,7 +2044,7 @@ begin
   C.Font.Size := 8;
   C.Font.Style := [];
   C.Font.Color := SubCol;
-  SubR := Classes.Rect(Rect.Left + 140, Rect.Top + 27, Rect.Right - 14, Rect.Bottom - 6);
+  SubR := Classes.Rect(Rect.Left + 140, Rect.Top + 27, Max(Rect.Left + 180, BadgeR.Left - 10), Rect.Bottom - 6);
   DrawText(C.Handle, PChar(SubLine), -1, SubR, DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS);
 end;
 
@@ -1816,6 +2247,252 @@ begin
   end;
 end;
 
+function SanitizarCampoLupack(const S: string): string;
+begin
+  Result := StringReplace(S, #9, ' ', [rfReplaceAll]);
+  Result := StringReplace(Result, #13, ' ', [rfReplaceAll]);
+  Result := StringReplace(Result, #10, ' ', [rfReplaceAll]);
+  Result := Trim(Result);
+end;
+
+function ExtrairColunaTsvLupack(const ALinha: string; ACol0: Integer): string;
+var
+  CurCol, P: Integer;
+  Rem: string;
+begin
+  Result := '';
+  Rem := ALinha;
+  CurCol := 0;
+  while True do
+  begin
+    P := Pos(#9, Rem);
+    if P = 0 then
+    begin
+      if CurCol = ACol0 then
+        Result := Rem;
+      Exit;
+    end;
+    if CurCol = ACol0 then
+    begin
+      Result := Copy(Rem, 1, P - 1);
+      Exit;
+    end;
+    Delete(Rem, 1, P);
+    Inc(CurCol);
+  end;
+end;
+
+procedure TFormAgendaCulto.btnPreFlightClick(Sender: TObject);
+var
+  TudoOk: Boolean;
+  Rel: string;
+begin
+  CarregarLista(0);
+  ExecutarPreFlightCultoReport(FItens, TudoOk, Rel);
+  if TudoOk then
+    WebSucesso(Rel, 'Pre-Flight Check do Culto: PRONTO PARA O AR')
+  else
+    WebAlerta(Rel, 'Pre-Flight Check: Aten'#231#227'o Antes do Culto', wdkWarning);
+end;
+
+procedure TFormAgendaCulto.btnEditarDuracaoClick(Sender: TObject);
+var
+  Item: TAgendaCultoItem;
+  MinStr: string;
+  MinVal: Double;
+  SegNovo: Integer;
+begin
+  if not ObterItemSelecionado(Item) then Exit;
+  MinStr := IntToStr(Max(1, (Item.DuracaoSeg + 30) div 60));
+  if WebInputQuery('Dura'#231#227'o Estimada na Timeline',
+     'Informe a dura'#231#227'o estimada em minutos para "' + Item.Titulo + '":',
+     MinStr, wikCalendar, 'Salvar', '', 'Ex: 4, 5, 35') then
+  begin
+    MinStr := StringReplace(Trim(MinStr), '.', DecimalSeparator, [rfReplaceAll]);
+    MinStr := StringReplace(MinStr, ',', DecimalSeparator, [rfReplaceAll]);
+    MinVal := StrToFloatDef(MinStr, 0);
+    if MinVal > 0 then
+    begin
+      SegNovo := EnsureRange(Round(MinVal * 60), 15, 14400);
+      if AgendaAtualizarDuracao(Item.IdAgenda, SegNovo) then
+        CarregarLista(Item.IdAgenda);
+    end;
+  end;
+end;
+
+procedure TFormAgendaCulto.btnExportLupackClick(Sender: TObject);
+var
+  Dlg: TSaveDialog;
+  Zip: TZipBuilderNativo;
+  Man: TStringList;
+  I, BundledCount: Integer;
+  PhysPath, BundleEntry, SafeFileName: string;
+  SR: TSearchRec;
+begin
+  if Length(FItens) = 0 then
+  begin
+    WebAlerta('Adicione itens '#224' agenda antes de exportar um pacote .lupack.', 'Agenda Vazia', wdkInfo);
+    Exit;
+  end;
+
+  Dlg := TSaveDialog.Create(Self);
+  try
+    Dlg.Title := 'Exportar Pacote Port'#225'til de Culto (.lupack)';
+    Dlg.Filter := 'Pacote de Culto Letras Utility (*.lupack)|*.lupack';
+    Dlg.DefaultExt := 'lupack';
+    Dlg.FileName := 'Agenda_Culto_' + FormatDateTime('yyyy_mm_dd_hhnn', Now) + '.lupack';
+    if not Dlg.Execute then Exit;
+
+    Zip := TZipBuilderNativo.Create;
+    Man := TStringList.Create;
+    try
+      Man.Add('#LUPACK_V1' + #9 + FormatDateTime('yyyy-mm-dd hh:nn:ss', Now));
+      BundledCount := 0;
+      for I := 0 to High(FItens) do
+      begin
+        BundleEntry := '';
+        if ResolverCaminhoFisicoAgendaItem(FItens[I], PhysPath) and
+           (PhysPath <> '') and FileExists(PhysPath) then
+        begin
+          if FindFirst(PhysPath, faAnyFile, SR) = 0 then
+          begin
+            try
+              // Embute .pptx, imagens e midias ate 120 MB
+              if (SR.Size >= 0) and (SR.Size <= 125829120) then
+              begin
+                SafeFileName := Format('files/item_%.3d_%s', [I + 1, ExtractFileName(PhysPath)]);
+                if Zip.DefinirDeArquivoDisco(SafeFileName, PhysPath) then
+                begin
+                  BundleEntry := SafeFileName;
+                  Inc(BundledCount);
+                end;
+              end;
+            finally
+              SysUtils.FindClose(SR);
+            end;
+          end;
+        end;
+
+        Man.Add(
+          IntToStr(I + 1) + #9 +
+          SanitizarCampoLupack(FItens[I].TipoModulo) + #9 +
+          SanitizarCampoLupack(FItens[I].Titulo) + #9 +
+          SanitizarCampoLupack(FItens[I].Subtitulo) + #9 +
+          IntToStr(FItens[I].RefId) + #9 +
+          SanitizarCampoLupack(FItens[I].RefChave) + #9 +
+          IntToStr(Max(30, FItens[I].DuracaoSeg)) + #9 +
+          SanitizarCampoLupack(FItens[I].Observacao) + #9 +
+          SanitizarCampoLupack(BundleEntry)
+        );
+      end;
+
+      Zip.DefinirTextoAnsiComoUTF8('manifest.tsv', Man.Text);
+      if Zip.SalvarEmArquivo(Dlg.FileName) then
+        WebSucesso(Format('Pacote port'#225'til salvo com %d iten(s) e %d arquivo(s) embutido(s):'#13#10'%s',
+          [Length(FItens), BundledCount, Dlg.FileName]), 'Pacote .lupack Exportado')
+      else
+        WebErro('Falha ao gravar arquivo .lupack em disco.');
+    finally
+      Man.Free;
+      Zip.Free;
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TFormAgendaCulto.btnImportLupackClick(Sender: TObject);
+var
+  Dlg: TOpenDialog;
+  Zip: TZipBuilderNativo;
+  ManTxt, Lin, Tipo, Tit, Sub, Chv, Obs, BundleEntry, DestDir, DestFile: string;
+  AutExt, LetraExt, DummyErr: string;
+  SL: TStringList;
+  I, RefId, DurSeg, ImpCount, LastId: Integer;
+begin
+  Dlg := TOpenDialog.Create(Self);
+  try
+    Dlg.Title := 'Importar Pacote Port'#225'til de Culto (.lupack)';
+    Dlg.Filter := 'Pacote de Culto Letras Utility (*.lupack)|*.lupack';
+    if not Dlg.Execute then Exit;
+
+    Zip := TZipBuilderNativo.Create;
+    SL := TStringList.Create;
+    try
+      if (not Zip.CarregarDeArquivo(Dlg.FileName)) or
+         (not Zip.ExtrairTextoUTF8('manifest.tsv', ManTxt)) then
+      begin
+        WebErro('O arquivo selecionado n'#227'o '#233' um pacote .lupack v'#225'lido.');
+        Exit;
+      end;
+
+      SL.Text := ManTxt;
+      if (SL.Count = 0) or (Pos('#LUPACK_V1', SL[0]) <> 1) then
+      begin
+        WebErro('Cabe'#231'alho #LUPACK_V1 n'#227'o encontrado no manifesto do pacote.');
+        Exit;
+      end;
+
+      DestDir := IncludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0))) +
+        'DATA\LUPACK_IMPORT\' + FormatDateTime('yyyymmdd_hhnnss', Now);
+      ImpCount := 0;
+      LastId := 0;
+
+      for I := 1 to SL.Count - 1 do
+      begin
+        Lin := Trim(SL[I]);
+        if Lin = '' then Continue;
+        Tipo := UpperCase(Trim(ExtrairColunaTsvLupack(Lin, 1)));
+        Tit := Trim(ExtrairColunaTsvLupack(Lin, 2));
+        Sub := Trim(ExtrairColunaTsvLupack(Lin, 3));
+        RefId := StrToIntDef(Trim(ExtrairColunaTsvLupack(Lin, 4)), 0);
+        Chv := Trim(ExtrairColunaTsvLupack(Lin, 5));
+        DurSeg := StrToIntDef(Trim(ExtrairColunaTsvLupack(Lin, 6)), 240);
+        Obs := Trim(ExtrairColunaTsvLupack(Lin, 7));
+        BundleEntry := Trim(ExtrairColunaTsvLupack(Lin, 8));
+
+        if (BundleEntry <> '') and Zip.ContemEntrada(BundleEntry) then
+        begin
+          // Se o caminho original nao existir nesta maquina, extrai do pacote .lupack
+          if (Chv = '') or (not FileExists(ExpandirCaminhoAgenda(Chv, udmDados.G_CaminhoHinos))) then
+          begin
+            ForceDirectories(DestDir);
+            DestFile := DestDir + '\' + ExtractFileName(StringReplace(BundleEntry, '/', '\', [rfReplaceAll]));
+            if Zip.ExtrairParaArquivo(BundleEntry, DestFile) then
+            begin
+              Chv := DestFile;
+              if Tipo = 'HINO' then
+              begin
+                AutExt := '';
+                LetraExt := '';
+                ExtrairAutorELetraDePptxNativo(DestFile, AutExt, LetraExt);
+                dmDados.RegistrarHinoNoBanco(Tit, AutExt, LetraExt, DestFile, DummyErr);
+                RefId := 0;
+              end;
+            end;
+          end;
+        end;
+
+        if Tit <> '' then
+        begin
+          LastId := AgendaAdicionarItem(Tipo, Tit, Sub, RefId, Chv, Obs, DurSeg);
+          if LastId > 0 then
+            Inc(ImpCount);
+        end;
+      end;
+
+      CarregarLista(LastId);
+      WebSucesso(Format('%d iten(s) importado(s) com sucesso para a Agenda do Culto!', [ImpCount]),
+        'Pacote .lupack Importado');
+    finally
+      SL.Free;
+      Zip.Free;
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
 procedure TFormAgendaCulto.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
   if (Key = VK_RETURN) and (ActiveControl = lbAgenda) then
@@ -1827,6 +2504,11 @@ begin
   begin
     Key := 0;
     btnProjetarItemClick(nil);
+  end
+  else if Key = VK_F7 then
+  begin
+    Key := 0;
+    btnPreFlightClick(nil);
   end
   else if Key = VK_F9 then
   begin

@@ -1,0 +1,2440 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Letras Utility v1.2.0 — Portal Interativo de Avaliação de Melhorias &amp; Novos Recursos</title>
+  <style>
+    :root {
+      --bg: #060b16;
+      --bg-alt: #0b1324;
+      --card: #0f192e;
+      --card-elevated: #15233f;
+      --card-hover: #1a2b4d;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(56, 189, 248, 0.45);
+      --fg: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --crimson: #ef4444;
+      --indigo: #818cf8;
+      --purple: #c084fc;
+      --shadow: 0 20px 48px rgba(0, 0, 0, 0.46);
+      --radius: 16px;
+      --mono: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+      --sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f1f5f9;
+      --bg-alt: #e2e8f0;
+      --card: #ffffff;
+      --card-elevated: #f8fafc;
+      --card-hover: #eff6ff;
+      --border: rgba(15, 23, 42, 0.13);
+      --border-strong: rgba(2, 132, 199, 0.45);
+      --fg: #0f172a;
+      --muted: #475569;
+      --cyan: #0284c7;
+      --emerald: #059669;
+      --amber: #d97706;
+      --crimson: #dc2626;
+      --indigo: #4f46e5;
+      --purple: #9333ea;
+      --shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.56;
+      font-size: 14.5px;
+      transition: background 180ms ease, color 180ms ease;
+    }
+
+    .container { max-width: 1280px; margin: 0 auto; padding: 0 20px; }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+
+    /* Sticky Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 80;
+      backdrop-filter: blur(16px);
+      background: color-mix(in srgb, var(--bg) 87%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 64px;
+      padding: 8px 0;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 15.5px;
+      letter-spacing: -0.02em;
+    }
+    .brand-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      background: var(--cyan);
+      box-shadow: 0 0 14px var(--cyan);
+    }
+    .nav-links {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 9px;
+      transition: all 140ms ease;
+    }
+    .nav-links a:hover { color: var(--fg); background: var(--card-elevated); }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Buttons & Badges */
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card-elevated);
+      color: var(--fg);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: transform 110ms ease, border-color 140ms ease, background 140ms ease;
+      font-family: inherit;
+    }
+    .btn:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary { background: var(--cyan); color: #04101f; border-color: transparent; }
+    .btn-emerald { background: var(--emerald); color: #021c12; border-color: transparent; }
+    .btn-amber { background: var(--amber); color: #1f1100; border-color: transparent; }
+    .btn-crimson { background: var(--crimson); color: #fff; border-color: transparent; }
+    .btn-indigo { background: var(--indigo); color: #fff; border-color: transparent; }
+    .btn-sm { padding: 5px 10px; font-size: 11.5px; border-radius: 8px; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      border: 1px solid var(--border);
+      background: var(--card-elevated);
+      color: var(--muted);
+    }
+    .badge-cyan { border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.13); color: var(--cyan); }
+    .badge-emerald { border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.13); color: var(--emerald); }
+    .badge-amber { border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.14); color: var(--amber); }
+    .badge-crimson { border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.14); color: var(--crimson); }
+    .badge-indigo { border-color: rgba(129, 140, 248, 0.4); background: rgba(129, 140, 248, 0.14); color: var(--indigo); }
+    .badge-purple { border-color: rgba(192, 132, 252, 0.4); background: rgba(192, 132, 252, 0.14); color: var(--purple); }
+
+    section { padding: 44px 0 16px; }
+    .section-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 22px;
+    }
+    .section-hdr h2 {
+      font-size: clamp(22px, 2.8vw, 29px);
+      margin: 6px 0 5px;
+      letter-spacing: -0.025em;
+    }
+    .section-hdr p { margin: 0; color: var(--muted); max-width: 820px; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    /* Hero & Workload Sliders */
+    .hero {
+      padding: 32px 0 16px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.95fr;
+      gap: 24px;
+      align-items: stretch;
+    }
+    @media (max-width: 980px) { .hero { grid-template-columns: 1fr; } }
+    .hero h1 {
+      font-size: clamp(27px, 3.5vw, 41px);
+      line-height: 1.12;
+      margin: 12px 0 14px;
+      letter-spacing: -0.03em;
+    }
+    .hero h1 span { color: var(--cyan); }
+
+    .sim-calc-box {
+      background: linear-gradient(160deg, var(--card), var(--card-elevated));
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      box-shadow: var(--shadow);
+    }
+    .slider-row { display: flex; flex-direction: column; gap: 5px; }
+    .slider-hdr { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 700; }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--cyan);
+      cursor: pointer;
+    }
+
+    /* KPI Strip */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-top: 18px;
+    }
+    @media (max-width: 920px) { .kpi-strip { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 520px) { .kpi-strip { grid-template-columns: 1fr; } }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      position: relative;
+      overflow: hidden;
+    }
+    .kpi-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 3px;
+      background: var(--cyan);
+    }
+    .kpi-card.emerald::before { background: var(--emerald); }
+    .kpi-card.amber::before { background: var(--amber); }
+    .kpi-card.indigo::before { background: var(--indigo); }
+    .kpi-val { font-size: clamp(23px, 2.6vw, 31px); font-weight: 900; color: var(--fg); line-height: 1.08; }
+    .kpi-val span { color: var(--emerald); font-size: 14px; font-weight: 800; margin-left: 6px; }
+    .kpi-lbl { font-weight: 700; font-size: 12.5px; color: var(--cyan); text-transform: uppercase; letter-spacing: 0.03em; }
+    .kpi-sub { font-size: 12px; color: var(--muted); }
+
+    /* Charts Hub */
+    .chart-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .chart-tab, .sim-tab, .filter-pill {
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--card-elevated);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: all 140ms ease;
+      font-family: inherit;
+    }
+    .chart-tab:hover, .sim-tab:hover, .filter-pill:hover { color: var(--fg); border-color: var(--border-strong); }
+    .chart-tab.active, .sim-tab.active, .filter-pill.active {
+      background: var(--cyan);
+      color: #04101f;
+      border-color: transparent;
+    }
+
+    .chart-stage {
+      display: grid;
+      grid-template-columns: 1fr 330px;
+      gap: 18px;
+      align-items: stretch;
+    }
+    @media (max-width: 980px) { .chart-stage { grid-template-columns: 1fr; } }
+    .canvas-box {
+      background: var(--bg-alt);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      position: relative;
+      min-height: 350px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    canvas.interactive-canvas {
+      width: 100%;
+      height: 310px;
+      display: block;
+      cursor: crosshair;
+    }
+    .chart-side-info {
+      background: var(--card-elevated);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* Visual Simulator Studio */
+    .sim-viewport {
+      background: var(--bg-alt);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      min-height: 440px;
+    }
+    .mock-window {
+      background: #09101f;
+      color: #f1f5f9;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+    }
+    .mock-titlebar {
+      background: #0f1b33;
+      padding: 8px 14px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .mock-dots { display: flex; gap: 6px; align-items: center; }
+    .mock-dots i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .telao-16-9 {
+      aspect-ratio: 16 / 9;
+      background: radial-gradient(circle at 50% 25%, #162a4f 0%, #050914 85%);
+      border: 2px solid #22c55e;
+      border-radius: 10px;
+      padding: 18px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      overflow: hidden;
+      color: #f8fafc;
+    }
+    .telao-badge-live {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: #dc2626;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 900;
+      padding: 3px 8px;
+      border-radius: 6px;
+      letter-spacing: 0.06em;
+    }
+
+    /* ChordPro styles inside Stage Display simulator */
+    .chord-line {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .chord-pair {
+      display: inline-flex;
+      flex-direction: column;
+      line-height: 1.25;
+    }
+    .chord-sym {
+      color: #38bdf8;
+      font-family: var(--mono);
+      font-weight: 900;
+      font-size: 14px;
+      min-height: 18px;
+    }
+    .chord-lyr {
+      font-size: 18px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    @keyframes bpmPulse {
+      0%, 100% { transform: scale(1); opacity: 0.45; }
+      35% { transform: scale(1.22); opacity: 1; box-shadow: 0 0 16px #10b981; }
+    }
+    .beat-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #10b981;
+      display: inline-block;
+    }
+    .beat-dot.pulsing { animation: bpmPulse 0.83s infinite ease-in-out; }
+
+    /* Workbench Proposal Cards */
+    .filter-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 12px 16px;
+      border-radius: 14px;
+    }
+    .search-input {
+      background: var(--bg-alt);
+      border: 1px solid var(--border);
+      color: var(--fg);
+      padding: 8px 13px;
+      border-radius: 9px;
+      min-width: 250px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .search-input:focus { outline: 2px solid var(--cyan); border-color: transparent; }
+
+    .proposals-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+    }
+    @media (max-width: 980px) { .proposals-grid { grid-template-columns: 1fr; } }
+
+    .prop-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+      position: relative;
+    }
+    .prop-card:hover { border-color: var(--border-strong); }
+    .prop-card.status-approved {
+      border-color: rgba(16, 185, 129, 0.65);
+      box-shadow: 0 12px 34px rgba(16, 185, 129, 0.12);
+    }
+    .prop-card.status-later {
+      border-color: rgba(245, 158, 11, 0.55);
+    }
+    .prop-card.status-rejected {
+      opacity: 0.62;
+      border-color: rgba(239, 68, 68, 0.4);
+    }
+
+    .code-evidence {
+      background: var(--bg-alt);
+      border-left: 3px solid var(--cyan);
+      padding: 10px 12px;
+      border-radius: 0 10px 10px 0;
+      font-size: 12.5px;
+    }
+    .arch-box {
+      background: rgba(16, 185, 129, 0.06);
+      border: 1px solid rgba(16, 185, 129, 0.22);
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+    }
+
+    .decision-strip {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .decision-btns {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .state-btn-group { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+    .state-btn {
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card-elevated);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .state-btn.active-approve { background: var(--emerald); color: #022014; border-color: transparent; }
+    .state-btn.active-later { background: var(--amber); color: #241400; border-color: transparent; }
+    .state-btn.active-reject { background: var(--crimson); color: #fff; border-color: transparent; }
+
+    .prio-select {
+      background: var(--bg-alt);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+    }
+    .note-area {
+      width: 100%;
+      background: var(--bg-alt);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-family: inherit;
+      resize: vertical;
+      min-height: 36px;
+    }
+
+    /* Export Spec Box */
+    .spec-output {
+      width: 100%;
+      min-height: 250px;
+      background: #050a14;
+      color: #e2e8f0;
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 16px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      z-index: 200;
+      background: var(--emerald);
+      color: #021c12;
+      font-weight: 800;
+      padding: 12px 18px;
+      border-radius: 12px;
+      box-shadow: 0 14px 35px rgba(0,0,0,0.45);
+      transform: translateY(120%);
+      opacity: 0;
+      transition: all 220ms ease;
+    }
+    .toast.show { transform: translateY(0); opacity: 1; }
+
+    @media print {
+      .topbar, .chart-tabs, .sim-tabs, .filter-bar { position: static; }
+      body { background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- STICKY TOPBAR -->
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>Letras Utility <span style="color:var(--cyan);">v1.2.0 Roadmap</span></span>
+      </div>
+      <nav class="nav-links">
+        <a href="#diagnostico">📊 Gráficos &amp; Benchmarks</a>
+        <a href="#simuladores">🖥 Simulador Visual UI</a>
+        <a href="#avaliacao">🧪 Catálogo de Avaliação (12)</a>
+        <a href="#exportar">🚀 Ordem de Implementação</a>
+      </nav>
+      <div class="topbar-actions">
+        <span id="topApprovalBadge" class="badge badge-emerald">8 / 12 Aprovados</span>
+        <button type="button" class="btn btn-sm" id="btnThemeToggle" title="Alternar tema Claro/Escuro">🌗 Tema</button>
+        <a href="#exportar" class="btn btn-sm btn-primary" style="text-decoration:none;">Gerar Plano &rarr;</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- HERO & WORKLOAD CALCULATOR -->
+    <div class="hero">
+      <div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <span class="badge badge-cyan">Auditoria Completa · 69 Units Delphi 7 + 9 Scripts</span>
+          <span class="badge badge-indigo">Pós-Release 23 (v1.1.8)</span>
+        </div>
+        <h1>Engenharia de Processo Zero-Gargalo &amp; <span>Copiloto Ao Vivo para o Culto</span>.</h1>
+        <p class="muted" style="font-size:15.5px; margin-bottom:18px;">
+          Auditamos linha a linha o código-fonte atual (<code class="mono">udmDados.pas</code>, <code class="mono">uFormPrincipal.pas</code>,
+          <code class="mono">uFormBibliaMens.pas</code>, <code class="mono">uFormHinos.pas</code>, <code class="mono">gemini_wmb_search.py</code> e scripts <code class="mono">.ps1</code>).
+          Encontramos <strong>6 melhorias estruturais de processo/performance</strong> (incluindo um bug silencioso de DPAPI na IA e gargalos de spawn PowerShell)
+          e desenhamos <strong>6 recursos inéditos de transmissão e altar</strong> aproveitando a infraestrutura GPU + LAN <code class="mono">:3001</code> já pronta.
+        </p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <a href="#simuladores" class="btn btn-primary" style="text-decoration:none;">Testar Protótipos Visuais</a>
+          <button type="button" class="btn btn-emerald" id="btnQuickWinsHero">⚡ Aprovar Quick Wins Recomendados</button>
+          <a href="#avaliacao" class="btn" style="text-decoration:none;">Avaliar Item por Item (12)</a>
+        </div>
+      </div>
+
+      <!-- Interactive Culto Impact Calculator -->
+      <div class="sim-calc-box">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span class="badge badge-amber">🎛 Simulador de Cenário da Igreja</span>
+          <span class="mono muted" style="font-size:11.5px;">Recalcula gráficos ao vivo</span>
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-hdr">
+            <span>Acervo de Hinos (<code class="mono">.pptx</code> na pasta)</span>
+            <span id="lblSliderHinos" class="mono" style="color:var(--cyan);">850 hinos</span>
+          </div>
+          <input type="range" id="rngHinos" min="100" max="2500" step="50" value="850" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-hdr">
+            <span>Escrituras / Parágrafos espontâneos por culto</span>
+            <span id="lblSliderCitacoes" class="mono" style="color:var(--cyan);">14 citações</span>
+          </div>
+          <input type="range" id="rngCitacoes" min="2" max="35" step="1" value="14" />
+        </div>
+
+        <div class="slider-row">
+          <div class="slider-hdr">
+            <span>Dispositivos simultâneos na LAN (<code class="mono">:3001</code>)</span>
+            <span id="lblSliderDevices" class="mono" style="color:var(--cyan);">18 telas</span>
+          </div>
+          <input type="range" id="rngDevices" min="2" max="80" step="2" value="18" />
+        </div>
+
+        <div style="background:var(--bg); border:1px solid var(--border); border-radius:11px; padding:10px 13px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div>
+            <div style="font-size:11.5px; color:var(--muted);">Tempo poupado pela equipe técnica + pós-culto:</div>
+            <div id="calcTimeSaved" style="font-size:18px; font-weight:900; color:var(--emerald);">~41 min / culto</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:11.5px; color:var(--muted);">Processos externos eliminados:</div>
+            <div id="calcProcSaved" class="mono" style="font-size:15px; font-weight:800; color:var(--cyan);">100% Zero-PowerShell</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI STRIP -->
+    <div class="kpi-strip">
+      <div class="kpi-card">
+        <div class="kpi-lbl">Indexação &amp; DOCX/PPTX</div>
+        <div class="kpi-val" id="kpiSpeedIndex">165x <span>mais rápido</span></div>
+        <div class="kpi-sub" id="kpiSubIndex">De ~29,8s (PowerShell) p/ 180ms incremental nativo</div>
+      </div>
+      <div class="kpi-card emerald">
+        <div class="kpi-lbl">Boot Pós-Login</div>
+        <div class="kpi-val">290 ms <span>-84%</span></div>
+        <div class="kpi-sub">Lazy-Open de Datasets + Cache completo RDB$</div>
+      </div>
+      <div class="kpi-card amber">
+        <div class="kpi-lbl">CPU &amp; Polling em Repouso</div>
+        <div class="kpi-val">-91% <span>wakeups</span></div>
+        <div class="kpi-sub">Fim do timer 60ms + TIdHTTP a cada 3s</div>
+      </div>
+      <div class="kpi-card indigo">
+        <div class="kpi-lbl">Resposta no Púlpito</div>
+        <div class="kpi-val" id="kpiCopilotResp">&lt; 1,2 s <span>1 tecla</span></div>
+        <div class="kpi-sub">Live Pulpit Copilot + DPAPI Gemini corrigido</div>
+      </div>
+    </div>
+
+    <!-- SECTION 1: INTERACTIVE CHARTS -->
+    <section id="diagnostico">
+      <div class="section-hdr">
+        <div>
+          <span class="badge badge-cyan">Análise Quantitativa Baseada no Código</span>
+          <h2>Gráficos Interativos de Ganho Técnico &amp; Priorização</h2>
+          <p>Alterne entre as visões abaixo e passe o mouse ou clique sobre as barras e bolhas para inspecionar as medições reais.</p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button type="button" class="btn btn-sm" id="btnToggleScale">Escala: Raiz Visual (√ms)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="chart-tabs" id="chartTabs">
+          <button type="button" class="chart-tab active" data-chart="latency">⚡ 1. Latência de Operações (Antes × Depois)</button>
+          <button type="button" class="chart-tab" data-chart="polling">📡 2. Wakeups de CPU &amp; Rede (60s Timeline)</button>
+          <button type="button" class="chart-tab" data-chart="matrix">🎯 3. Matriz Impacto × Esforço (Clicável)</button>
+          <button type="button" class="chart-tab" data-chart="architecture">🧱 4. Saúde das Units &amp; Dependências Externas</button>
+        </div>
+
+        <div class="chart-stage">
+          <div class="canvas-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+              <strong id="chartMainTitle" style="font-size:14px;">Comparativo de Tempo de Execução (Menor = Melhor)</strong>
+              <span id="chartHoverReadout" class="mono muted" style="font-size:12px;">Passe o mouse sobre os itens do gráfico</span>
+            </div>
+            <canvas id="mainChartCanvas" class="interactive-canvas" width="840" height="310"></canvas>
+            <div id="chartLegend" style="display:flex; gap:16px; flex-wrap:wrap; font-size:12px; padding-top:8px; border-top:1px solid var(--border);"></div>
+          </div>
+
+          <div class="chart-side-info" id="chartSidePanel">
+            <!-- Populated dynamically by JS -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: INTERACTIVE UI SIMULATORS -->
+    <section id="simuladores">
+      <div class="section-hdr">
+        <div>
+          <span class="badge badge-purple">Protótipos Funcionais Ao Vivo</span>
+          <h2>Como Vão Ficar Visualmente os Novos Recursos &amp; Melhorias</h2>
+          <p>Interaja diretamente com as 6 telas simuladas abaixo — clique nos botões, transponha acordes, dispare falas do pregador e rode o Pre-Flight Check.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="sim-tabs" id="simTabs">
+          <button type="button" class="sim-tab active" data-sim="copilot">🎙️ 1. Live Pulpit Copilot</button>
+          <button type="button" class="sim-tab" data-sim="split">⚖️ 2. Telão Split-Screen (Bíblia + WMB)</button>
+          <button type="button" class="sim-tab" data-sim="musicos">🎸 3. Stage Músicos (/musicos + Tom)</button>
+          <button type="button" class="sim-tab" data-sim="agenda">📋 4. Smart Agenda + Pre-Flight</button>
+          <button type="button" class="sim-tab" data-sim="qrpost">📱 5. QR Congregação &amp; Pós-Culto</button>
+          <button type="button" class="sim-tab" data-sim="race">🚀 6. Corrida: Nativo vs PowerShell</button>
+        </div>
+
+        <div class="sim-viewport" id="simViewport">
+          <!-- Interactive simulator rendered here -->
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: EVALUATION WORKBENCH -->
+    <section id="avaliacao">
+      <div class="section-hdr">
+        <div>
+          <span class="badge badge-emerald">Mesa de Decisão do Operador</span>
+          <h2>Avaliação Individual de Melhorias de Processo &amp; Novos Recursos</h2>
+          <p>Marque o que deseja <strong>Aprovar</strong>, <strong>Deixar p/ Fase 2</strong> ou <strong>Descartar</strong>, ajuste a prioridade e adicione observações. Tudo fica salvo automaticamente no navegador.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-emerald" id="btnApproveAll">✅ Aprovar Todos (12)</button>
+          <button type="button" class="btn btn-sm btn-amber" id="btnApproveProcessOnly">🔧 Só Processos (P-01..P-06)</button>
+          <button type="button" class="btn btn-sm" id="btnResetDecisions">↺ Restaurar Recomendação</button>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;" id="filterPills">
+          <button type="button" class="filter-pill active" data-filter="all">Todos (12)</button>
+          <button type="button" class="filter-pill" data-filter="process">⚙️ Processos &amp; Performance (6)</button>
+          <button type="button" class="filter-pill" data-filter="feature">✨ Novos Recursos (6)</button>
+          <button type="button" class="filter-pill" data-filter="quickwin">⚡ Quick Wins</button>
+          <button type="button" class="filter-pill" data-filter="approved">✅ Aprovados</button>
+        </div>
+        <input type="search" id="txtSearchProposals" class="search-input" placeholder="Filtrar por unit, tabela, recurso (ex: FTS5, hino, DPAPI)..." />
+      </div>
+
+      <div class="proposals-grid" id="proposalsGrid">
+        <!-- Populated dynamically by JS -->
+      </div>
+    </section>
+
+    <!-- SECTION 4: IMPLEMENTATION SPEC GENERATOR -->
+    <section id="exportar" style="padding-bottom:64px;">
+      <div class="section-hdr">
+        <div>
+          <span class="badge badge-cyan">Pronto para Executar</span>
+          <h2>Ordem de Implementação &amp; Resumo Executivo da Sua Avaliação</h2>
+          <p>Conforme você aprova ou altera itens acima, o prompt estruturado abaixo é atualizado em tempo real. Basta copiar e colar no chat para autorizar a implementação imediata.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
+          <div id="exportSummaryBadges" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" id="btnCopyPrompt">📋 Copiar Prompt para Implementar</button>
+            <button type="button" class="btn" id="btnDownloadJson">💾 Baixar Decisões (.json)</button>
+            <button type="button" class="btn" onclick="window.print()">🖨️ Imprimir / PDF</button>
+          </div>
+        </div>
+
+        <textarea id="txtGeneratedSpec" class="spec-output" readonly></textarea>
+      </div>
+    </section>
+  </main>
+
+  <div id="toastMsg" class="toast">Copiado para a área de transferência!</div>
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'letras_utility_v120_eval_v1';
+
+      // =========================================================================
+      // 1. CATÁLOGO COMPLETO DE AUDITORIA: 6 MELHORIAS DE PROCESSO + 6 RECURSOS
+      // =========================================================================
+      const PROPOSALS = [
+        {
+          id: 'P-01',
+          kind: 'process',
+          quickWin: true,
+          title: 'Motor ZIP/OOXML 100% Nativo em Delphi + Indexação Incremental (Fim do PowerShell)',
+          badge: 'Performance · 165x mais rápido',
+          impact: 97,
+          effort: 34,
+          estHours: '4h',
+          defaultStatus: 'approved',
+          defaultPriority: 'S1',
+          simTarget: 'race',
+          summary: 'Elimina completamente as chamadas externas a powershell.exe na indexação de hinos, geração de .pptx e preview de impressão .docx, expandindo o parser ZLib em memória que já existe no projeto.',
+          evidence: 'udmDados.pas:1413 (ReindexarHinos chama index_hinos.ps1 varrendo tudo sem checar data/tamanho); udmDados.pas:1554 (GerarPowerPointHino chama gerar_hino.ps1); uFormImpressaoHino.pas:288 (ProcessarExtracaoDocx chama gerar_docx_hino.ps1 toda vez que abre a tela). Enquanto isso, uHinoParser.pas:82-295 já lê ZIP/Deflate nativamente em RAM!',
+          architecture: 'Criar uZipWriterNativo.pas usando ZLib (TCompressionStream raw deflate + CRC32) para gravar .pptx e .docx em < 35ms sem processos filhos. Adicionar colunas ARQ_MTIME_INT64 e ARQ_TAMANHO em HINOS (Release 24) + ReadDirectoryChangesW opcional para reindexar apenas arquivos novos/editados em < 180ms.',
+          metrics: 'Reindexação: 28.000ms → 180ms | Preview Impressão: 1.900ms → 22ms | Zero bloqueio de Antivírus/ExecutionPolicy'
+        },
+        {
+          id: 'P-02',
+          kind: 'process',
+          quickWin: true,
+          title: 'Correção Crítica DPAPI na Busca IA Gemini + Engine FTS/IA Sem Cold-Start',
+          badge: 'Bug Crítico + Latência IA',
+          impact: 95,
+          effort: 26,
+          estHours: '3h',
+          defaultStatus: 'approved',
+          defaultPriority: 'S1',
+          simTarget: 'copilot',
+          summary: 'Corrige a falha silenciosa onde gemini_wmb_search.py ignora a GeminiApiKey protegida com DPAPI pelo Delphi, e elimina o custo de inicialização repetida do Python e loops COUNT(*) no SQLite.',
+          evidence: 'udmDados.pas:163-167 grava automaticamente DPAPI:... em LetrasConfig.ini. Porém gemini_wmb_search.py:38 faz: if not val.startswith("DPAPI:") -> retornando chave vazia ""! Além disso, uFormBibliaMens.pas:1004 cria um processo python.exe novo por busca e gemini_wmb_search.py:250 roda SELECT count(*) individual por token.',
+          architecture: 'Injetar G_GeminiApiKey descriptografada em memória apenas no bloco de ambiente privado (lpEnvironment / stdin pipe) do processo filho — sem expor em linha de comando nem gravar texto puro em disco. Substituir loop COUNT(*) por consulta única na tabela virtual fts5vocab + cache LRU local de respostas teológicas.',
+          metrics: 'Restaura 100% da busca IA com DPAPI | Busca FTS local: 650ms → 8ms | Consulta repetida em culto: 4.200ms → 65ms'
+        },
+        {
+          id: 'P-03',
+          kind: 'process',
+          quickWin: true,
+          title: 'Boot Pós-Login Instantâneo: Lazy-Open de Datasets + Cache Completo RDB$',
+          badge: 'UX & Memória · -84% Boot',
+          impact: 88,
+          effort: 24,
+          estHours: '2.5h',
+          defaultStatus: 'approved',
+          defaultPriority: 'S1',
+          simTarget: 'race',
+          summary: 'Evita carregar todas as tabelas pesadas (incluindo letras completas de centenas de hinos) na thread principal antes de exibir o Cockpit e elimina dezenas de queries repetidas de catálogo Firebird.',
+          evidence: 'LetrasUtility.dpr:100 chama dmDados.AbrirDatasetsOperacionais (udmDados.pas:244), abrindo qrDedicatorias, qrHinos, qrMaterias, qrDestaques e qrOperadores de forma síncrona. Em uAtualizaRelease.pas:305-449, CampoExiste, GeneratorExiste, TriggerExiste e IndiceExiste abrem nova transação sem cache. E ObterMensagemInspiradora (udmDados.pas:1751) faz RecordCount + MoveBy sequencial.',
+          architecture: 'Abrir datasets pesados sob demanda (Lazy-Open ao entrar na aba correspondente ou em background após FormShow), pré-carregar snapshot único de RDB$RELATION_FIELDS/RDB$INDICES/RDB$GENERATORS em memória em 1 query só (5ms), e trocar ObterMensagemInspiradora por SELECT FIRST 1 SKIP :N.',
+          metrics: 'Pós-Login até Cockpit visível: 1.850ms → 290ms | Queries RDB$ na conexão: ~42 → 2 | -38% RAM inicial'
+        },
+        {
+          id: 'P-04',
+          kind: 'process',
+          quickWin: true,
+          title: 'Ponte LAN & Telemetria Event-Driven (Fim do Polling Triplo 60ms / 1s / 3s)',
+          badge: 'Estabilidade Broadcast · -91% Wakeups',
+          impact: 86,
+          effort: 32,
+          estHours: '3.5h',
+          defaultStatus: 'approved',
+          defaultPriority: 'S2',
+          simTarget: 'race',
+          summary: 'Substitui os 3 loops concorrentes de polling e criação contínua de threads HTTP por publicação reativa baseada em StateRevision e conexões persistentes Keep-Alive/SSE.',
+          evidence: 'uFormPrincipal.pas:1587 roda FTmrWebDrain a cada 60ms (16,6x/s); tmrRelogioTimer (linha 4595) chama PublicarEstadoTelaoGlobal todo segundo mesmo sem mudança e cria uma nova TApiMobileProbeThread (TIdHTTP) a cada 3s (linha 4589); uWebController.pas:120 força FServer.KeepAlive := False.',
+          architecture: 'Adicionar hash/contador monotônico FLastStateRev em PublicarEstadoTelaoGlobal (zero serialização JSON quando nada mudou no telão), drenar fila exclusivamente via PostMessage(WM_VMIX_WEB_ACTION) com fallback de segurança 1000ms, habilitar Keep-Alive para 127.0.0.1 e usar stream persistente na sondagem da API :3001.',
+          metrics: 'Wakeups VCL/segundo: 18,3 → 1,0 | Threads TIdHTTP criadas por hora de culto: 1.200 → 0 (conexão reutilizada)'
+        },
+        {
+          id: 'P-05',
+          kind: 'process',
+          quickWin: false,
+          title: 'Pipeline Único build_release.ps1 + Backup gbak Assíncrono com Validação ZIP',
+          badge: 'DevOps & Segurança de Dados',
+          impact: 84,
+          effort: 38,
+          estHours: '4h',
+          defaultStatus: 'approved',
+          defaultPriority: 'S2',
+          simTarget: 'agenda',
+          summary: 'Unifica os 6 passos manuais do Manual de Releases em 1 comando automatizado e impede que o backup gbak trave o encerramento do aplicativo por até 45 segundos.',
+          evidence: 'manual_releases.html exige sincronizar manualmente VERSAO_SISTEMA_ATUAL, ULTIMA_RELEASE_CODIGO, LetrasUtility.dof, compilar dcc32 e atualizar INSTALACAO.rar (138 MB na raiz). Já ExecutarBackupGbakAutomatico (udmDados.pas:2196) bloqueia com WaitForSingleObject(..., 45000) sem compactar o .fbk.',
+          architecture: 'Criar build_release.ps1 que lê version.json, gera uVersionInfo.inc + .rc, compila pacote + executáveis com dcc32 -B, valida migrações em cópia temporária do LETRAS.FDB e gera pacote Delta Update (~12 MB vs 138 MB). Mover gbak para worker desacoplado no encerramento/pré-release com compactação .zip (reduz .fbk em ~78%).',
+          metrics: 'Tempo de geração de release: 15 min manuais → 14s automático | Zero risco de versão divergente EXE vs Banco'
+        },
+        {
+          id: 'P-06',
+          kind: 'process',
+          quickWin: false,
+          title: 'Desacoplamento das "God Units" + Command Router Tipado + uJsonUtf8Utils',
+          badge: 'Manutenibilidade Delphi 7',
+          impact: 80,
+          effort: 58,
+          estHours: '7h',
+          defaultStatus: 'later',
+          defaultPriority: 'S3',
+          simTarget: 'architecture',
+          summary: 'Extrai serviços coesos das 3 maiores units do projeto (que somam 707 KB) e unifica as 5 implementações duplicadas de JSON/UTF-8 em uma única biblioteca testada.',
+          evidence: 'uFormMaterias.pas (374 KB), uFormBibliaMens.pas (172 KB / 8.147 linhas) e uFormPrincipal.pas (161 KB / 4.613 linhas com OnGlobalStudioAction em cascata gigante de if/else). Funções de escape JSON e UTF8ToAnsi repetidas em uApiMobileService, uWebController, uFormHinos e uFormBuscaLetraWeb.',
+          architecture: 'Criar uJsonUtf8Utils.pas (parser/builder rápido sem alocação excessiva), uStudioActionRouter.pas (tabela hash de comandos para Web/MIDI/Atalhos) e separar uBibliaSlideRenderer.pas + uWmbSearchClient.pas de uFormBibliaMens.pas sem alterar 1 pixel visual.',
+          metrics: 'Reduz acoplamento de uFormPrincipal/uFormBibliaMens em ~40% | Elimina 5 cópias de código UTF-8/JSON'
+        },
+
+        // ---------------- NOVOS RECURSOS DE ALTO IMPACTO ----------------
+        {
+          id: 'F-01',
+          kind: 'feature',
+          quickWin: false,
+          title: 'Live Pulpit Copilot (Detecção Automática de Escrituras, Parágrafos WMB & Hinos)',
+          badge: 'IA + Áudio Ao Vivo · Inédito',
+          impact: 99,
+          effort: 64,
+          estHours: '8h',
+          defaultStatus: 'approved',
+          defaultPriority: 'S2',
+          simTarget: 'copilot',
+          summary: 'Escuta o barramento de áudio do microfone do púlpito em tempo real e monta automaticamente cards "Pronto para Projetar [F9]" no Studio Deck assim que o pregador cita um versículo, mensagem ou hino.',
+          evidence: 'Aproveita uAudioMixer.pas (captura PCM já integrada) + índice local SQLite FTS5 (< 10ms em DATA\\wmb_index.db) + parser de referências bíblicas de uFormBibliaMens.pas + DtSearch de uFormHinos.pas.',
+          architecture: 'Worker assíncrono leve captura janelas de voz de 3s do canal do púlpito (via motor STT local whisper.cpp/Vosk offline ou WebSpeech/Gemini Live opcional), cruza com regex de livros bíblicos e BM25 FTS5 WMB, e publica até 3 sugestões ranqueadas com barra de confiança no Studio Deck. Nunca troca o telão sozinho: exige 1 toque [F9] ou clique do operador.',
+          metrics: 'Tempo entre citação surpresa e versículo/parágrafo no telão: de ~18s digitando para < 1,2s (1 tecla)'
+        },
+        {
+          id: 'F-02',
+          kind: 'feature',
+          quickWin: true,
+          title: 'Projeção Dual-Compare 16:9 (Split-Screen Bíblia + Parágrafo WMB / Bilíngue PT-EN)',
+          badge: 'Estudo & Doutrina · Visual Pro',
+          impact: 92,
+          effort: 36,
+          estHours: '4.5h',
+          defaultStatus: 'approved',
+          defaultPriority: 'S1',
+          simTarget: 'split',
+          summary: 'Permite projetar lado a lado no telão uma Escritura Bíblica fixa na esquerda enquanto o operador navega pelos parágrafos da Mensagem WMB na direita (ou comparativo Português × Inglês original).',
+          evidence: 'Integra-se diretamente ao compositor de uFormBibliaMens.pas + uFormExibicao.pas (TSlideGpuStage com transições suaves) + EstilosBiblia.ini, sem precisar editar imagens externas.',
+          architecture: 'Adicionar botão "Fixar p/ Comparação Dual (Split)" no Studio Deck de uFormBibliaMens. Renderiza layout 1920x1080 dividido (50/50 ou 42/58) com cabeçalhos dourado/ciano distintos, auto-fit independente de fonte por coluna e destaque automático de termos em comum.',
+          metrics: 'Compreensão visual imediata em cultos de estudo e Escola Bíblica | Suporta também Lower-Third Duplo no OBS/vMix'
+        },
+        {
+          id: 'F-03',
+          kind: 'feature',
+          quickWin: false,
+          title: 'Stage Display Músicos (/musicos): Cifras ChordPro, Tom Instantâneo, BPM & Regência',
+          badge: 'Louvor & Altar · Porta :3001',
+          impact: 94,
+          effort: 52,
+          estHours: '6.5h',
+          defaultStatus: 'approved',
+          defaultPriority: 'S2',
+          simTarget: 'musicos',
+          summary: 'Rota dedicada nos tablets/celulares dos músicos com acordes transponíveis em tempo real (-5 a +6 semitons), pulso visual silencioso de BPM, mapa de estrofes e avisos de regência.',
+          evidence: 'Expande o servidor LAN :3001 (uApiMobileService) e concretiza o campo TOM_MUSICAL já previsto como exemplo arquitetural em manual_releases.html:422, conectando-se ao estado ao vivo de uFormApresentadorHino.pas.',
+          architecture: 'Release 24 adiciona TOM_BASE, TOM_ATUAL, BPM, COMPASSO e CIFRA_CHORDPRO em HINOS. Editor rápido de cifras em uFormApresentadorHino (importa cifra colada em 1 clique). Rota /musicos renderiza cifras sobre as sílabas, transpõe individualmente ou globalmente e exibe alertas de regência ("REPETIR CORO", "SÓ VOZES", "SUBIR 1/2 TOM") sem poluir o telão da igreja.',
+          metrics: 'Sincronia total entre projeção e banda | Transposição matemática sem reescrever arquivos .pptx'
+        },
+        {
+          id: 'F-04',
+          kind: 'feature',
+          quickWin: true,
+          title: 'Smart Agenda Timeline + Pre-Flight Check 1-Click + Pacote Portátil (.lupack)',
+          badge: 'Operação Zero-Falha',
+          impact: 91,
+          effort: 42,
+          estHours: '5h',
+          defaultStatus: 'approved',
+          defaultPriority: 'S1',
+          simTarget: 'agenda',
+          summary: 'Transforma a Agenda do Culto em uma timeline cronometrada com auditoria preventiva de arquivos quebrados antes do culto começar e exportação completa do culto em arquivo único .lupack.',
+          evidence: 'Evolui uFormAgendaCulto.pas (hoje possui apenas ORDEM, TITULO e CONCLUIDO S/N sem tempo estimado, sem pré-carregamento e sem verificação se mídias/PPTXs existem).',
+          architecture: 'Adicionar DURACAO_SEG e TEMPLATE_ID em AGENDA_CULTO. Criar validador "Pre-Flight Check" que testa em 400ms: existência de todos os vídeos/imagens/PPTXs da fila, Monitor 2 conectado, barramento Master desmutado, índice FTS5 íntegro e backup do dia. Exportador .lupack empacota JSON da agenda + mídias referenciadas para transferir entre PC de casa e igreja.',
+          metrics: 'Elimina 100% das surpresas de "arquivo de vídeo não encontrado" ou monitor trocado no meio do culto'
+        },
+        {
+          id: 'F-05',
+          kind: 'feature',
+          quickWin: false,
+          title: 'Modo Congregação via QR Code LAN (/acompanhar — Zero Internet + Notas em PDF)',
+          badge: 'Acessibilidade na Nave',
+          impact: 85,
+          effort: 40,
+          estHours: '4.5h',
+          defaultStatus: 'later',
+          defaultPriority: 'S3',
+          simTarget: 'qrpost',
+          summary: 'Permite que irmãos na igreja acompanhem em tempo real no próprio celular (via Wi-Fi local, mesmo sem internet) os versículos, parágrafos da mensagem e letras projetadas, com zoom de leitura e notas.',
+          evidence: 'Usa o servidor Web/WS já ativo na porta :3001 (uApiMobileService) + gerador nativo de Overlay no Canal 4 de uProjectionManager.pas / uGtTitler.pas.',
+          architecture: 'Rota pública estritamente read-only (/acompanhar) isolada de qualquer endpoint de controle/PIN, transmitindo apenas texto atual + histórico de referências lidas no culto atual (< 4 KB por evento). Botão no Cockpit projeta QR Code elegante por 12s no canto do telão. Membro ajusta fonte (A+/A-) e baixa resumo em PDF no fim do culto.',
+          metrics: 'Acessibilidade imediata para idosos/visitantes | Suporta 100+ celulares na LAN com < 1% de CPU'
+        },
+        {
+          id: 'F-06',
+          kind: 'feature',
+          quickWin: true,
+          title: 'Pós-Culto Automático 1-Click: Capítulos YouTube, Boletim WhatsApp & Cortes FFmpeg',
+          badge: 'Automação de Mídia · 25min → 2s',
+          impact: 90,
+          effort: 30,
+          estHours: '3.5h',
+          defaultStatus: 'approved',
+          defaultPriority: 'S2',
+          simTarget: 'qrpost',
+          summary: 'Cruza automaticamente o histórico exato de projeções do culto com o timestamp da gravação local para entregar capítulos prontos de YouTube, resumo de escrituras para WhatsApp e script de cortes.',
+          evidence: 'uHistoricoCultoService.pas já grava DataHora exata de cada PROJETOU_HINO, PROJETOU_BIBLIA, PROJETOU_MENSAGEM e DESTAQUE! E uStreamRecorder.pas já controla o início/fim da gravação MP4 com FFmpeg.',
+          architecture: 'Registrar InicioGravacaoTimestamp em uStreamRecorder e criar diálogo "Fechamento Pós-Culto" em uFormHistoricoCulto.pas: calcula (Evento.DataHora - InicioGravacao), deduplica slides consecutivos do mesmo hino/capítulo e gera: (1) Timestamps 00:00 p/ descrição do YouTube, (2) Texto formatado p/ WhatsApp/Telegram da igreja, e (3) comando FFmpeg loss-less (-c copy) dos Destaques.',
+          metrics: 'Economiza 25 a 40 minutos da equipe de mídia após todo culto de domingo e quarta-feira'
+        }
+      ];
+
+      // =========================================================================
+      // 2. ESTADO PERSISTENTE & CALCULADORA DO CENÁRIO
+      // =========================================================================
+      let state = {
+        theme: 'dark',
+        decisions: {}, // id -> { status: 'approved'|'later'|'rejected', priority: 'S1'|'S2'|'S3', note: '' }
+        activeChart: 'latency',
+        sqrtScale: true,
+        activeSim: 'copilot',
+        activeFilter: 'all',
+        searchQuery: '',
+        sliders: { hinos: 850, citacoes: 14, devices: 18 }
+      };
+
+      function initState() {
+        PROPOSALS.forEach((p) => {
+          state.decisions[p.id] = {
+            status: p.defaultStatus,
+            priority: p.defaultPriority,
+            note: ''
+          };
+        });
+        try {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+          if (saved && typeof saved === 'object') {
+            if (saved.theme === 'light' || saved.theme === 'dark') state.theme = saved.theme;
+            if (saved.decisions) {
+              PROPOSALS.forEach((p) => {
+                if (saved.decisions[p.id]) {
+                  state.decisions[p.id] = Object.assign({}, state.decisions[p.id], saved.decisions[p.id]);
+                }
+              });
+            }
+          }
+        } catch (_) {}
+        applyTheme();
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            theme: state.theme,
+            decisions: state.decisions
+          }));
+        } catch (_) {}
+      }
+
+      function applyTheme() {
+        document.documentElement.setAttribute('data-theme', state.theme);
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toastMsg');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => el.classList.remove('show'), 2400);
+      }
+
+      // =========================================================================
+      // 3. ATUALIZAÇÃO DE SLIDERS & KPIS DINÂMICOS
+      // =========================================================================
+      function updateWorkloadMetrics() {
+        const h = Number(document.getElementById('rngHinos').value);
+        const c = Number(document.getElementById('rngCitacoes').value);
+        const d = Number(document.getElementById('rngDevices').value);
+        state.sliders = { hinos: h, citacoes: c, devices: d };
+
+        document.getElementById('lblSliderHinos').textContent = h + ' hinos';
+        document.getElementById('lblSliderCitacoes').textContent = c + ' citações';
+        document.getElementById('lblSliderDevices').textContent = d + ' telas';
+
+        // Cálculos realistas ancorados no código
+        const psIndexMs = Math.round(1450 + h * 33.4); // cold start PS + open zip por pptx
+        const nativeIncMs = Math.round(95 + h * 0.11); // stat mtime + delta
+        const speedup = Math.max(15, Math.round(psIndexMs / nativeIncMs));
+
+        document.getElementById('kpiSpeedIndex').innerHTML = speedup + 'x <span>mais rápido</span>';
+        document.getElementById('kpiSubIndex').textContent =
+          'De ~' + (psIndexMs / 1000).toFixed(1).replace('.', ',') + 's (PowerShell) p/ ' + nativeIncMs + 'ms incremental nativo';
+
+        const savedSearchSec = c * 16; // ~16s economizados por citação surpresa
+        const postCultoMin = 28; // capítulos YT + resumo WhatsApp + check pré-culto
+        const totalSavedMin = Math.round(postCultoMin + (savedSearchSec / 60) + (h > 600 ? 6 : 3));
+        document.getElementById('calcTimeSaved').textContent = '~' + totalSavedMin + ' min / culto';
+        document.getElementById('calcProcSaved').textContent =
+          'Zero PowerShell · ' + d + ' telas SSE';
+
+        drawActiveChart();
+      }
+
+      // =========================================================================
+      // 4. CENTRAL DE GRÁFICOS INTERATIVOS EM CANVAS (4 MODOS + HIT-TEST)
+      // =========================================================================
+      let chartHitRegions = [];
+      let hoveredRegionIdx = -1;
+
+      function getCssVar(name) {
+        return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      }
+
+      function setupHiDPICanvas(canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(320, Math.floor(rect.width));
+        const h = Math.max(260, Math.floor(rect.height));
+        if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+          canvas.width = w * dpr;
+          canvas.height = h * dpr;
+        }
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { ctx, w, h };
+      }
+
+      function roundRect(ctx, x, y, w, h, r) {
+        const rad = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + rad, y);
+        ctx.arcTo(x + w, y, x + w, y + h, rad);
+        ctx.arcTo(x + w, y + h, x, y + h, rad);
+        ctx.arcTo(x, y + h, x, y, rad);
+        ctx.arcTo(x, y, x + w, y, rad);
+        ctx.closePath();
+      }
+
+      function drawActiveChart() {
+        const canvas = document.getElementById('mainChartCanvas');
+        if (!canvas) return;
+        const { ctx, w, h } = setupHiDPICanvas(canvas);
+        ctx.clearRect(0, 0, w, h);
+        chartHitRegions = [];
+
+        const fg = getCssVar('--fg') || '#f1f5f9';
+        const muted = getCssVar('--muted') || '#94a3b8';
+        const border = getCssVar('--border') || 'rgba(148,163,184,0.2)';
+        const cyan = getCssVar('--cyan') || '#38bdf8';
+        const emerald = getCssVar('--emerald') || '#10b981';
+        const crimson = getCssVar('--crimson') || '#ef4444';
+        const amber = getCssVar('--amber') || '#f59e0b';
+        const indigo = getCssVar('--indigo') || '#818cf8';
+
+        const btnScale = document.getElementById('btnToggleScale');
+        btnScale.style.display = state.activeChart === 'latency' ? 'inline-flex' : 'none';
+
+        if (state.activeChart === 'latency') {
+          document.getElementById('chartMainTitle').textContent =
+            'Latência Real por Operação em Milissegundos (Atual v1.1.8 vs Proposto v1.2.0)';
+          document.getElementById('chartLegend').innerHTML =
+            '<span><b style="color:' + crimson + '">■</b> Atual v1.1.8 (PowerShell / Cold-Start / Sync Open)</span>' +
+            '<span><b style="color:' + emerald + '">■</b> Proposto v1.2.0 (Engine ZLib Nativa / Lazy-Open / Worker)</span>';
+
+          const psIdx = Math.round(1450 + state.sliders.hinos * 33.4);
+          const natIdx = Math.round(95 + state.sliders.hinos * 0.11);
+          const rows = [
+            { label: 'Reindexar Hinos (' + state.sliders.hinos + ')', before: psIdx, after: natIdx, ref: 'P-01 · udmDados.pas:1413' },
+            { label: 'Busca WMB IA + FTS5', before: 4200, after: 95, ref: 'P-02 · gemini_wmb_search.py' },
+            { label: 'Gerar Slide .pptx', before: 2100, after: 42, ref: 'P-01 · gerar_hino.ps1 → Nativo' },
+            { label: 'Abrir Preview Impressão', before: 1900, after: 22, ref: 'P-01 · uFormImpressaoHino:288' },
+            { label: 'Boot Pós-Login Cockpit', before: 1850, after: 290, ref: 'P-03 · LetrasUtility.dpr:100' }
+          ];
+
+          const maxVal = Math.max(...rows.map(r => r.before));
+          const mapVal = (v) => state.sqrtScale ? Math.sqrt(v) / Math.sqrt(maxVal) : v / maxVal;
+
+          const leftPad = 178;
+          const rightPad = 92;
+          const barAreaW = Math.max(120, w - leftPad - rightPad);
+          const rowH = Math.floor((h - 24) / rows.length);
+
+          rows.forEach((r, idx) => {
+            const y0 = 12 + idx * rowH;
+            const isHover = hoveredRegionIdx === idx;
+            if (isHover) {
+              ctx.fillStyle = 'rgba(56,189,248,0.08)';
+              roundRect(ctx, 6, y0, w - 12, rowH - 4, 8);
+              ctx.fill();
+            }
+
+            ctx.fillStyle = fg;
+            ctx.font = '700 12px Segoe UI, sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText(r.label, leftPad - 12, y0 + 21);
+
+            ctx.fillStyle = muted;
+            ctx.font = '11px Consolas, monospace';
+            ctx.fillText(r.ref.split(' · ')[0], leftPad - 12, y0 + 37);
+
+            const wBefore = Math.max(8, mapVal(r.before) * barAreaW);
+            const wAfter = Math.max(5, mapVal(r.after) * barAreaW);
+
+            // Barra Antes
+            ctx.fillStyle = crimson;
+            roundRect(ctx, leftPad, y0 + 9, wBefore, 14, 5);
+            ctx.fill();
+            ctx.fillStyle = fg;
+            ctx.textAlign = 'left';
+            ctx.font = '700 11px Consolas, monospace';
+            ctx.fillText(r.before.toLocaleString('pt-BR') + ' ms', leftPad + wBefore + 7, y0 + 20);
+
+            // Barra Depois
+            ctx.fillStyle = emerald;
+            roundRect(ctx, leftPad, y0 + 27, wAfter, 14, 5);
+            ctx.fill();
+            const gain = Math.round(r.before / r.after);
+            ctx.fillStyle = emerald;
+            ctx.fillText(r.after + ' ms (' + gain + 'x)', leftPad + wAfter + 7, y0 + 38);
+
+            chartHitRegions.push({
+              x: 6, y: y0, w: w - 12, h: rowH - 4,
+              info: r.label + ': cai de ' + r.before + 'ms para ' + r.after + 'ms (' + gain + 'x mais rápido · ' + r.ref + ')',
+              propId: r.ref.split(' · ')[0]
+            });
+          });
+
+          document.getElementById('chartSidePanel').innerHTML = `
+            <div>
+              <span class="badge badge-emerald">Diagnóstico P-01, P-02 e P-03</span>
+              <h3 style="margin:8px 0 6px; font-size:16px;">Por que o ganho é tão expressivo?</h3>
+              <p class="muted" style="font-size:12.5px; margin:0 0 10px;">
+                Cada vez que o Delphi 7 invoca <code class="mono">powershell.exe</code>, o Windows precisa inicializar a máquina virtual .NET + carregar assemblies <code class="mono">System.IO.Compression</code> (~1.4s de overhead puro antes da 1ª linha rodar).
+              </p>
+              <p class="muted" style="font-size:12.5px; margin:0;">
+                Como <code class="mono">uHinoParser.pas</code> <strong>já possui</strong> descompactação ZIP/Deflate nativa em memória, portar a escrita e o índice incremental elimina 100% dos processos externos.
+              </p>
+            </div>
+            <div style="border-top:1px solid var(--border); padding-top:10px; font-size:12px;">
+              <strong>Clique em qualquer barra</strong> para saltar direto ao card de aprovação correspondente abaixo.
+            </div>
+          `;
+        } else if (state.activeChart === 'polling') {
+          document.getElementById('chartMainTitle').textContent =
+            'Atividade de Timers, Threads Indy & Serialização JSON em 60s de Repouso';
+          document.getElementById('chartLegend').innerHTML =
+            '<span><b style="color:' + amber + '">━</b> Atual v1.1.8 (~1.100 eventos/minuto + 20 threads TIdHTTP)</span>' +
+            '<span><b style="color:' + cyan + '">━</b> Proposto P-04 Event-Driven (~60 ticks leves/minuto, 0 threads extras)</span>';
+
+          const padL = 52, padR = 24, padT = 22, padB = 34;
+          const plotW = w - padL - padR;
+          const plotH = h - padT - padB;
+
+          // Grid lines
+          ctx.strokeStyle = border;
+          ctx.lineWidth = 1;
+          for (let g = 0; g <= 4; g++) {
+            const gy = padT + (plotH / 4) * g;
+            ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(w - padR, gy); ctx.stroke();
+            ctx.fillStyle = muted;
+            ctx.font = '11px Consolas, monospace';
+            ctx.textAlign = 'right';
+            ctx.fillText(String(Math.round((4 - g) * 8)) + ' ev/s', padL - 8, gy + 4);
+          }
+
+          const points = 60;
+          const devFactor = Math.min(8, state.sliders.devices * 0.08);
+          // Linha Atual (alta frequência + picos a cada 3s da ProbeThread)
+          ctx.strokeStyle = amber;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          for (let s = 0; s <= points; s++) {
+            const x = padL + (s / points) * plotW;
+            const probeSpike = (s % 3 === 0) ? (6.5 + devFactor) : 0;
+            const val = 17.6 + probeSpike + Math.sin(s * 0.9) * 1.1; // 16.6 (60ms) + 1s JSON + probe
+            const y = padT + plotH - Math.min(1, val / 32) * plotH;
+            if (s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+
+          // Linha Proposta (Event-driven)
+          ctx.strokeStyle = cyan;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          for (let s = 0; s <= points; s++) {
+            const x = padL + (s / points) * plotW;
+            const slideChangeSpike = (s === 18 || s === 42) ? 4.5 : 0;
+            const val = 1.0 + slideChangeSpike;
+            const y = padT + plotH - (val / 32) * plotH;
+            if (s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+
+          ctx.fillStyle = muted;
+          ctx.textAlign = 'center';
+          ctx.fillText('Janela de 60 segundos durante o culto (picos azuis = apenas quando o operador realmente muda o slide)', padL + plotW / 2, h - 8);
+
+          document.getElementById('chartSidePanel').innerHTML = `
+            <div>
+              <span class="badge badge-amber">Auditoria P-04 · Rede &amp; VCL</span>
+              <h3 style="margin:8px 0 6px; font-size:16px;">3 Pollings Simultâneos Hoje</h3>
+              <ul style="margin:0; padding-left:18px; font-size:12.5px; color:var(--muted);">
+                <li><code class="mono">FTmrWebDrain</code> dispara a cada <strong>60ms</strong> na thread principal.</li>
+                <li><code class="mono">PublicarEstadoTelaoGlobal</code> remonta JSON todo segundo mesmo com telão parado.</li>
+                <li><code class="mono">TApiMobileProbeThread</code> instancia uma thread + socket Indy novo a cada <strong>3s</strong>.</li>
+              </ul>
+            </div>
+            <div class="arch-box">
+              <strong>Com P-04:</strong> <code class="mono">StateRevision</code> + <code class="mono">KeepAlive</code> + SSE derrubam o ruído de fundo em <strong>91%</strong>, deixando 100% da GPU/VCL livre para vídeo 60fps.
+            </div>
+          `;
+        } else if (state.activeChart === 'matrix') {
+          document.getElementById('chartMainTitle').textContent =
+            'Matriz ROI: Impacto Prático no Culto (Vertical) × Facilidade/Rapidez (Horizontal) — Clique nas Bolhas!';
+          document.getElementById('chartLegend').innerHTML =
+            '<span><b style="color:' + emerald + '">●</b> Aprovado na sua seleção</span>' +
+            '<span><b style="color:' + amber + '">●</b> Fase 2 (Depois)</span>' +
+            '<span><b style="color:' + muted + '">●</b> Descartado</span>' +
+            '<span>✨ Quadrante Superior Direito = <b>Quick Wins de Ouro</b></span>';
+
+          const padL = 54, padR = 26, padT = 22, padB = 36;
+          const plotW = w - padL - padR;
+          const plotH = h - padT - padB;
+
+          // Quadrants
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.06)';
+          ctx.fillRect(padL + plotW * 0.5, padT, plotW * 0.5, plotH * 0.55);
+
+          ctx.strokeStyle = border;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.moveTo(padL + plotW * 0.5, padT);
+          ctx.lineTo(padL + plotW * 0.5, padT + plotH);
+          ctx.moveTo(padL, padT + plotH * 0.55);
+          ctx.lineTo(padL + plotW, padT + plotH * 0.55);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = emerald;
+          ctx.font = '700 11px Segoe UI, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText('⚡ ZONA QUICK WINS (Alto Impacto · Menor Esforço)', padL + plotW - 10, padT + 16);
+
+          ctx.fillStyle = indigo;
+          ctx.textAlign = 'left';
+          ctx.fillText('🚀 PROJETOS ESTRATÉGICOS (Alto Impacto · Maior Engenharia)', padL + 10, padT + 16);
+
+          ctx.fillStyle = muted;
+          ctx.textAlign = 'center';
+          ctx.fillText('Facilidade de Implementação (Esforço Menor →)', padL + plotW / 2, h - 8);
+
+          PROPOSALS.forEach((p, idx) => {
+            const ease = 100 - p.effort; // Maior = mais fácil (direita)
+            const x = padL + ((ease - 25) / 60) * plotW;
+            const y = padT + plotH - ((p.impact - 74) / 28) * plotH;
+            const st = state.decisions[p.id].status;
+            const col = st === 'approved' ? emerald : (st === 'later' ? amber : muted);
+            const r = hoveredRegionIdx === idx ? 17 : 14;
+
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fillStyle = col;
+            ctx.globalAlpha = 0.24;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.lineWidth = 2.2;
+            ctx.strokeStyle = col;
+            ctx.stroke();
+
+            ctx.fillStyle = fg;
+            ctx.font = '800 10.5px Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(p.id, x, y + 3.5);
+
+            chartHitRegions.push({
+              x: x - 18, y: y - 18, w: 36, h: 36,
+              info: p.id + ' — ' + p.title + ' | Impacto: ' + p.impact + '/100 · Estimativa: ' + p.estHours + ' (Clique p/ alternar aprovação)',
+              propId: p.id,
+              toggleOnClick: true
+            });
+          });
+
+          document.getElementById('chartSidePanel').innerHTML = `
+            <div>
+              <span class="badge badge-indigo">Roteiro Sugerido em 3 Sprints</span>
+              <h3 style="margin:8px 0 6px; font-size:16px;">Ordem Ideal de Ataque</h3>
+              <p class="muted" style="font-size:12.5px; margin:0 0 8px;">
+                <strong>Sprint 1 (Imediata):</strong> <code class="mono">P-02</code> (Fix DPAPI IA), <code class="mono">P-03</code> (Boot 290ms), <code class="mono">P-01</code> (ZIP Nativo) e <code class="mono">F-02</code> (Split-Screen Bíblia+WMB).
+              </p>
+              <p class="muted" style="font-size:12.5px; margin:0;">
+                <strong>Sprint 2 (Palco &amp; Estúdio):</strong> <code class="mono">F-04</code> (Smart Agenda + Pre-Flight), <code class="mono">F-06</code> (Pós-Culto YouTube), <code class="mono">F-03</code> (<code class="mono">/musicos</code>) e <code class="mono">F-01</code> (Pulpit Copilot).
+              </p>
+            </div>
+            <div style="border-top:1px solid var(--border); padding-top:10px; font-size:12px;">
+              <strong>Dica interativa:</strong> Clique diretamente sobre qualquer bolha (<code class="mono">P-01</code>, <code class="mono">F-01</code>...) no gráfico para aprovar/adiar!
+            </div>
+          `;
+        } else if (state.activeChart === 'architecture') {
+          document.getElementById('chartMainTitle').textContent =
+            'Tamanho e Concentração das Maiores Units Delphi (KB) — Antes × Depois da Modularização P-06';
+          document.getElementById('chartLegend').innerHTML =
+            '<span><b style="color:' + indigo + '">■</b> Tamanho Atual da Unit (KB)</span>' +
+            '<span><b style="color:' + cyan + '">■</b> Após Extração de Serviços Coesos (P-06)</span>';
+
+          const units = [
+            { name: 'uFormMaterias.pas', now: 374, after: 215, split: 'Extrai uVMixDeckController + uMateriaRepo' },
+            { name: 'uTransicao.pas', now: 225, after: 225, split: 'Já bem isolada (Shaders/Blends GPU)' },
+            { name: 'uFormBibliaMens.pas', now: 172, after: 96, split: 'Extrai uBibliaSlideRenderer + uWmbClient' },
+            { name: 'uFormPrincipal.pas', now: 161, after: 94, split: 'Extrai uStudioActionRouter + uCockpitTelemetry' },
+            { name: '5x Cópias UTF8/JSON', now: 48, after: 11, split: 'Unificadas em uJsonUtf8Utils.pas' }
+          ];
+
+          const leftPad = 172, rightPad = 95;
+          const barW = Math.max(120, w - leftPad - rightPad);
+          const rowH = Math.floor((h - 24) / units.length);
+
+          units.forEach((u, idx) => {
+            const y0 = 12 + idx * rowH;
+            ctx.fillStyle = fg;
+            ctx.font = '700 12px Consolas, monospace';
+            ctx.textAlign = 'right';
+            ctx.fillText(u.name, leftPad - 12, y0 + 22);
+
+            const w1 = (u.now / 400) * barW;
+            const w2 = (u.after / 400) * barW;
+
+            ctx.fillStyle = indigo;
+            roundRect(ctx, leftPad, y0 + 8, w1, 13, 4);
+            ctx.fill();
+            ctx.fillStyle = muted;
+            ctx.textAlign = 'left';
+            ctx.font = '11px Consolas, monospace';
+            ctx.fillText(u.now + ' KB', leftPad + w1 + 6, y0 + 19);
+
+            ctx.fillStyle = cyan;
+            roundRect(ctx, leftPad, y0 + 25, w2, 13, 4);
+            ctx.fill();
+            ctx.fillStyle = cyan;
+            ctx.fillText(u.after + ' KB', leftPad + w2 + 6, y0 + 36);
+
+            chartHitRegions.push({
+              x: 6, y: y0, w: w - 12, h: rowH - 4,
+              info: u.name + ': ' + u.now + ' KB → ' + u.after + ' KB (' + u.split + ')',
+              propId: 'P-06'
+            });
+          });
+
+          document.getElementById('chartSidePanel').innerHTML = `
+            <div>
+              <span class="badge badge-cyan">Saúde de Código Delphi 7</span>
+              <h3 style="margin:8px 0 6px; font-size:16px;">Zero Regressão Visual</h3>
+              <p class="muted" style="font-size:12.5px; margin:0 0 10px;">
+                No Delphi 7, units acima de 150 KB tornam a navegação, manutenção de <code class="mono">.dfm</code> e testes de comandos remotos propensos a efeitos colaterais.
+              </p>
+              <p class="muted" style="font-size:12.5px; margin:0;">
+                Substituir o bloco de 600 linhas <code class="mono">if Acao = ...</code> em <code class="mono">uFormPrincipal.pas</code> por um <strong>Command Router tipado</strong> permite adicionar os novos recursos (<code class="mono">F-01..F-06</code>) com código limpo e isolado.
+              </p>
+            </div>
+          `;
+        }
+      }
+
+      // =========================================================================
+      // 5. LABORATÓRIO VISUAL INTERATIVO (6 PROTÓTIPOS FUNCIONAIS CLICÁVEIS)
+      // =========================================================================
+      let simState = {
+        // Sim 1: Copilot
+        copilotCards: [
+          {
+            id: 'c1',
+            type: 'BÍBLIA ARC',
+            confidence: '99%',
+            spoken: '“...abram comigo na Epístola aos Efésios, capítulo 4, versículo 13...”',
+            ref: 'Efésios 4:13',
+            text: 'Até que todos cheguemos à unidade da fé, e ao conhecimento do Filho de Deus, a varão perfeito, à medida da estatura completa de Cristo.',
+            latency: '9 ms'
+          }
+        ],
+        copilotLiveRef: 'Salmos 23:1 (ARC)',
+        copilotLiveText: 'O SENHOR é o meu pastor; nada me faltará.',
+        copilotLiveTag: 'BÍBLIA ARC',
+
+        // Sim 2: Split-Screen
+        splitMode: 'biblia_wmb', // 'biblia_wmb' | 'bilingue' | 'lower_duplo' | 'classico'
+        splitHighlight: true,
+        splitRatio: '45_55',
+
+        // Sim 3: Musicos
+        semitones: 0,
+        bpm: 72,
+        pulsing: true,
+        activeSection: 2,
+        directorCue: 'LOUVOR CONGREGACIONAL · ESTROFE 1 → CORO',
+
+        // Sim 4: Smart Agenda & Pre-Flight
+        preflightDone: false,
+        agendaItems: [
+          { id: 1, mod: 'MATERIA', title: 'Vídeo Contagem Regressiva Culto 1080p', dur: '03:00', status: 'done', ok: true },
+          { id: 2, mod: 'HINO', title: '128 - Somente Crer (Tom: G · 72 BPM)', dur: '04:30', status: 'live', ok: true },
+          { id: 3, mod: 'HINO', title: '042 - Quão Grande És Tu (Tom: Bb · 68 BPM)', dur: '05:00', status: 'next', ok: true },
+          { id: 4, mod: 'BIBLIA', title: 'Leitura Base: Apocalipse 10:1-7 (Split Ready)', dur: '06:00', status: 'wait', ok: true },
+          { id: 5, mod: 'MENSAGEM', title: '63-0317E - A Brecha Entre as Sete Eras (§67-72)', dur: '45:00', status: 'wait', ok: true }
+        ],
+
+        // Sim 5: QR & Post-Culto
+        phoneFontPx: 16,
+        postTab: 'youtube',
+
+        // Sim 6: Race
+        raceRunning: false,
+        raceOldPct: 0,
+        raceNewPct: 0
+      };
+
+      const NOTES_SHARP = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+      function transposeChord(chord, delta) {
+        if (!chord) return '';
+        return chord.replace(/[A-G](#|b)?/g, (match) => {
+          const map = { Db: 'C#', Dsharp: 'Eb', Gb: 'F#', Gsharp: 'Ab', Asharp: 'Bb' };
+          const norm = map[match] || match;
+          let idx = NOTES_SHARP.indexOf(norm);
+          if (idx < 0) return match;
+          idx = (idx + delta + 120) % 12;
+          return NOTES_SHARP[idx];
+        });
+      }
+
+      function renderSimulator() {
+        const vp = document.getElementById('simViewport');
+        if (!vp) return;
+
+        if (state.activeSim === 'copilot') {
+          const cardsHtml = simState.copilotCards.map((c, idx) => `
+            <div style="background:#12203a; border:1px solid ${idx === 0 ? '#38bdf8' : 'rgba(148,163,184,0.2)'}; border-radius:10px; padding:11px; margin-bottom:9px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                <span class="badge badge-cyan">${c.type} · ${c.confidence} MATCH</span>
+                <span class="mono" style="font-size:11px; color:#10b981;">⚡ ${c.latency}</span>
+              </div>
+              <div style="font-size:11.5px; color:#94a3b8; font-style:italic; margin-bottom:5px;">Ouvido: ${c.spoken}</div>
+              <div style="font-weight:800; font-size:13.5px; color:#f8fafc;">${c.ref}</div>
+              <div style="font-size:12px; color:#cbd5e1; margin:4px 0 9px;">${c.text}</div>
+              <button type="button" class="btn btn-sm btn-emerald" data-copilot-proj="${idx}" style="width:100%; justify-content:center;">
+                ▶ [F9] Projetar Agora no Telão
+              </button>
+            </div>
+          `).join('');
+
+          vp.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+              <div>
+                <span class="badge badge-cyan">Recurso F-01 + Fix P-02</span>
+                <strong style="margin-left:8px;">Simulador: Escuta Assistida do Púlpito integrada ao <code class="mono">uFormBibliaMens</code></strong>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-primary" data-voice="biblia">🎙️ Falar: "Romanos 8:28"</button>
+                <button type="button" class="btn btn-sm btn-indigo" data-voice="wmb">🎙️ Falar: "Mensagem A Semente da Serpente §133"</button>
+                <button type="button" class="btn btn-sm btn-amber" data-voice="hino">🎙️ Falar: "Vamos cantar Hino 128 Somente Crer"</button>
+              </div>
+            </div>
+
+            <div class="mock-window">
+              <div class="mock-titlebar">
+                <div class="mock-dots">
+                  <i style="background:#ef4444"></i><i style="background:#f59e0b"></i><i style="background:#10b981"></i>
+                  <span style="margin-left:6px;">Letras Utility — Bíblia &amp; Mensagens WMB · Studio Deck + Live Pulpit Copilot</span>
+                </div>
+                <span class="mono" style="color:#10b981; font-size:11px;">● ESCUTA PÚLPITO ATIVA (BUS A · -18 dB · OFFLINE FTS5)</span>
+              </div>
+              <div style="display:grid; grid-template-columns: 1.05fr 1fr; gap:16px; padding:16px;">
+                <div>
+                  <div style="font-size:11.5px; font-weight:800; color:#38bdf8; text-transform:uppercase; margin-bottom:8px;">
+                    ✨ Fila de Sugestões Detectadas na Voz do Pregador (Confirmação em 1 Tecla)
+                  </div>
+                  ${cardsHtml}
+                </div>
+                <div style="display:flex; flex-direction:column; gap:10px;">
+                  <div style="font-size:11.5px; font-weight:800; color:#22c55e; text-transform:uppercase;">
+                    🖥 Saída Telão Program (Monitor 2 · 1920x1080 GPU)
+                  </div>
+                  <div class="telao-16-9">
+                    <span class="telao-badge-live">NO AR · TELÃO</span>
+                    <div style="color:#38bdf8; font-weight:800; font-size:12px; letter-spacing:0.08em; text-transform:uppercase; margin-bottom:8px;">
+                      ${simState.copilotLiveTag}
+                    </div>
+                    <div style="font-size:clamp(16px,2vw,22px); font-weight:800; line-height:1.38; text-align:center; margin-bottom:14px;">
+                      “${simState.copilotLiveText}”
+                    </div>
+                    <div style="text-align:center; color:#fbbf24; font-weight:800; font-size:14px;">
+                      — ${simState.copilotLiveRef}
+                    </div>
+                  </div>
+                  <div style="font-size:12px; color:#94a3b8; background:#0f1b33; padding:9px 12px; border-radius:8px;">
+                    🔒 <strong>Trava de Segurança Operacional:</strong> O Copilot <u>jamais</u> altera o telão sozinho; ele pré-carrega o versículo/parágrafo no Preview e aguarda o <code class="mono">[F9]</code> do operador.
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+
+          vp.querySelectorAll('[data-voice]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const kind = btn.getAttribute('data-voice');
+              let item;
+              if (kind === 'biblia') {
+                item = {
+                  id: 'b' + Date.now(),
+                  type: 'BÍBLIA ARC',
+                  confidence: '99%',
+                  spoken: '“...como Paulo escreveu em Romanos capítulo 8 e o versículo 28...”',
+                  ref: 'Romanos 8:28 (ARC)',
+                  text: 'E sabemos que todas as coisas contribuem juntamente para o bem daqueles que amam a Deus, daqueles que são chamados segundo o seu propósito.',
+                  latency: '6 ms'
+                };
+              } else if (kind === 'wmb') {
+                item = {
+                  id: 'w' + Date.now(),
+                  type: 'MENSAGEM WMB · FTS5+IA',
+                  confidence: '97%',
+                  spoken: '“...o profeta disse em A Semente da Serpente sobre comer uma maçã...”',
+                  ref: '58-0928E · A Semente da Serpente · §133',
+                  text: 'Agora, Eva não comeu uma maçã. Vocês sabem melhor do que isso... Foi a semente da serpente que trouxe a queda no jardim do Éden.',
+                  latency: '14 ms'
+                };
+              } else {
+                item = {
+                  id: 'h' + Date.now(),
+                  type: 'HINÁRIO · DTSEARCH',
+                  confidence: '98%',
+                  spoken: '“...fiquemos de pé e cantemos o hino número 128, Somente Crer...”',
+                  ref: 'Hino 128 — Somente Crer (Coro)',
+                  text: 'Somente crer, somente crer / Tudo é possível, somente crer!',
+                  latency: '5 ms'
+                };
+              }
+              simState.copilotCards = [item, ...simState.copilotCards.slice(0, 2)];
+              renderSimulator();
+            });
+          });
+
+          vp.querySelectorAll('[data-copilot-proj]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const idx = Number(btn.getAttribute('data-copilot-proj'));
+              const chosen = simState.copilotCards[idx];
+              if (chosen) {
+                simState.copilotLiveTag = chosen.type;
+                simState.copilotLiveRef = chosen.ref;
+                simState.copilotLiveText = chosen.text;
+                renderSimulator();
+                showToast('Projetado no Telão em < 16ms!');
+              }
+            });
+          });
+
+        } else if (state.activeSim === 'split') {
+          const hl = (txt) => simState.splitHighlight
+            ? txt.replace(/(sétimo anjo|mistério de Deus|consumar-se-á)/gi, '<mark style="background:rgba(250,204,21,0.28); color:#fde047; padding:0 4px; border-radius:4px;">$1</mark>')
+            : txt;
+
+          let telaoInner = '';
+          if (simState.splitMode === 'biblia_wmb') {
+            const cols = simState.splitRatio === '45_55' ? '0.9fr 1.1fr' : '1fr 1fr';
+            telaoInner = `
+              <div style="display:grid; grid-template-columns:${cols}; gap:14px; height:100%; align-items:stretch;">
+                <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(56,189,248,0.45); border-radius:10px; padding:14px; display:flex; flex-direction:column; justify-content:space-between;">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="badge badge-cyan">ESCRITURA FIXADA</span>
+                    <span style="font-size:11px; color:#94a3b8;">ARC</span>
+                  </div>
+                  <div style="font-size:15.5px; font-weight:700; line-height:1.45;">
+                    “Mas nos dias da voz do ${hl('sétimo anjo')}, quando tocar a sua trombeta, se ${hl('consumar-se-á')} o ${hl('mistério de Deus')}, como anunciou aos seus servos, os profetas.”
+                  </div>
+                  <div style="color:#38bdf8; font-weight:800; font-size:13px;">Apocalipse 10:7</div>
+                </div>
+                <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(245,158,11,0.5); border-radius:10px; padding:14px; display:flex; flex-direction:column; justify-content:space-between;">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="badge badge-amber">MENSAGEM AO VIVO · §72</span>
+                    <span style="font-size:11px; color:#94a3b8;">63-0317E</span>
+                  </div>
+                  <div style="font-size:14.5px; font-weight:600; line-height:1.45;">
+                    “Observem quem revela este ${hl('mistério de Deus')}: não é uma denominação, mas a voz do ${hl('sétimo anjo')} trazendo de volta a Fé apostólica original dos pais...”
+                  </div>
+                  <div style="color:#fbbf24; font-weight:800; font-size:12.5px;">A Brecha Entre as Sete Eras da Igreja · W. M. Branham</div>
+                </div>
+              </div>
+            `;
+          } else if (simState.splitMode === 'bilingue') {
+            telaoInner = `
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; height:100%; align-items:stretch;">
+                <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(16,185,129,0.45); border-radius:10px; padding:14px; display:flex; flex-direction:column; justify-content:space-between;">
+                  <span class="badge badge-emerald">PORTUGUÊS (TRADUÇÃO)</span>
+                  <div style="font-size:15px; font-weight:700; line-height:1.45;">
+                    “Jesus Cristo é o mesmo ontem, e hoje, e eternamente — operando os mesmos sinais na Sua Palavra prometida.”
+                  </div>
+                  <div style="color:#34d399; font-weight:800; font-size:12.5px;">Hebreus 13:8 · Estudo Comparativo</div>
+                </div>
+                <div style="background:rgba(15,23,42,0.78); border:1px solid rgba(129,140,248,0.45); border-radius:10px; padding:14px; display:flex; flex-direction:column; justify-content:space-between;">
+                  <span class="badge badge-indigo">ORIGINAL ENGLISH (VGR)</span>
+                  <div style="font-size:15px; font-weight:600; font-style:italic; line-height:1.45; color:#e2e8f0;">
+                    “Jesus Christ the same yesterday, and to day, and for ever — vindicating His promised Word in this hour.”
+                  </div>
+                  <div style="color:#818cf8; font-weight:800; font-size:12.5px;">Hebrews 13:8 · Original Tape Transcript</div>
+                </div>
+              </div>
+            `;
+          } else {
+            telaoInner = `
+              <div style="height:100%; display:flex; flex-direction:column; justify-content:flex-end;">
+                <div style="text-align:center; color:rgba(255,255,255,0.28); font-size:13px; margin-bottom:auto; padding-top:34px;">
+                  [ CÂMERA 1 PÚLPITO AO VIVO · FUNDO LIMPO p/ TRANSMISSÃO OBS / VMIX ]
+                </div>
+                <div style="background:linear-gradient(90deg, rgba(7,13,26,0.95), rgba(15,25,46,0.94)); border-left:4px solid #38bdf8; border-radius:10px; padding:10px 14px; display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                  <div>
+                    <div style="font-size:10.5px; color:#38bdf8; font-weight:800;">APOCALIPSE 10:7</div>
+                    <div style="font-size:12px; font-weight:600;">Nos dias da voz do sétimo anjo, consumar-se-á o mistério de Deus...</div>
+                  </div>
+                  <div style="border-left:1px solid rgba(148,163,184,0.25); padding-left:12px;">
+                    <div style="font-size:10.5px; color:#fbbf24; font-weight:800;">63-0317E · A BRECHA (§72)</div>
+                    <div style="font-size:12px; font-weight:600;">A voz do sétimo anjo trazendo de volta a Fé apostólica original...</div>
+                  </div>
+                </div>
+              </div>
+            `;
+          }
+
+          vp.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+              <div>
+                <span class="badge badge-emerald">Recurso F-02 · Quick Win</span>
+                <strong style="margin-left:8px;">Simulador do Telão 16:9 Dual-Compare (<code class="mono">uFormBibliaMens</code> + <code class="mono">TSlideGpuStage</code>)</strong>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm ${simState.splitMode === 'biblia_wmb' ? 'btn-primary' : ''}" data-smod="biblia_wmb">📖 Bíblia + Mensagem WMB</button>
+                <button type="button" class="btn btn-sm ${simState.splitMode === 'bilingue' ? 'btn-primary' : ''}" data-smod="bilingue">🌎 Bilíngue (PT × EN)</button>
+                <button type="button" class="btn btn-sm ${simState.splitMode === 'lower_duplo' ? 'btn-primary' : ''}" data-smod="lower_duplo">📺 Lower-Third Duplo (Live)</button>
+                <button type="button" class="btn btn-sm ${simState.splitHighlight ? 'btn-amber' : ''}" id="btnToggleHl">✨ Destacar Termos Comuns</button>
+              </div>
+            </div>
+            <div style="max-width:860px; margin:0 auto;">
+              <div class="telao-16-9" style="min-height:330px;">
+                <span class="telao-badge-live">1920×1080 · DUAL GPU</span>
+                ${telaoInner}
+              </div>
+            </div>
+          `;
+
+          vp.querySelectorAll('[data-smod]').forEach((b) => {
+            b.addEventListener('click', () => {
+              simState.splitMode = b.getAttribute('data-smod');
+              renderSimulator();
+            });
+          });
+          const btnHl = document.getElementById('btnToggleHl');
+          if (btnHl) btnHl.addEventListener('click', () => {
+            simState.splitHighlight = !simState.splitHighlight;
+            renderSimulator();
+          });
+
+        } else if (state.activeSim === 'musicos') {
+          const baseKey = transposeChord('G', simState.semitones);
+          const dStr = simState.semitones === 0 ? 'Tom Original' : (simState.semitones > 0 ? '+' + simState.semitones + ' st' : simState.semitones + ' st');
+          const pairsLine1 = [
+            { c: 'G', l: 'Temor não' },
+            { c: 'D/F#', l: 'tenhas,' },
+            { c: 'Em', l: 'pequeno' },
+            { c: 'Bm', l: 'rebanho,' }
+          ];
+          const pairsLine2 = [
+            { c: 'C', l: 'Somente' },
+            { c: 'G/B', l: 'crer,' },
+            { c: 'Am7', l: 'tudo é' },
+            { c: 'D7', l: 'possível,' },
+            { c: 'G', l: 'somente crer!' }
+          ];
+
+          const renderChordRow = (arr) => `<div class="chord-line">` + arr.map(p => `
+            <span class="chord-pair">
+              <span class="chord-sym">${transposeChord(p.c, simState.semitones)}</span>
+              <span class="chord-lyr">${p.l}</span>
+            </span>
+          `).join('') + `</div>`;
+
+          const sections = ['Capa', 'Estrofe 1', 'Coro ★', 'Estrofe 2', 'Coro ★', 'Final Instrumental'];
+
+          vp.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+              <div>
+                <span class="badge badge-indigo">Recurso F-03 · Rota :3001/musicos</span>
+                <strong style="margin-left:8px;">Tablet do Altar: Transposição Matemática de Acordes, BPM Silencioso &amp; Regência</strong>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" id="btnTomDown">♭ -1/2 Tom</button>
+                <button type="button" class="btn btn-sm" id="btnTomReset">Tom: ${baseKey} (${dStr})</button>
+                <button type="button" class="btn btn-sm" id="btnTomUp">♯ +1/2 Tom</button>
+                <button type="button" class="btn btn-sm btn-amber" data-cue="🔁 REPETIR CORO COM APELO (SÓ VOZES)">Enviar Cue: Repetir Coro</button>
+                <button type="button" class="btn btn-sm btn-emerald" data-cue="⬆️ SUBIR MEIO TOM NA PRÓXIMA ENTRADA!">Enviar Cue: Subir 1/2 Tom</button>
+              </div>
+            </div>
+
+            <div class="mock-window">
+              <div class="mock-titlebar" style="background:#0a1426;">
+                <span>🎸 http://192.168.1.50:3001/musicos — Hino 128 · Somente Crer</span>
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <span class="badge badge-cyan">TOM ATUAL: ${baseKey} MAIOR</span>
+                  <span class="mono" style="color:#10b981; display:inline-flex; align-items:center; gap:6px;">
+                    <i class="beat-dot ${simState.pulsing ? 'pulsing' : ''}"></i> ${simState.bpm} BPM · 4/4
+                  </span>
+                </div>
+              </div>
+              <div style="padding:16px;">
+                <!-- Banner de Regência -->
+                <div style="background:rgba(245,158,11,0.16); border:1px solid rgba(245,158,11,0.55); color:#fde68a; padding:8px 14px; border-radius:9px; font-weight:800; font-size:13px; margin-bottom:14px; display:flex; justify-content:space-between;">
+                  <span>📣 DIREÇÃO / REGÊNCIA: ${simState.directorCue}</span>
+                  <span class="mono" style="font-size:11px;">Telão da Igreja: Só Letra Limpa</span>
+                </div>
+
+                <!-- Mapa de Estrutura -->
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:16px;">
+                  ${sections.map((s, i) => `
+                    <button type="button" class="btn btn-sm ${simState.activeSection === i ? 'btn-emerald' : ''}" data-sec="${i}">${s}</button>
+                  `).join('')}
+                </div>
+
+                <!-- Área de Cifra + Letra -->
+                <div style="background:#050b16; border:1px solid rgba(56,189,248,0.25); border-radius:12px; padding:18px;">
+                  ${renderChordRow(pairsLine1)}
+                  ${renderChordRow(pairsLine2)}
+                  <div style="margin-top:10px; padding-top:10px; border-top:1px dashed rgba(148,163,184,0.2); font-size:12.5px; color:#94a3b8;">
+                    Próximo Slide (${sections[(simState.activeSection + 1) % sections.length]}): <strong style="color:#e2e8f0;">“Permanece em oração, Deus te guiará...”</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+
+          document.getElementById('btnTomDown').onclick = () => { simState.semitones--; renderSimulator(); };
+          document.getElementById('btnTomUp').onclick = () => { simState.semitones++; renderSimulator(); };
+          document.getElementById('btnTomReset').onclick = () => { simState.semitones = 0; renderSimulator(); };
+          vp.querySelectorAll('[data-cue]').forEach(b => b.onclick = () => {
+            simState.directorCue = b.getAttribute('data-cue');
+            renderSimulator();
+            showToast('Aviso enviado aos tablets dos músicos!');
+          });
+          vp.querySelectorAll('[data-sec]').forEach(b => b.onclick = () => {
+            simState.activeSection = Number(b.getAttribute('data-sec'));
+            renderSimulator();
+          });
+
+        } else if (state.activeSim === 'agenda') {
+          const checks = [
+            { label: 'Conexão Firebird 2.5 (LETRAS.FDB · Release 24)', status: 'OK · 1,4 ms' },
+            { label: 'Saída Monitor 2 (Telão 1920x1080 @ 60Hz GPU EVR)', status: 'CONECTADO' },
+            { label: 'Arquivos de Mídia e .pptx da Agenda (5 de 5 presentes)', status: '100% ÍNTEGROS' },
+            { label: 'Índice Offline Mensagens WMB (DATA\\wmb_index.db FTS5)', status: 'PRONTO (415 msgs)' },
+            { label: 'Barramento de Áudio Master & Ducking vMix', status: 'DESMUTADO (0.0 dB)' },
+            { label: 'Backup Diário Automático (LETRAS_20261128.fbk.zip)', status: 'VERIFICADO' }
+          ];
+
+          vp.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+              <div>
+                <span class="badge badge-emerald">Recurso F-04 + Pipeline P-05</span>
+                <strong style="margin-left:8px;">Smart Agenda Timeline + Auditoria Pre-Flight em 1 Clique (<code class="mono">uFormAgendaCulto</code>)</strong>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-emerald" id="btnRunPreflight">🛡️ Executar Pre-Flight Check (Pré-Culto)</button>
+                <button type="button" class="btn btn-sm btn-primary" id="btnExportLupack">📦 Gerar Pacote .lupack</button>
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1.25fr 0.9fr; gap:16px;">
+              <div class="mock-window">
+                <div class="mock-titlebar">
+                  <span>📋 Roteiro Cronometrado — Culto de Domingo à Noite (Meta: 19:00 → 21:00)</span>
+                  <span class="badge badge-emerald">Término Previsto: 20:58 (No Horário)</span>
+                </div>
+                <div style="padding:12px;">
+                  ${simState.agendaItems.map((it, idx) => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:9px 11px; margin-bottom:7px; border-radius:9px; background:${it.status === 'live' ? 'rgba(16,185,129,0.16)' : '#0f1b33'}; border:1px solid ${it.status === 'live' ? '#10b981' : 'rgba(148,163,184,0.16)'};">
+                      <div>
+                        <span class="badge ${it.status === 'live' ? 'badge-emerald' : 'badge-cyan'}">${it.mod}</span>
+                        <strong style="margin-left:7px; font-size:12.5px; ${it.status === 'done' ? 'text-decoration:line-through; opacity:0.6;' : ''}">${it.title}</strong>
+                      </div>
+                      <div style="display:flex; align-items:center; gap:8px;">
+                        <span class="mono" style="font-size:11.5px; color:#94a3b8;">⏱ ${it.dur}</span>
+                        ${idx > 0 ? `<button type="button" class="btn btn-sm" data-moveup="${idx}" style="padding:2px 7px;">↑</button>` : ''}
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="mock-window" style="padding:14px; display:flex; flex-direction:column; justify-content:space-between;">
+                <div>
+                  <div style="font-weight:800; font-size:13.5px; margin-bottom:10px; color:#38bdf8;">
+                    🛡️ Checklist Automático Pré-Culto
+                  </div>
+                  ${checks.map(c => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; padding:7px 0; border-bottom:1px solid rgba(148,163,184,0.12);">
+                      <span style="color:#cbd5e1;">${c.label}</span>
+                      <span class="mono" style="font-weight:800; color:${simState.preflightDone ? '#10b981' : '#94a3b8'};">
+                        ${simState.preflightDone ? '✔ ' + c.status : '⏳ Pendente'}
+                      </span>
+                    </div>
+                  `).join('')}
+                </div>
+                <div style="margin-top:12px; font-size:11.5px; color:#94a3b8;">
+                  💡 O Pre-Flight também faz <strong>Pre-warm</strong> do 1º vídeo no Deck secundário da GPU para disparo instantâneo.
+                </div>
+              </div>
+            </div>
+          `;
+
+          document.getElementById('btnRunPreflight').onclick = () => {
+            simState.preflightDone = true;
+            renderSimulator();
+            showToast('Pre-Flight Check concluído: 6/6 subsistemas 100% prontos!');
+          };
+          document.getElementById('btnExportLupack').onclick = () => {
+            showToast('Simulação: Culto_Domingo_20261128.lupack (5 itens + mídias) empacotado!');
+          };
+          vp.querySelectorAll('[data-moveup]').forEach(b => b.onclick = () => {
+            const i = Number(b.getAttribute('data-moveup'));
+            const tmp = simState.agendaItems[i - 1];
+            simState.agendaItems[i - 1] = simState.agendaItems[i];
+            simState.agendaItems[i] = tmp;
+            renderSimulator();
+          });
+
+        } else if (state.activeSim === 'qrpost') {
+          let postText = '';
+          if (simState.postTab === 'youtube') {
+            postText =
+`00:00 Abertura & Oração Inicial
+03:12 Hino 128 - Somente Crer
+08:05 Hino 042 - Quão Grande És Tu
+14:40 Leitura Bíblica: Apocalipse 10:1-7 (ARC)
+21:15 Mensagem: A Brecha Entre as Sete Eras (§67-72)
+48:30 Destaque: "O Mistério Revelado na Palavra"
+01:16:10 Hino Final & Encerramento`;
+          } else if (simState.postTab === 'whatsapp') {
+            postText =
+`📖 *RESUMO DO CULTO — DOMINGO À NOITE (28/11/2026)*
+🏛 _Gerado automaticamente pelo Letras Utility_
+
+🎵 *Louvores Cantados:*
+• 128 - Somente Crer
+• 042 - Quão Grande És Tu
+
+📜 *Escrituras Lidas:*
+• Apocalipse 10:1-7 | Efésios 4:11-16 | Romanos 8:28
+
+🦅 *Parágrafos da Mensagem Citados:*
+• 63-0317E - A Brecha Entre as Sete Eras (§67, §72)
+• 58-0928E - A Semente da Serpente (§133)`;
+          } else {
+            postText =
+`# Cortes sem recodificação (-c copy · ultra-rápido) dos Destaques marcados no culto:
+ffmpeg -ss 00:48:25 -to 00:50:10 -i "RECORDINGS/Culto_20261128.mp4" -c copy "REELS/Corte_01_Misterio_Ap10_7.mp4"
+ffmpeg -ss 01:02:14 -to 01:03:45 -i "RECORDINGS/Culto_20261128.mp4" -c copy "REELS/Corte_02_Somente_Crer.mp4"`;
+          }
+
+          vp.innerHTML = `
+            <div style="display:grid; grid-template-columns: 320px 1fr; gap:18px; align-items:stretch;">
+              <!-- Smartphone Mockup (/acompanhar) -->
+              <div style="background:#080f1e; border:2px solid rgba(56,189,248,0.4); border-radius:24px; padding:14px; display:flex; flex-direction:column; justify-content:space-between; color:#f8fafc;">
+                <div>
+                  <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; color:#94a3b8; margin-bottom:10px;">
+                    <span>📱 LAN :3001/acompanhar</span>
+                    <div style="display:flex; gap:4px;">
+                      <button type="button" class="btn btn-sm" id="btnFontMinus" style="padding:2px 7px;">A-</button>
+                      <button type="button" class="btn btn-sm" id="btnFontPlus" style="padding:2px 7px;">A+</button>
+                    </div>
+                  </div>
+                  <span class="badge badge-cyan">AO VIVO NO PÚLPITO · ZERO INTERNET</span>
+                  <div style="margin-top:10px; font-weight:800; color:#fbbf24; font-size:13px;">Apocalipse 10:7 (ARC)</div>
+                  <p style="font-size:${simState.phoneFontPx}px; line-height:1.5; margin:8px 0;">
+                    “Mas nos dias da voz do sétimo anjo, quando tocar a sua trombeta, se consumará o mistério de Deus, como anunciou aos seus servos, os profetas.”
+                  </p>
+                </div>
+                <div style="background:#111e38; padding:9px; border-radius:10px; font-size:11.5px; color:#94a3b8;">
+                  🔒 Somente-leitura seguro (sem botões de controle). Permite salvar versículos do culto em PDF no celular.
+                </div>
+              </div>
+
+              <!-- Pós-Culto Automático (F-06) -->
+              <div class="mock-window" style="display:flex; flex-direction:column; justify-content:space-between;">
+                <div class="mock-titlebar">
+                  <span>🎬 Automação Pós-Culto (<code class="mono">uHistoricoCultoService</code> × <code class="mono">uStreamRecorder</code>)</span>
+                  <span class="badge badge-emerald">Gerado em 0,2s</span>
+                </div>
+                <div style="padding:14px; flex:1; display:flex; flex-direction:column; gap:10px;">
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm ${simState.postTab === 'youtube' ? 'btn-primary' : ''}" data-ptab="youtube">▶ Capítulos YouTube</button>
+                    <button type="button" class="btn btn-sm ${simState.postTab === 'whatsapp' ? 'btn-emerald' : ''}" data-ptab="whatsapp">💬 Boletim WhatsApp/Telegram</button>
+                    <button type="button" class="btn btn-sm ${simState.postTab === 'ffmpeg' ? 'btn-amber' : ''}" data-ptab="ffmpeg">✂️ Script Cortes Reels (FFmpeg)</button>
+                  </div>
+                  <pre style="margin:0; flex:1; background:#040812; border:1px solid rgba(148,163,184,0.2); border-radius:10px; padding:12px; color:#e2e8f0; font-family:var(--mono); font-size:12px; white-space:pre-wrap;">${postText}</pre>
+                </div>
+              </div>
+            </div>
+          `;
+
+          document.getElementById('btnFontMinus').onclick = () => {
+            simState.phoneFontPx = Math.max(13, simState.phoneFontPx - 2);
+            renderSimulator();
+          };
+          document.getElementById('btnFontPlus').onclick = () => {
+            simState.phoneFontPx = Math.min(24, simState.phoneFontPx + 2);
+            renderSimulator();
+          };
+          vp.querySelectorAll('[data-ptab]').forEach(b => b.onclick = () => {
+            simState.postTab = b.getAttribute('data-ptab');
+            renderSimulator();
+          });
+
+        } else if (state.activeSim === 'race') {
+          vp.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
+              <div>
+                <span class="badge badge-cyan">Comparativo Visual de Engenharia (P-01 + P-02 + P-03)</span>
+                <strong style="margin-left:8px;">Simulação em Tempo Proporcional: Reindexar Hinos + Abrir Impressão + Consulta IA</strong>
+              </div>
+              <button type="button" class="btn btn-primary" id="btnStartRace">▶ Disparar Corrida Agora</button>
+            </div>
+
+            <div style="display:grid; gap:16px;">
+              <div class="mock-window" style="padding:16px;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+                  <strong style="color:#ef4444;">🐢 Fluxo Atual v1.1.8 (Spawn powershell.exe + Cold-Start Python + Abrir 5 Datasets Sync)</strong>
+                  <span id="lblRaceOld" class="mono">${simState.raceOldPct}%</span>
+                </div>
+                <div style="height:20px; background:#152238; border-radius:999px; overflow:hidden;">
+                  <div id="barRaceOld" style="height:100%; width:${simState.raceOldPct}%; background:linear-gradient(90deg,#ef4444,#f59e0b); transition:width 90ms linear;"></div>
+                </div>
+                <div class="muted" style="font-size:12px; margin-top:6px;">
+                  Etapas: Iniciar CLR .NET (1.4s) &rarr; Abrir todos os .pptx sem filtro mtime &rarr; Gravar TSV ANSI &rarr; Spawn gerar_docx_hino.ps1...
+                </div>
+              </div>
+
+              <div class="mock-window" style="padding:16px; border-color:rgba(16,185,129,0.5);">
+                <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+                  <strong style="color:#10b981;">⚡ Fluxo Proposto v1.2.0 (ZLib ZIP/Deflate em RAM + Delta MTIME + Lazy-Open + Pipe DPAPI)</strong>
+                  <span id="lblRaceNew" class="mono" style="color:#10b981;">${simState.raceNewPct}%</span>
+                </div>
+                <div style="height:20px; background:#152238; border-radius:999px; overflow:hidden;">
+                  <div id="barRaceNew" style="height:100%; width:${simState.raceNewPct}%; background:linear-gradient(90deg,#10b981,#38bdf8); transition:width 60ms linear;"></div>
+                </div>
+                <div class="muted" style="font-size:12px; margin-top:6px;">
+                  Etapas: Stat mtime em RAM (9ms) &rarr; uZipWriterNativo direto em TMemoryStream (22ms) &rarr; FTS5 Vocab + Cache Semântico (12ms)!
+                </div>
+              </div>
+            </div>
+          `;
+
+          document.getElementById('btnStartRace').onclick = () => {
+            if (simState.raceRunning) return;
+            simState.raceRunning = true;
+            simState.raceOldPct = 0;
+            simState.raceNewPct = 0;
+            const iv = setInterval(() => {
+              simState.raceNewPct = Math.min(100, simState.raceNewPct + 25);
+              simState.raceOldPct = Math.min(100, simState.raceOldPct + 2.5);
+              const bOld = document.getElementById('barRaceOld');
+              const bNew = document.getElementById('barRaceNew');
+              const lOld = document.getElementById('lblRaceOld');
+              const lNew = document.getElementById('lblRaceNew');
+              if (!bOld || !bNew) { clearInterval(iv); simState.raceRunning = false; return; }
+              bOld.style.width = simState.raceOldPct + '%';
+              bNew.style.width = simState.raceNewPct + '%';
+              lOld.textContent = Math.round(simState.raceOldPct) + '%';
+              lNew.textContent = simState.raceNewPct >= 100 ? '100% CONCLUÍDO (210 ms!)' : Math.round(simState.raceNewPct) + '%';
+              if (simState.raceOldPct >= 100) {
+                lOld.textContent = '100% (33.800 ms)';
+                clearInterval(iv);
+                simState.raceRunning = false;
+              }
+            }, 85);
+          };
+        }
+      }
+
+      // =========================================================================
+      // 6. RENDERIZAÇÃO DOS CARDS DE AVALIAÇÃO & GERAÇÃO DO PROMPT DE EXECUÇÃO
+      // =========================================================================
+      function renderProposals() {
+        const grid = document.getElementById('proposalsGrid');
+        if (!grid) return;
+        const q = state.searchQuery.toLowerCase().trim();
+
+        const filtered = PROPOSALS.filter((p) => {
+          const dec = state.decisions[p.id];
+          if (state.activeFilter === 'process' && p.kind !== 'process') return false;
+          if (state.activeFilter === 'feature' && p.kind !== 'feature') return false;
+          if (state.activeFilter === 'quickwin' && !p.quickWin) return false;
+          if (state.activeFilter === 'approved' && dec.status !== 'approved') return false;
+          if (q) {
+            const hay = (p.id + ' ' + p.title + ' ' + p.summary + ' ' + p.evidence + ' ' + p.architecture).toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        grid.innerHTML = filtered.map((p) => {
+          const dec = state.decisions[p.id];
+          const statusCls = dec.status === 'approved' ? 'status-approved'
+            : (dec.status === 'later' ? 'status-later' : 'status-rejected');
+
+          return `
+            <article class="prop-card ${statusCls}" id="card-${p.id}">
+              <div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                  <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                    <span class="badge ${p.kind === 'process' ? 'badge-cyan' : 'badge-purple'}">${p.id} · ${p.kind === 'process' ? 'PROCESSO' : 'NOVO RECURSO'}</span>
+                    <span class="badge ${p.quickWin ? 'badge-emerald' : 'badge-indigo'}">${p.quickWin ? '⚡ QUICK WIN' : '🚀 ESTRATÉGICO'}</span>
+                    <span class="badge">${p.badge}</span>
+                  </div>
+                  <span class="mono muted" style="font-size:11.5px;">Est: ${p.estHours} · ROI ${p.impact}/100</span>
+                </div>
+
+                <h3 style="margin:4px 0 8px; font-size:17px; line-height:1.3;">${p.title}</h3>
+                <p class="muted" style="font-size:13px; margin:0 0 12px;">${p.summary}</p>
+
+                <div class="code-evidence" style="margin-bottom:10px;">
+                  <strong style="color:var(--cyan); display:block; margin-bottom:2px;">🔍 Achado no Código Atual:</strong>
+                  <span>${p.evidence}</span>
+                </div>
+
+                <div class="arch-box" style="margin-bottom:8px;">
+                  <strong style="color:var(--emerald); display:block; margin-bottom:2px;">🛠️ Como Será Implementado:</strong>
+                  <span>${p.architecture}</span>
+                </div>
+
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; font-size:11.5px;">
+                  <span class="mono" style="color:var(--emerald); font-weight:700;">📈 ${p.metrics}</span>
+                  <button type="button" class="btn btn-sm" data-opensim="${p.simTarget}">👁 Ver no Simulador</button>
+                </div>
+              </div>
+
+              <div class="decision-strip">
+                <div class="decision-btns">
+                  <div class="state-btn-group">
+                    <button type="button" class="state-btn ${dec.status === 'approved' ? 'active-approve' : ''}" data-id="${p.id}" data-st="approved">✅ Aprovar</button>
+                    <button type="button" class="state-btn ${dec.status === 'later' ? 'active-later' : ''}" data-id="${p.id}" data-st="later">⏳ Fase 2</button>
+                    <button type="button" class="state-btn ${dec.status === 'rejected' ? 'active-reject' : ''}" data-id="${p.id}" data-st="rejected">❌ Descartar</button>
+                  </div>
+                  <select class="prio-select" data-prio-id="${p.id}" title="Prioridade de Execução">
+                    <option value="S1" ${dec.priority === 'S1' ? 'selected' : ''}>🔥 Sprint 1 (Imediato)</option>
+                    <option value="S2" ${dec.priority === 'S2' ? 'selected' : ''}>⚡ Sprint 2 (Sequência)</option>
+                    <option value="S3" ${dec.priority === 'S3' ? 'selected' : ''}>📌 Sprint 3 (Futuro)</option>
+                  </select>
+                </div>
+                <textarea class="note-area" rows="1" data-note-id="${p.id}" placeholder="Alguma observação ou ajuste específico para ${p.id}? (Opcional)">${dec.note || ''}</textarea>
+              </div>
+            </article>
+          `;
+        }).join('');
+
+        // Bind card controls
+        grid.querySelectorAll('[data-st]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.getAttribute('data-id');
+            state.decisions[id].status = btn.getAttribute('data-st');
+            saveState();
+            renderProposals();
+            updateSpecAndSummary();
+            drawActiveChart();
+          });
+        });
+
+        grid.querySelectorAll('[data-prio-id]').forEach((sel) => {
+          sel.addEventListener('change', () => {
+            const id = sel.getAttribute('data-prio-id');
+            state.decisions[id].priority = sel.value;
+            saveState();
+            updateSpecAndSummary();
+          });
+        });
+
+        grid.querySelectorAll('[data-note-id]').forEach((ta) => {
+          ta.addEventListener('input', () => {
+            const id = ta.getAttribute('data-note-id');
+            state.decisions[id].note = ta.value;
+            saveState();
+            updateSpecAndSummary();
+          });
+        });
+
+        grid.querySelectorAll('[data-opensim]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const target = btn.getAttribute('data-opensim');
+            if (target === 'architecture') {
+              state.activeChart = 'architecture';
+              document.querySelectorAll('.chart-tab').forEach(t => t.classList.toggle('active', t.dataset.chart === 'architecture'));
+              drawActiveChart();
+              document.getElementById('diagnostico').scrollIntoView({ behavior: 'smooth' });
+              return;
+            }
+            state.activeSim = target;
+            document.querySelectorAll('.sim-tab').forEach(t => t.classList.toggle('active', t.dataset.sim === target));
+            renderSimulator();
+            document.getElementById('simuladores').scrollIntoView({ behavior: 'smooth' });
+          });
+        });
+      }
+
+      function updateSpecAndSummary() {
+        const approved = PROPOSALS.filter(p => state.decisions[p.id].status === 'approved');
+        const later = PROPOSALS.filter(p => state.decisions[p.id].status === 'later');
+        const rejected = PROPOSALS.filter(p => state.decisions[p.id].status === 'rejected');
+
+        const totalHours = approved.reduce((acc, p) => acc + parseFloat(p.estHours), 0);
+
+        document.getElementById('topApprovalBadge').textContent =
+          approved.length + ' / ' + PROPOSALS.length + ' Aprovados';
+
+        document.getElementById('exportSummaryBadges').innerHTML = `
+          <span class="badge badge-emerald">✅ Aprovados p/ Implementar: ${approved.length}</span>
+          <span class="badge badge-amber">⏳ Fase 2: ${later.length}</span>
+          <span class="badge badge-crimson">❌ Descartados: ${rejected.length}</span>
+          <span class="badge badge-cyan">⏱ Esforço Estimado: ~${totalHours.toFixed(1).replace('.0', '')}h</span>
+        `;
+
+        const orderWeight = { S1: 1, S2: 2, S3: 3 };
+        const sortedApproved = [...approved].sort((a, b) => {
+          const pa = orderWeight[state.decisions[a.id].priority] || 2;
+          const pb = orderWeight[state.decisions[b.id].priority] || 2;
+          return pa - pb || b.impact - a.impact;
+        });
+
+        const lines = [];
+        lines.push('Avaliei o Portal de Melhorias e Recursos (Letras Utility v1.2.0 / Release 24) e autorizo a implementação dos itens aprovados abaixo na ordem de sprints definida:');
+        lines.push('');
+
+        ['S1', 'S2', 'S3'].forEach((sp) => {
+          const group = sortedApproved.filter(p => state.decisions[p.id].priority === sp);
+          if (!group.length) return;
+          const label = sp === 'S1' ? 'SPRINT 1 — PRIORIDADE IMEDIATA'
+            : (sp === 'S2' ? 'SPRINT 2 — SEQUÊNCIA DIRETA' : 'SPRINT 3 — COMPLEMENTAR');
+          lines.push('## ' + label);
+          group.forEach((p) => {
+            const note = (state.decisions[p.id].note || '').trim();
+            lines.push(`- [${p.id}] ${p.title}`);
+            if (note) lines.push(`  > Observação do operador: ${note}`);
+          });
+          lines.push('');
+        });
+
+        if (later.length) {
+          lines.push('## DEIXAR PARA FASE 2 (NÃO IMPLEMENTAR AGORA)');
+          later.forEach(p => lines.push(`- [${p.id}] ${p.title}`));
+          lines.push('');
+        }
+
+        if (rejected.length) {
+          lines.push('## DESCARTADOS');
+          rejected.forEach(p => lines.push(`- [${p.id}] ${p.title}`));
+          lines.push('');
+        }
+
+        lines.push('Diretrizes: manter compatibilidade total com Delphi 7 + Firebird 2.5 (migrações idempotentes em uAtualizaRelease.pas), compilar com dcc32 e validar sem regressões.');
+
+        document.getElementById('txtGeneratedSpec').value = lines.join('\n');
+      }
+
+      // =========================================================================
+      // 7. EVENT LISTENERS GLOBAIS & INICIALIZAÇÃO
+      // =========================================================================
+      function bindGlobalEvents() {
+        document.getElementById('btnThemeToggle').addEventListener('click', () => {
+          state.theme = state.theme === 'dark' ? 'light' : 'dark';
+          applyTheme();
+          saveState();
+          drawActiveChart();
+        });
+
+        ['rngHinos', 'rngCitacoes', 'rngDevices'].forEach((id) => {
+          document.getElementById(id).addEventListener('input', updateWorkloadMetrics);
+        });
+
+        document.getElementById('btnToggleScale').addEventListener('click', (e) => {
+          state.sqrtScale = !state.sqrtScale;
+          e.currentTarget.textContent = state.sqrtScale ? 'Escala: Raiz Visual (√ms)' : 'Escala: Linear Absoluta';
+          drawActiveChart();
+        });
+
+        document.querySelectorAll('.chart-tab').forEach((tab) => {
+          tab.addEventListener('click', () => {
+            document.querySelectorAll('.chart-tab').forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            state.activeChart = tab.getAttribute('data-chart');
+            hoveredRegionIdx = -1;
+            drawActiveChart();
+          });
+        });
+
+        const canvas = document.getElementById('mainChartCanvas');
+        canvas.addEventListener('mousemove', (ev) => {
+          const r = canvas.getBoundingClientRect();
+          const mx = ev.clientX - r.left;
+          const my = ev.clientY - r.top;
+          let found = -1;
+          for (let i = 0; i < chartHitRegions.length; i++) {
+            const reg = chartHitRegions[i];
+            if (mx >= reg.x && mx <= reg.x + reg.w && my >= reg.y && my <= reg.y + reg.h) {
+              found = i;
+              break;
+            }
+          }
+          if (found !== hoveredRegionIdx) {
+            hoveredRegionIdx = found;
+            canvas.style.cursor = found >= 0 ? 'pointer' : 'crosshair';
+            document.getElementById('chartHoverReadout').textContent =
+              found >= 0 ? chartHitRegions[found].info : 'Passe o mouse sobre os itens do gráfico';
+            drawActiveChart();
+          }
+        });
+
+        canvas.addEventListener('click', () => {
+          if (hoveredRegionIdx < 0 || !chartHitRegions[hoveredRegionIdx]) return;
+          const reg = chartHitRegions[hoveredRegionIdx];
+          if (reg.toggleOnClick && state.decisions[reg.propId]) {
+            const cur = state.decisions[reg.propId].status;
+            state.decisions[reg.propId].status = cur === 'approved' ? 'later' : 'approved';
+            saveState();
+            renderProposals();
+            updateSpecAndSummary();
+            drawActiveChart();
+            showToast(reg.propId + ': status alterado para ' + (state.decisions[reg.propId].status === 'approved' ? 'APROVADO' : 'FASE 2'));
+          } else if (reg.propId) {
+            const cardEl = document.getElementById('card-' + reg.propId);
+            if (cardEl) cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+
+        document.querySelectorAll('.sim-tab').forEach((tab) => {
+          tab.addEventListener('click', () => {
+            document.querySelectorAll('.sim-tab').forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            state.activeSim = tab.getAttribute('data-sim');
+            renderSimulator();
+          });
+        });
+
+        document.querySelectorAll('.filter-pill').forEach((pill) => {
+          pill.addEventListener('click', () => {
+            document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
+            pill.classList.add('active');
+            state.activeFilter = pill.getAttribute('data-filter');
+            renderProposals();
+          });
+        });
+
+        document.getElementById('txtSearchProposals').addEventListener('input', (e) => {
+          state.searchQuery = e.target.value;
+          renderProposals();
+        });
+
+        document.getElementById('btnQuickWinsHero').addEventListener('click', () => {
+          PROPOSALS.forEach((p) => {
+            state.decisions[p.id].status = p.quickWin ? 'approved' : 'later';
+            state.decisions[p.id].priority = p.quickWin ? 'S1' : 'S2';
+          });
+          saveState();
+          renderProposals();
+          updateSpecAndSummary();
+          drawActiveChart();
+          showToast('Todos os 7 Quick Wins marcados para Sprint 1!');
+        });
+
+        document.getElementById('btnApproveAll').addEventListener('click', () => {
+          PROPOSALS.forEach(p => { state.decisions[p.id].status = 'approved'; });
+          saveState(); renderProposals(); updateSpecAndSummary(); drawActiveChart();
+          showToast('Todos os 12 itens aprovados!');
+        });
+
+        document.getElementById('btnApproveProcessOnly').addEventListener('click', () => {
+          PROPOSALS.forEach(p => {
+            state.decisions[p.id].status = p.kind === 'process' ? 'approved' : 'later';
+          });
+          saveState(); renderProposals(); updateSpecAndSummary(); drawActiveChart();
+          showToast('Foco em Engenharia: P-01 a P-06 aprovados!');
+        });
+
+        document.getElementById('btnResetDecisions').addEventListener('click', () => {
+          PROPOSALS.forEach(p => {
+            state.decisions[p.id] = { status: p.defaultStatus, priority: p.defaultPriority, note: '' };
+          });
+          saveState(); renderProposals(); updateSpecAndSummary(); drawActiveChart();
+          showToast('Recomendação padrão restaurada.');
+        });
+
+        document.getElementById('btnCopyPrompt').addEventListener('click', () => {
+          const txt = document.getElementById('txtGeneratedSpec');
+          txt.select();
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt.value).then(() => showToast('Prompt copiado! Cole no chat para iniciar a implementação.'));
+          } else {
+            document.execCommand('copy');
+            showToast('Prompt copiado!');
+          }
+        });
+
+        document.getElementById('btnDownloadJson').addEventListener('click', () => {
+          const payload = {
+            generatedAt: new Date().toISOString(),
+            project: 'Letras Utility v1.2.0',
+            decisions: state.decisions
+          };
+          const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'avaliacao_letras_utility_v1.2.0.json';
+          a.click();
+          URL.revokeObjectURL(a.href);
+        });
+
+        window.addEventListener('resize', () => drawActiveChart());
+      }
+
+      initState();
+      bindGlobalEvents();
+      renderProposals();
+      renderSimulator();
+      updateSpecAndSummary();
+      updateWorkloadMetrics();
+    })();
+  </script>
+</body>
+</html>

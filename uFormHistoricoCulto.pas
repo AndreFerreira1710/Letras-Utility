@@ -32,6 +32,7 @@ type
     FbtnAtualizar: TWebButton;
     FbtnConfigHorarios: TWebButton;
     FbtnReclassificar: TWebButton;
+    FbtnPosCulto: TWebButton;
     FbtnExportar: TWebButton;
 
     FpnlKpiStrip: TWebPanel;
@@ -102,6 +103,7 @@ type
     procedure btnAtualizarClick(Sender: TObject);
     procedure btnConfigHorariosClick(Sender: TObject);
     procedure btnReclassificarClick(Sender: TObject);
+    procedure btnPosCultoClick(Sender: TObject);
     procedure btnExportarClick(Sender: TObject);
 
     procedure lbSessoesDrawItem(Control: TWinControl; Index: Integer;
@@ -136,7 +138,7 @@ type
 implementation
 
 uses
-  udmDados, uAbas, uWebDialog, uHinoSlideEngine,
+  udmDados, uAbas, uWebDialog, uHinoSlideEngine, uStreamRecorder,
   uFormBibliaMens, uFormHinos, uFormApresentadorHino,
   uFormDestaques, uFormCadDestaque, uFormMaterias,
   uFormVisualizadorImagens, uFormConfiguracoes;
@@ -207,13 +209,25 @@ begin
 
   FbtnExportar := TWebButton.Create(Self);
   FbtnExportar.Parent := FpnlHeader;
-  FbtnExportar.Width := 156;
+  FbtnExportar.Width := 148;
   FbtnExportar.Height := 34;
   FbtnExportar.ButtonStyle := wbsPrimary;
   FbtnExportar.IconKind := wikDocText;
   FbtnExportar.IconStyle := wisDuotone;
   FbtnExportar.Caption := 'Exportar Relat'#243'rio';
   FbtnExportar.OnClick := btnExportarClick;
+
+  FbtnPosCulto := TWebButton.Create(Self);
+  FbtnPosCulto.Parent := FpnlHeader;
+  FbtnPosCulto.Width := 154;
+  FbtnPosCulto.Height := 34;
+  FbtnPosCulto.ButtonStyle := wbsSuccess;
+  FbtnPosCulto.IconKind := wikSparkles;
+  FbtnPosCulto.IconStyle := wisDuotone;
+  FbtnPosCulto.Caption := 'P'#243's-Culto 1-Click';
+  FbtnPosCulto.Hint := 'Gera Cap'#237'tulos YouTube (00:00), Boletim WhatsApp e Cortes FFmpeg da sess'#227'o vis'#237'vel.';
+  FbtnPosCulto.ShowHint := True;
+  FbtnPosCulto.OnClick := btnPosCultoClick;
 
   FbtnConfigHorarios := TWebButton.Create(Self);
   FbtnConfigHorarios.Parent := FpnlHeader;
@@ -574,6 +588,9 @@ begin
     FbtnExportar.SetBounds(Rx - FbtnExportar.Width, 15, FbtnExportar.Width, 34);
     Rx := FbtnExportar.Left - 8;
 
+    FbtnPosCulto.SetBounds(Rx - FbtnPosCulto.Width, 15, FbtnPosCulto.Width, 34);
+    Rx := FbtnPosCulto.Left - 8;
+
     FbtnConfigHorarios.SetBounds(Rx - FbtnConfigHorarios.Width, 15, FbtnConfigHorarios.Width, 34);
     Rx := FbtnConfigHorarios.Left - 8;
 
@@ -581,7 +598,7 @@ begin
     Rx := FbtnReclassificar.Left - 8;
 
     FbtnAtualizar.SetBounds(Rx - FbtnAtualizar.Width, 15, FbtnAtualizar.Width, 34);
-    FlblSub.Width := Max(180, FbtnAtualizar.Left - 28);
+    FlblSub.Width := Max(160, FbtnAtualizar.Left - 28);
   end;
 
   if FpnlKpiStrip <> nil then
@@ -1306,6 +1323,552 @@ begin
   end
   else
     WebErro('Falha ao reclassificar:' + #13#10 + Erro);
+end;
+
+type
+  TPosCultoModalHelper = class
+  public
+    Eventos: THistoricoCultoArray;
+    DataBase: TDateTime;
+    ModoAtivo: Integer; // 0 = YouTube, 1 = WhatsApp, 2 = FFmpeg .bat
+    Frm: TForm;
+    EdtHoraIni: TEdit;
+    EdtArqVideo: TEdit;
+    MmoSaida: TMemo;
+    BtnYT: TWebButton;
+    BtnZap: TWebButton;
+    BtnCut: TWebButton;
+    procedure RenderizarModo;
+    procedure OnModoClick(Sender: TObject);
+    procedure OnRecalcClick(Sender: TObject);
+    procedure OnBrowseVideoClick(Sender: TObject);
+    procedure OnCopiarClick(Sender: TObject);
+    procedure OnSalvarClick(Sender: TObject);
+  end;
+
+function FormatarSegundosYT(ASeg: Integer): string;
+var
+  H, M, S: Integer;
+begin
+  if ASeg < 0 then ASeg := 0;
+  H := ASeg div 3600;
+  M := (ASeg mod 3600) div 60;
+  S := ASeg mod 60;
+  if H > 0 then
+    Result := Format('%d:%.2d:%.2d', [H, M, S])
+  else
+    Result := Format('%.2d:%.2d', [M, S]);
+end;
+
+function FormatarSegundosFFmpeg(ASeg: Integer): string;
+var
+  H, M, S: Integer;
+begin
+  if ASeg < 0 then ASeg := 0;
+  H := ASeg div 3600;
+  M := (ASeg mod 3600) div 60;
+  S := ASeg mod 60;
+  Result := Format('%.2d:%.2d:%.2d', [H, M, S]);
+end;
+
+function ChaveDedupPosCulto(const AReg: THistoricoCultoRegistro): string;
+var
+  P: Integer;
+  S: string;
+begin
+  if AReg.Modulo = 'HINO' then
+    Result := 'HINO|' + IntToStr(AReg.RefId) + '|' + UpperCase(Trim(AReg.TituloResumo))
+  else if AReg.Modulo = 'MENSAGEM' then
+  begin
+    S := Trim(AReg.TituloResumo);
+    P := Pos('('#167, S);
+    if P > 1 then
+      S := Trim(Copy(S, 1, P - 1));
+    Result := 'MSG|' + IntToStr(AReg.RefId) + '|' + UpperCase(S);
+  end
+  else if AReg.Modulo = 'BIBLIA' then
+  begin
+    S := Trim(AReg.TituloResumo);
+    P := Pos(':', S);
+    if P > 1 then
+      S := Trim(Copy(S, 1, P - 1));
+    Result := 'BIB|' + UpperCase(S);
+  end
+  else
+    Result := AReg.Modulo + '|' + UpperCase(Trim(AReg.TituloResumo));
+end;
+
+function ParseHoraT0(ADataBase: TDateTime; const AHoraTxt: string; out ADateTimeOut: TDateTime): Boolean;
+var
+  S: string;
+  P1, P2, H, M, Sec: Integer;
+begin
+  Result := False;
+  S := Trim(AHoraTxt);
+  P1 := Pos(':', S);
+  if P1 <= 0 then Exit;
+  H := StrToIntDef(Copy(S, 1, P1 - 1), -1);
+  Delete(S, 1, P1);
+  P2 := Pos(':', S);
+  if P2 > 0 then
+  begin
+    M := StrToIntDef(Copy(S, 1, P2 - 1), -1);
+    Sec := StrToIntDef(Copy(S, P2 + 1, MaxInt), 0);
+  end
+  else
+  begin
+    M := StrToIntDef(S, -1);
+    Sec := 0;
+  end;
+  if (H < 0) or (H > 23) or (M < 0) or (M > 59) or (Sec < 0) or (Sec > 59) then Exit;
+  ADateTimeOut := Trunc(ADataBase) + EncodeTime(H, M, Sec, 0);
+  Result := True;
+end;
+
+function SanitizarNomeCorteArq(const S: string): string;
+var
+  I: Integer;
+  C: Char;
+begin
+  Result := '';
+  for I := 1 to Length(S) do
+  begin
+    C := S[I];
+    if C in ['A'..'Z', 'a'..'z', '0'..'9', '_', '-'] then
+      Result := Result + C
+    else if C = ' ' then
+      Result := Result + '_';
+  end;
+  while Pos('__', Result) > 0 do
+    Result := StringReplace(Result, '__', '_', [rfReplaceAll]);
+  Result := Copy(Trim(Result), 1, 42);
+  if Result = '' then Result := 'Corte';
+end;
+
+procedure TPosCultoModalHelper.RenderizarModo;
+var
+  SL, HinosU, BibU, MsgU, DestU: TStringList;
+  T0: TDateTime;
+  I, SegIni, SegProx, DurSeg, CutIdx: Integer;
+  Rotulo, NomeCulto, VideoSrc, FFExe: string;
+begin
+  if BtnYT <> nil then
+  begin
+    if ModoAtivo = 0 then BtnYT.ButtonStyle := wbsPrimary else BtnYT.ButtonStyle := wbsSecondary;
+    if ModoAtivo = 1 then BtnZap.ButtonStyle := wbsSuccess else BtnZap.ButtonStyle := wbsSecondary;
+    if ModoAtivo = 2 then BtnCut.ButtonStyle := wbsAmber else BtnCut.ButtonStyle := wbsSecondary;
+  end;
+
+  if not ParseHoraT0(DataBase, EdtHoraIni.Text, T0) then
+    T0 := DataBase;
+
+  NomeCulto := 'Culto';
+  for I := 0 to High(Eventos) do
+    if Trim(Eventos[I].NomeCultoRef) <> '' then
+    begin
+      NomeCulto := Eventos[I].NomeCultoRef;
+      Break;
+    end;
+
+  SL := TStringList.Create;
+  HinosU := TStringList.Create;
+  BibU := TStringList.Create;
+  MsgU := TStringList.Create;
+  DestU := TStringList.Create;
+  try
+    if ModoAtivo = 0 then
+    begin
+      // 1. Capitulos YouTube (sempre inicia em 00:00 conforme regra oficial do YouTube)
+      SL.Add('00:00 Abertura - ' + NomeCulto + ' (' + FormatDateTime('dd/mm/yyyy', DataBase) + ')');
+      for I := 0 to High(Eventos) do
+      begin
+        SegIni := Max(0, Round((Eventos[I].DataHora - T0) * 86400.0));
+        if SegIni < 5 then Continue;
+        if Eventos[I].Modulo = 'HINO' then
+          Rotulo := 'Louvor: ' + Eventos[I].TituloResumo
+        else if Eventos[I].Modulo = 'BIBLIA' then
+          Rotulo := 'Leitura B'#237'blica: ' + Eventos[I].TituloResumo
+        else if Eventos[I].Modulo = 'MENSAGEM' then
+          Rotulo := 'Mensagem: ' + Eventos[I].TituloResumo
+        else if Eventos[I].Modulo = 'DESTAQUE' then
+          Rotulo := 'Destaque: ' + Eventos[I].TituloResumo
+        else
+          Rotulo := Eventos[I].TituloResumo;
+        SL.Add(FormatarSegundosYT(SegIni) + ' ' + Rotulo);
+      end;
+    end
+    else if ModoAtivo = 1 then
+    begin
+      // 2. Boletim Resumo WhatsApp / Telegram
+      for I := 0 to High(Eventos) do
+      begin
+        if (Eventos[I].Modulo = 'HINO') and (HinosU.IndexOf(Eventos[I].TituloResumo) < 0) then
+          HinosU.Add(Eventos[I].TituloResumo)
+        else if (Eventos[I].Modulo = 'BIBLIA') and (BibU.IndexOf(Eventos[I].TituloResumo) < 0) then
+          BibU.Add(Eventos[I].TituloResumo)
+        else if (Eventos[I].Modulo = 'MENSAGEM') and (MsgU.IndexOf(Eventos[I].TituloResumo) < 0) then
+          MsgU.Add(Eventos[I].TituloResumo)
+        else if (Eventos[I].Modulo = 'DESTAQUE') and (DestU.IndexOf(Eventos[I].TituloResumo) < 0) then
+          DestU.Add(Eventos[I].TituloResumo);
+      end;
+
+      SL.Add('*RESUMO DO CULTO - ' + UpperCase(FormatDateTime('dd/mm/yyyy', DataBase)) + '*');
+      SL.Add('_' + NomeCulto + '_');
+      SL.Add('');
+      if HinosU.Count > 0 then
+      begin
+        SL.Add('*Louvores Entoados:*');
+        for I := 0 to HinosU.Count - 1 do
+          SL.Add('- ' + HinosU[I]);
+        SL.Add('');
+      end;
+      if BibU.Count > 0 then
+      begin
+        SL.Add('*Escrituras Lidas:*');
+        for I := 0 to BibU.Count - 1 do
+          SL.Add('- ' + BibU[I]);
+        SL.Add('');
+      end;
+      if MsgU.Count > 0 then
+      begin
+        SL.Add('*Cita'#231#245'es / Mensagem:*');
+        for I := 0 to MsgU.Count - 1 do
+          SL.Add('- ' + MsgU[I]);
+        SL.Add('');
+      end;
+      if DestU.Count > 0 then
+      begin
+        SL.Add('*Destaques da Palavra:*');
+        for I := 0 to DestU.Count - 1 do
+          SL.Add('- ' + DestU[I]);
+        SL.Add('');
+      end;
+      SL.Add('_Gerado automaticamente pelo Letras Utility_');
+    end
+    else
+    begin
+      // 3. Script Cortes FFmpeg lossless (-c copy)
+      VideoSrc := Trim(EdtArqVideo.Text);
+      if VideoSrc = '' then
+        VideoSrc := 'Culto_' + FormatDateTime('yyyymmdd', DataBase) + '.mp4';
+      FFExe := 'ffmpeg';
+      if dmDados <> nil then
+        FFExe := dmDados.ResolverCaminhoFFmpeg;
+
+      SL.Add('@echo off');
+      SL.Add('REM Script de Cortes Sem Re-encode (-c copy) - Letras Utility v1.2.0');
+      SL.Add('set "FFMPEG=' + FFExe + '"');
+      SL.Add('set "SRC=' + VideoSrc + '"');
+      SL.Add('if not exist "CORTES" mkdir "CORTES"');
+      SL.Add('');
+      CutIdx := 0;
+      for I := 0 to High(Eventos) do
+      begin
+        SegIni := Max(0, Round((Eventos[I].DataHora - T0) * 86400.0));
+        if I < High(Eventos) then
+          SegProx := Max(SegIni + 30, Round((Eventos[I + 1].DataHora - T0) * 86400.0))
+        else
+          SegProx := SegIni + 240;
+        DurSeg := EnsureRange(SegProx - SegIni, 30, 1800);
+        Inc(CutIdx);
+        SL.Add(Format('"%s" -y -ss %s -i "%s" -t %d -c copy "CORTES\\%.2d_%s.mp4"',
+          ['%FFMPEG%', FormatarSegundosFFmpeg(SegIni), '%SRC%', DurSeg,
+           CutIdx, SanitizarNomeCorteArq(Eventos[I].TituloResumo)]));
+      end;
+      SL.Add('');
+      SL.Add('echo Cortes finalizados na pasta CORTES\');
+      SL.Add('pause');
+    end;
+
+    MmoSaida.Lines.BeginUpdate;
+    try
+      MmoSaida.Lines.Text := SL.Text;
+    finally
+      MmoSaida.Lines.EndUpdate;
+    end;
+  finally
+    DestU.Free;
+    MsgU.Free;
+    BibU.Free;
+    HinosU.Free;
+    SL.Free;
+  end;
+end;
+
+procedure TPosCultoModalHelper.OnModoClick(Sender: TObject);
+begin
+  if Sender is TComponent then
+    ModoAtivo := TComponent(Sender).Tag;
+  RenderizarModo;
+end;
+
+procedure TPosCultoModalHelper.OnRecalcClick(Sender: TObject);
+begin
+  RenderizarModo;
+end;
+
+procedure TPosCultoModalHelper.OnBrowseVideoClick(Sender: TObject);
+var
+  Dlg: TOpenDialog;
+begin
+  Dlg := TOpenDialog.Create(Frm);
+  try
+    Dlg.Title := 'Selecionar Grava'#231#227'o de V'#237'deo do Culto';
+    Dlg.Filter := 'V'#237'deos (*.mp4;*.mkv;*.mov)|*.mp4;*.mkv;*.mov|Todos (*.*)|*.*';
+    if Dlg.Execute then
+    begin
+      EdtArqVideo.Text := Dlg.FileName;
+      RenderizarModo;
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TPosCultoModalHelper.OnCopiarClick(Sender: TObject);
+begin
+  Clipboard.AsText := MmoSaida.Lines.Text;
+  WebSucesso('Conte'#250'do copiado para a '#193'rea de Transfer'#234'ncia!', 'P'#243's-Culto Copiado');
+end;
+
+procedure TPosCultoModalHelper.OnSalvarClick(Sender: TObject);
+var
+  Dlg: TSaveDialog;
+begin
+  Dlg := TSaveDialog.Create(Frm);
+  try
+    if ModoAtivo = 2 then
+    begin
+      Dlg.Filter := 'Script Batch Windows (*.bat)|*.bat';
+      Dlg.DefaultExt := 'bat';
+      Dlg.FileName := 'Cortes_Culto_' + FormatDateTime('yyyy_mm_dd', DataBase) + '.bat';
+    end
+    else
+    begin
+      Dlg.Filter := 'Arquivo de Texto (*.txt)|*.txt';
+      Dlg.DefaultExt := 'txt';
+      if ModoAtivo = 0 then
+        Dlg.FileName := 'Capitulos_YouTube_' + FormatDateTime('yyyy_mm_dd', DataBase) + '.txt'
+      else
+        Dlg.FileName := 'Boletim_WhatsApp_' + FormatDateTime('yyyy_mm_dd', DataBase) + '.txt';
+    end;
+    if Dlg.Execute then
+    begin
+      MmoSaida.Lines.SaveToFile(Dlg.FileName);
+      WebSucesso('Arquivo salvo em:' + #13#10 + Dlg.FileName, 'Arquivo Gerado');
+    end;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+procedure TFormHistoricoCulto.btnPosCultoClick(Sender: TObject);
+var
+  Cron, Dedup: THistoricoCultoArray;
+  Tmp: THistoricoCultoRegistro;
+  I, J, N: Integer;
+  LastKey, DefVideo: string;
+  Helper: TPosCultoModalHelper;
+  Dlg: TForm;
+  PnlTop, PnlCfg, PnlBot: TWebPanel;
+  LblTit, LblSub, LblT0, LblVid: TWebLabel;
+  BtnRecalc, BtnBrowse, BtnCopy, BtnSave, BtnClose: TWebButton;
+begin
+  if Length(FListaVisivel) = 0 then
+  begin
+    WebAlerta('Selecione uma sess'#227'o ou per'#237'odo com registros vis'#237'veis na timeline para gerar o P'#243's-Culto.',
+      'Sem Registros na Sess'#227'o', wdkInfo);
+    Exit;
+  end;
+
+  // Copia e ordena cronologicamente ascendente (inicio -> fim do culto)
+  SetLength(Cron, Length(FListaVisivel));
+  for I := 0 to High(FListaVisivel) do
+    Cron[I] := FListaVisivel[I];
+
+  for I := 0 to High(Cron) - 1 do
+    for J := I + 1 to High(Cron) do
+      if Cron[J].DataHora < Cron[I].DataHora then
+      begin
+        Tmp := Cron[I];
+        Cron[I] := Cron[J];
+        Cron[J] := Tmp;
+      end;
+
+  // Deduplica slides consecutivos do mesmo hino / capitulo / mensagem
+  SetLength(Dedup, 0);
+  LastKey := '';
+  for I := 0 to High(Cron) do
+  begin
+    if ChaveDedupPosCulto(Cron[I]) <> LastKey then
+    begin
+      LastKey := ChaveDedupPosCulto(Cron[I]);
+      N := Length(Dedup);
+      SetLength(Dedup, N + 1);
+      Dedup[N] := Cron[I];
+    end;
+  end;
+
+  Helper := TPosCultoModalHelper.Create;
+  Dlg := TForm.CreateNew(Self);
+  try
+    Helper.Eventos := Dedup;
+    Helper.DataBase := Dedup[0].DataHora;
+    DefVideo := '';
+    if StreamRecorderAtivo then
+    begin
+      if (StreamRecorderEngine.LastRecordStartAt > 0) and
+         (Trunc(StreamRecorderEngine.LastRecordStartAt) = Trunc(Dedup[0].DataHora)) then
+        Helper.DataBase := StreamRecorderEngine.LastRecordStartAt;
+      DefVideo := StreamRecorderEngine.LastRecordingFile;
+    end;
+    if DefVideo = '' then
+      DefVideo := ExtractFilePath(ParamStr(0)) + 'RECORDINGS\Culto_' +
+        FormatDateTime('yyyymmdd', Dedup[0].DataHora) + '.mp4';
+
+    Dlg.Caption := 'P'#243's-Culto Autom'#225'tico 1-Click';
+    Dlg.BorderStyle := bsDialog;
+    Dlg.Position := poScreenCenter;
+    Dlg.ClientWidth := 780;
+    Dlg.ClientHeight := 560;
+    Dlg.Color := RGB(241, 245, 249);
+    Dlg.Font.Name := 'Segoe UI';
+    Dlg.Font.Size := 9;
+    Helper.Frm := Dlg;
+
+    PnlTop := TWebPanel.Create(Dlg);
+    PnlTop.Parent := Dlg;
+    PnlTop.Align := alTop;
+    PnlTop.Height := 58;
+    PnlTop.PanelRole := wprCockpitHeader;
+
+    LblTit := TWebLabel.Create(Dlg);
+    LblTit.Parent := PnlTop;
+    LblTit.SetBounds(18, 8, 720, 22);
+    LblTit.Caption := 'P'#211'S-CULTO AUTOM'#193'TICO 1-CLICK';
+    LblTit.Font.Size := 12;
+    LblTit.Font.Style := [fsBold];
+    LblTit.Font.Color := clWhite;
+
+    LblSub := TWebLabel.Create(Dlg);
+    LblSub.Parent := PnlTop;
+    LblSub.SetBounds(18, 31, 740, 18);
+    LblSub.Caption := Format('%d marco(s) consolidado(s) da sess'#227'o  |  Cap'#237'tulos YouTube, Boletim WhatsApp & Cortes FFmpeg',
+      [Length(Dedup)]);
+    LblSub.Font.Size := 8;
+    LblSub.Font.Color := RGB(125, 211, 252);
+
+    PnlCfg := TWebPanel.Create(Dlg);
+    PnlCfg.Parent := Dlg;
+    PnlCfg.Align := alTop;
+    PnlCfg.Height := 86;
+    PnlCfg.PanelRole := wprFilterBar;
+
+    LblT0 := TWebLabel.Create(Dlg);
+    LblT0.Parent := PnlCfg;
+    LblT0.SetBounds(16, 12, 140, 18);
+    LblT0.Caption := 'In'#237'cio do V'#237'deo (T0):';
+    LblT0.Font.Style := [fsBold];
+
+    Helper.EdtHoraIni := TEdit.Create(Dlg);
+    Helper.EdtHoraIni.Parent := PnlCfg;
+    Helper.EdtHoraIni.SetBounds(152, 9, 82, 24);
+    Helper.EdtHoraIni.Text := FormatDateTime('hh:nn:ss', Helper.DataBase);
+
+    BtnRecalc := TWebButton.Create(Dlg);
+    BtnRecalc.Parent := PnlCfg;
+    BtnRecalc.SetBounds(242, 8, 92, 26);
+    BtnRecalc.Caption := 'Recalcular';
+    BtnRecalc.ButtonStyle := wbsDarkSlate;
+    BtnRecalc.OnClick := Helper.OnRecalcClick;
+
+    LblVid := TWebLabel.Create(Dlg);
+    LblVid.Parent := PnlCfg;
+    LblVid.SetBounds(348, 12, 96, 18);
+    LblVid.Caption := 'V'#237'deo Base:';
+    LblVid.Font.Style := [fsBold];
+
+    Helper.EdtArqVideo := TEdit.Create(Dlg);
+    Helper.EdtArqVideo.Parent := PnlCfg;
+    Helper.EdtArqVideo.SetBounds(430, 9, 296, 24);
+    Helper.EdtArqVideo.Text := DefVideo;
+
+    BtnBrowse := TWebButton.Create(Dlg);
+    BtnBrowse.Parent := PnlCfg;
+    BtnBrowse.SetBounds(732, 8, 34, 26);
+    BtnBrowse.Caption := '...';
+    BtnBrowse.ButtonStyle := wbsSecondary;
+    BtnBrowse.OnClick := Helper.OnBrowseVideoClick;
+
+    Helper.BtnYT := TWebButton.Create(Dlg);
+    Helper.BtnYT.Parent := PnlCfg;
+    Helper.BtnYT.SetBounds(16, 46, 236, 32);
+    Helper.BtnYT.Caption := '1. Cap'#237'tulos YouTube (00:00)';
+    Helper.BtnYT.Tag := 0;
+    Helper.BtnYT.IconKind := wikMonitorPlay;
+    Helper.BtnYT.OnClick := Helper.OnModoClick;
+
+    Helper.BtnZap := TWebButton.Create(Dlg);
+    Helper.BtnZap.Parent := PnlCfg;
+    Helper.BtnZap.SetBounds(262, 46, 246, 32);
+    Helper.BtnZap.Caption := '2. Boletim WhatsApp / Telegram';
+    Helper.BtnZap.Tag := 1;
+    Helper.BtnZap.IconKind := wikDocText;
+    Helper.BtnZap.OnClick := Helper.OnModoClick;
+
+    Helper.BtnCut := TWebButton.Create(Dlg);
+    Helper.BtnCut.Parent := PnlCfg;
+    Helper.BtnCut.SetBounds(518, 46, 248, 32);
+    Helper.BtnCut.Caption := '3. Script Cortes FFmpeg (.bat)';
+    Helper.BtnCut.Tag := 2;
+    Helper.BtnCut.IconKind := wikFilm;
+    Helper.BtnCut.OnClick := Helper.OnModoClick;
+
+    PnlBot := TWebPanel.Create(Dlg);
+    PnlBot.Parent := Dlg;
+    PnlBot.Align := alBottom;
+    PnlBot.Height := 52;
+    PnlBot.PanelRole := wprFilterBar;
+
+    BtnCopy := TWebButton.Create(Dlg);
+    BtnCopy.Parent := PnlBot;
+    BtnCopy.SetBounds(16, 9, 246, 34);
+    BtnCopy.Caption := 'Copiar p/ '#193'rea de Transfer'#234'ncia';
+    BtnCopy.ButtonStyle := wbsSuccess;
+    BtnCopy.IconKind := wikCopy;
+    BtnCopy.OnClick := Helper.OnCopiarClick;
+
+    BtnSave := TWebButton.Create(Dlg);
+    BtnSave.Parent := PnlBot;
+    BtnSave.SetBounds(272, 9, 210, 34);
+    BtnSave.Caption := 'Salvar Arquivo (.txt / .bat)';
+    BtnSave.ButtonStyle := wbsPrimary;
+    BtnSave.IconKind := wikCheckSave;
+    BtnSave.OnClick := Helper.OnSalvarClick;
+
+    BtnClose := TWebButton.Create(Dlg);
+    BtnClose.Parent := PnlBot;
+    BtnClose.SetBounds(654, 9, 110, 34);
+    BtnClose.Caption := 'Fechar';
+    BtnClose.ButtonStyle := wbsDarkSlate;
+    BtnClose.ModalResult := mrCancel;
+
+    Helper.MmoSaida := TMemo.Create(Dlg);
+    Helper.MmoSaida.Parent := Dlg;
+    Helper.MmoSaida.SetBounds(16, PnlTop.Height + PnlCfg.Height + 12,
+      Dlg.ClientWidth - 32, Dlg.ClientHeight - PnlTop.Height - PnlCfg.Height - PnlBot.Height - 24);
+    Helper.MmoSaida.ScrollBars := ssVertical;
+    Helper.MmoSaida.Font.Name := 'Consolas';
+    Helper.MmoSaida.Font.Size := 10;
+    Helper.MmoSaida.Color := clWhite;
+
+    Helper.ModoAtivo := 0;
+    Helper.RenderizarModo;
+    Dlg.ShowModal;
+  finally
+    Dlg.Free;
+    Helper.Free;
+  end;
 end;
 
 procedure TFormHistoricoCulto.btnExportarClick(Sender: TObject);

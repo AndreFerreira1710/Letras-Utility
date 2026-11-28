@@ -7,9 +7,9 @@ uses
 
 const
   // Versao atual do sistema / executavel
-  VERSAO_SISTEMA_ATUAL = '1.1.8';
+  VERSAO_SISTEMA_ATUAL  = '1.2.0';
   // Codigo numerico sequencial da ultima release implementada no codigo-fonte
-  ULTIMA_RELEASE_CODIGO = 23;
+  ULTIMA_RELEASE_CODIGO = 24;
 
 { Execucao de comandos SQL no banco de dados }
 function ExecutarComandoSQL(const ASQL: string; out AErro: string): Boolean; overload;
@@ -237,11 +237,34 @@ end;
 ---------------------------------------------------------------------------- }
 var
   G_TabExisteCache: TStringList = nil;
+  G_CampoExisteCache: TStringList = nil;
+  G_CampoCacheDbKey: string = '';
+  G_GenExisteCache: TStringList = nil;
+  G_GenCacheDbKey: string = '';
+  G_TrigExisteCache: TStringList = nil;
+  G_TrigCacheDbKey: string = '';
+  G_IdxExisteCache: TStringList = nil;
+  G_IdxCacheDbKey: string = '';
+
+function ObterDbMetaCacheKey: string;
+begin
+  if (dmDados <> nil) and dmDados.cnMestre.Connected then
+    Result := UpperCase(Trim(dmDados.cnMestre.Server) + ':' + Trim(dmDados.cnMestre.Path))
+  else
+    Result := '';
+end;
 
 procedure LimparCacheTabelaExiste;
 begin
-  if G_TabExisteCache <> nil then
-    G_TabExisteCache.Clear;
+  if G_TabExisteCache <> nil then G_TabExisteCache.Clear;
+  if G_CampoExisteCache <> nil then G_CampoExisteCache.Clear;
+  if G_GenExisteCache <> nil then G_GenExisteCache.Clear;
+  if G_TrigExisteCache <> nil then G_TrigExisteCache.Clear;
+  if G_IdxExisteCache <> nil then G_IdxExisteCache.Clear;
+  G_CampoCacheDbKey := '';
+  G_GenCacheDbKey := '';
+  G_TrigCacheDbKey := '';
+  G_IdxCacheDbKey := '';
 end;
 
 function TabelaExiste(const ANomeTabela: string): Boolean;
@@ -306,35 +329,59 @@ function CampoExiste(const ANomeTabela, ANomeCampo: string): Boolean;
 var
   qrMeta: TIB_Query;
   Trans: TIB_Transaction;
+  DbKey, LookupKey: string;
+  DummyIdx: Integer;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
 
-  Trans := TIB_Transaction.Create(nil);
-  try
-    Trans.IB_Connection := dmDados.cnMestre;
-    Trans.Isolation := tiCommitted;
-
-    qrMeta := TIB_Query.Create(nil);
-    try
-      qrMeta.IB_Connection  := dmDados.cnMestre;
-      qrMeta.IB_Transaction := Trans;
-      qrMeta.SQL.Text :=
-        'SELECT 1 FROM RDB$RELATION_FIELDS ' +
-        'WHERE TRIM(RDB$RELATION_NAME) = :P_TABELA ' +
-        '  AND TRIM(RDB$FIELD_NAME) = :P_CAMPO';
-      qrMeta.ParamByName('P_TABELA').AsString := UpperCase(Trim(ANomeTabela));
-      qrMeta.ParamByName('P_CAMPO').AsString  := UpperCase(Trim(ANomeCampo));
-      qrMeta.Open;
-      Result := not qrMeta.IsEmpty;
-      qrMeta.Close;
-      Trans.Commit;
-    finally
-      qrMeta.Free;
-    end;
-  finally
-    Trans.Free;
+  DbKey := ObterDbMetaCacheKey;
+  if G_CampoExisteCache = nil then
+  begin
+    G_CampoExisteCache := TStringList.Create;
+    G_CampoExisteCache.CaseSensitive := False;
+    G_CampoExisteCache.Sorted := True;
+    G_CampoExisteCache.Duplicates := dupIgnore;
   end;
+
+  if G_CampoCacheDbKey <> DbKey then
+  begin
+    G_CampoExisteCache.Clear;
+    Trans := TIB_Transaction.Create(nil);
+    try
+      Trans.IB_Connection := dmDados.cnMestre;
+      Trans.Isolation := tiCommitted;
+      qrMeta := TIB_Query.Create(nil);
+      try
+        qrMeta.IB_Connection  := dmDados.cnMestre;
+        qrMeta.IB_Transaction := Trans;
+        qrMeta.SQL.Text :=
+          'SELECT TRIM(RDB$RELATION_NAME) AS REL_N, TRIM(RDB$FIELD_NAME) AS FLD_N ' +
+          'FROM RDB$RELATION_FIELDS ' +
+          'WHERE (RDB$SYSTEM_FLAG = 0 OR RDB$SYSTEM_FLAG IS NULL)';
+        qrMeta.Open;
+        G_CampoExisteCache.Sorted := False;
+        while not qrMeta.Eof do
+        begin
+          G_CampoExisteCache.Add(
+            UpperCase(Trim(qrMeta.FieldByName('REL_N').AsString)) + '.' +
+            UpperCase(Trim(qrMeta.FieldByName('FLD_N').AsString)));
+          qrMeta.Next;
+        end;
+        G_CampoExisteCache.Sorted := True;
+        qrMeta.Close;
+        Trans.Commit;
+        G_CampoCacheDbKey := DbKey;
+      finally
+        qrMeta.Free;
+      end;
+    finally
+      Trans.Free;
+    end;
+  end;
+
+  LookupKey := UpperCase(Trim(ANomeTabela)) + '.' + UpperCase(Trim(ANomeCampo));
+  Result := G_CampoExisteCache.Find(LookupKey, DummyIdx);
 end;
 
 { ----------------------------------------------------------------------------
@@ -344,34 +391,55 @@ function GeneratorExiste(const ANomeGenerator: string): Boolean;
 var
   qrMeta: TIB_Query;
   Trans: TIB_Transaction;
+  DbKey: string;
+  DummyIdx: Integer;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
 
-  Trans := TIB_Transaction.Create(nil);
-  try
-    Trans.IB_Connection := dmDados.cnMestre;
-    Trans.Isolation := tiCommitted;
-
-    qrMeta := TIB_Query.Create(nil);
-    try
-      qrMeta.IB_Connection  := dmDados.cnMestre;
-      qrMeta.IB_Transaction := Trans;
-      qrMeta.SQL.Text :=
-        'SELECT 1 FROM RDB$GENERATORS ' +
-        'WHERE TRIM(RDB$GENERATOR_NAME) = :P_GEN ' +
-        '  AND (RDB$SYSTEM_FLAG = 0 OR RDB$SYSTEM_FLAG IS NULL)';
-      qrMeta.ParamByName('P_GEN').AsString := UpperCase(Trim(ANomeGenerator));
-      qrMeta.Open;
-      Result := not qrMeta.IsEmpty;
-      qrMeta.Close;
-      Trans.Commit;
-    finally
-      qrMeta.Free;
-    end;
-  finally
-    Trans.Free;
+  DbKey := ObterDbMetaCacheKey;
+  if G_GenExisteCache = nil then
+  begin
+    G_GenExisteCache := TStringList.Create;
+    G_GenExisteCache.CaseSensitive := False;
+    G_GenExisteCache.Sorted := True;
+    G_GenExisteCache.Duplicates := dupIgnore;
   end;
+
+  if G_GenCacheDbKey <> DbKey then
+  begin
+    G_GenExisteCache.Clear;
+    Trans := TIB_Transaction.Create(nil);
+    try
+      Trans.IB_Connection := dmDados.cnMestre;
+      Trans.Isolation := tiCommitted;
+      qrMeta := TIB_Query.Create(nil);
+      try
+        qrMeta.IB_Connection  := dmDados.cnMestre;
+        qrMeta.IB_Transaction := Trans;
+        qrMeta.SQL.Text :=
+          'SELECT TRIM(RDB$GENERATOR_NAME) AS GEN_N FROM RDB$GENERATORS ' +
+          'WHERE (RDB$SYSTEM_FLAG = 0 OR RDB$SYSTEM_FLAG IS NULL)';
+        qrMeta.Open;
+        G_GenExisteCache.Sorted := False;
+        while not qrMeta.Eof do
+        begin
+          G_GenExisteCache.Add(UpperCase(Trim(qrMeta.FieldByName('GEN_N').AsString)));
+          qrMeta.Next;
+        end;
+        G_GenExisteCache.Sorted := True;
+        qrMeta.Close;
+        Trans.Commit;
+        G_GenCacheDbKey := DbKey;
+      finally
+        qrMeta.Free;
+      end;
+    finally
+      Trans.Free;
+    end;
+  end;
+
+  Result := G_GenExisteCache.Find(UpperCase(Trim(ANomeGenerator)), DummyIdx);
 end;
 
 { ----------------------------------------------------------------------------
@@ -381,34 +449,55 @@ function TriggerExiste(const ANomeTrigger: string): Boolean;
 var
   qrMeta: TIB_Query;
   Trans: TIB_Transaction;
+  DbKey: string;
+  DummyIdx: Integer;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
 
-  Trans := TIB_Transaction.Create(nil);
-  try
-    Trans.IB_Connection := dmDados.cnMestre;
-    Trans.Isolation := tiCommitted;
-
-    qrMeta := TIB_Query.Create(nil);
-    try
-      qrMeta.IB_Connection  := dmDados.cnMestre;
-      qrMeta.IB_Transaction := Trans;
-      qrMeta.SQL.Text :=
-        'SELECT 1 FROM RDB$TRIGGERS ' +
-        'WHERE TRIM(RDB$TRIGGER_NAME) = :P_TRIG ' +
-        '  AND (RDB$SYSTEM_FLAG = 0 OR RDB$SYSTEM_FLAG IS NULL)';
-      qrMeta.ParamByName('P_TRIG').AsString := UpperCase(Trim(ANomeTrigger));
-      qrMeta.Open;
-      Result := not qrMeta.IsEmpty;
-      qrMeta.Close;
-      Trans.Commit;
-    finally
-      qrMeta.Free;
-    end;
-  finally
-    Trans.Free;
+  DbKey := ObterDbMetaCacheKey;
+  if G_TrigExisteCache = nil then
+  begin
+    G_TrigExisteCache := TStringList.Create;
+    G_TrigExisteCache.CaseSensitive := False;
+    G_TrigExisteCache.Sorted := True;
+    G_TrigExisteCache.Duplicates := dupIgnore;
   end;
+
+  if G_TrigCacheDbKey <> DbKey then
+  begin
+    G_TrigExisteCache.Clear;
+    Trans := TIB_Transaction.Create(nil);
+    try
+      Trans.IB_Connection := dmDados.cnMestre;
+      Trans.Isolation := tiCommitted;
+      qrMeta := TIB_Query.Create(nil);
+      try
+        qrMeta.IB_Connection  := dmDados.cnMestre;
+        qrMeta.IB_Transaction := Trans;
+        qrMeta.SQL.Text :=
+          'SELECT TRIM(RDB$TRIGGER_NAME) AS TRG_N FROM RDB$TRIGGERS ' +
+          'WHERE (RDB$SYSTEM_FLAG = 0 OR RDB$SYSTEM_FLAG IS NULL)';
+        qrMeta.Open;
+        G_TrigExisteCache.Sorted := False;
+        while not qrMeta.Eof do
+        begin
+          G_TrigExisteCache.Add(UpperCase(Trim(qrMeta.FieldByName('TRG_N').AsString)));
+          qrMeta.Next;
+        end;
+        G_TrigExisteCache.Sorted := True;
+        qrMeta.Close;
+        Trans.Commit;
+        G_TrigCacheDbKey := DbKey;
+      finally
+        qrMeta.Free;
+      end;
+    finally
+      Trans.Free;
+    end;
+  end;
+
+  Result := G_TrigExisteCache.Find(UpperCase(Trim(ANomeTrigger)), DummyIdx);
 end;
 
 { ----------------------------------------------------------------------------
@@ -418,34 +507,55 @@ function IndiceExiste(const ANomeIndice: string): Boolean;
 var
   qrMeta: TIB_Query;
   Trans: TIB_Transaction;
+  DbKey: string;
+  DummyIdx: Integer;
 begin
   Result := False;
   if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
 
-  Trans := TIB_Transaction.Create(nil);
-  try
-    Trans.IB_Connection := dmDados.cnMestre;
-    Trans.Isolation := tiCommitted;
-
-    qrMeta := TIB_Query.Create(nil);
-    try
-      qrMeta.IB_Connection  := dmDados.cnMestre;
-      qrMeta.IB_Transaction := Trans;
-      qrMeta.SQL.Text :=
-        'SELECT 1 FROM RDB$INDICES ' +
-        'WHERE TRIM(RDB$INDEX_NAME) = :P_IDX ' +
-        '  AND (RDB$SYSTEM_FLAG = 0 OR RDB$SYSTEM_FLAG IS NULL)';
-      qrMeta.ParamByName('P_IDX').AsString := UpperCase(Trim(ANomeIndice));
-      qrMeta.Open;
-      Result := not qrMeta.IsEmpty;
-      qrMeta.Close;
-      Trans.Commit;
-    finally
-      qrMeta.Free;
-    end;
-  finally
-    Trans.Free;
+  DbKey := ObterDbMetaCacheKey;
+  if G_IdxExisteCache = nil then
+  begin
+    G_IdxExisteCache := TStringList.Create;
+    G_IdxExisteCache.CaseSensitive := False;
+    G_IdxExisteCache.Sorted := True;
+    G_IdxExisteCache.Duplicates := dupIgnore;
   end;
+
+  if G_IdxCacheDbKey <> DbKey then
+  begin
+    G_IdxExisteCache.Clear;
+    Trans := TIB_Transaction.Create(nil);
+    try
+      Trans.IB_Connection := dmDados.cnMestre;
+      Trans.Isolation := tiCommitted;
+      qrMeta := TIB_Query.Create(nil);
+      try
+        qrMeta.IB_Connection  := dmDados.cnMestre;
+        qrMeta.IB_Transaction := Trans;
+        qrMeta.SQL.Text :=
+          'SELECT TRIM(RDB$INDEX_NAME) AS IDX_N FROM RDB$INDICES ' +
+          'WHERE (RDB$SYSTEM_FLAG = 0 OR RDB$SYSTEM_FLAG IS NULL)';
+        qrMeta.Open;
+        G_IdxExisteCache.Sorted := False;
+        while not qrMeta.Eof do
+        begin
+          G_IdxExisteCache.Add(UpperCase(Trim(qrMeta.FieldByName('IDX_N').AsString)));
+          qrMeta.Next;
+        end;
+        G_IdxExisteCache.Sorted := True;
+        qrMeta.Close;
+        Trans.Commit;
+        G_IdxCacheDbKey := DbKey;
+      finally
+        qrMeta.Free;
+      end;
+    finally
+      Trans.Free;
+    end;
+  end;
+
+  Result := G_IdxExisteCache.Find(UpperCase(Trim(ANomeIndice)), DummyIdx);
 end;
 
 { ----------------------------------------------------------------------------
@@ -497,7 +607,11 @@ begin
   SQL := 'ALTER TABLE ' + Trim(ANomeTabela) + ' ADD ' + Trim(ANomeCampo) + ' ' + Trim(ATipoDefinicao);
   Result := ExecutarComandoSQL(SQL, AErro);
   if Result then
-    GravarLogRelease('Campo adicionado com sucesso: ' + UpperCase(ANomeTabela) + '.' + UpperCase(ANomeCampo))
+  begin
+    if G_CampoExisteCache <> nil then
+      G_CampoExisteCache.Add(UpperCase(Trim(ANomeTabela)) + '.' + UpperCase(Trim(ANomeCampo)));
+    GravarLogRelease('Campo adicionado com sucesso: ' + UpperCase(ANomeTabela) + '.' + UpperCase(ANomeCampo));
+  end
   else
     GravarLogRelease('Falha ao adicionar campo ' + UpperCase(ANomeTabela) + '.' + UpperCase(ANomeCampo) + ': ' + AErro);
 end;
@@ -1790,6 +1904,52 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 023 concluida com sucesso.'#13#10;
 end;
 
+{ Release 24: Motor ZIP/OOXML Nativo + Indexacao Incremental de Hinos + Smart Agenda Timeline }
+function AplicarRelease_024(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) +
+    ' - Aplicando Release 024: Indexacao Incremental de Hinos (MTIME/Tamanho), Smart Agenda Timeline e Boot Lazy-Open.'#13#10;
+
+  if TabelaExiste('HINOS') then
+  begin
+    if not AdicionarCampoSeNaoExistir('HINOS', 'ARQ_MTIME', 'INTEGER DEFAULT 0', AErro) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    if not AdicionarCampoSeNaoExistir('HINOS', 'ARQ_TAMANHO', 'INTEGER DEFAULT 0', AErro) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    if not CriarIndiceSeNaoExistir('IDX_HINOS_CAMINHO_ARQ', 'HINOS', 'CAMINHO_ARQUIVO', AErro) then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+
+  if TabelaExiste('AGENDA_CULTO') then
+  begin
+    if not AdicionarCampoSeNaoExistir('AGENDA_CULTO', 'DURACAO_SEG', 'INTEGER DEFAULT 240', AErro) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    ExecutarComandoSQL('UPDATE AGENDA_CULTO SET DURACAO_SEG = 240 WHERE DURACAO_SEG IS NULL OR DURACAO_SEG <= 0');
+  end;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 024 concluida com sucesso.'#13#10;
+end;
+
 
 { ----------------------------------------------------------------------------
   Rotina orquestradora: executa todas as releases pendentes em sequencia
@@ -2352,6 +2512,27 @@ begin
       end;
     end;
 
+    // --- RELEASE 24 ---
+    if (iReleaseBanco < 24) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_024(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(24, '1.2.0', 'Motor ZIP Nativo, Indexacao Incremental Hinos, Smart Agenda Timeline e Pos-Culto', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(24, '1.2.0', 'Engine ZIP Nativa, Smart Agenda e Pos-Culto');
+        iReleaseBanco := 24;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(24, '1.2.0', 'Motor ZIP Nativo, Indexacao Incremental Hinos, Smart Agenda Timeline e Pos-Culto', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 024: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
     // --- RELEASES FUTURAS: Adicionar aqui no mesmo padrao ---
     // if (iReleaseBanco < 17) then begin ... end;
 
@@ -2406,5 +2587,9 @@ initialization
 
 finalization
   FreeAndNil(G_TabExisteCache);
+  FreeAndNil(G_CampoExisteCache);
+  FreeAndNil(G_GenExisteCache);
+  FreeAndNil(G_TrigExisteCache);
+  FreeAndNil(G_IdxExisteCache);
 
 end.

@@ -260,6 +260,13 @@ begin
 
     if not FJaInicializado then
     begin
+      if (dmDados <> nil) and dmDados.cnMestre.Connected and (not dmDados.qrOperadores.Active) then
+      begin
+        dmDados.qrOperadores.Open;
+        if dmDados.qrOperadores.FindField('SENHA') <> nil then
+          dmDados.qrOperadores.FieldByName('SENHA').Visible := False;
+      end;
+
       grdOperadores.DataSource := dmDados.dsOperadores;
 
       IB_EditNome.DataSource := dmDados.dsOperadores;

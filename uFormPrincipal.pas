@@ -230,6 +230,8 @@ type
     FUltimaImgExternaPath: string;
     FUltimaImgExternaTick: Cardinal;
     FTmrWebDrain: TTimer;
+    FLastLiveStateSig: string;
+    FBackupSessaoDisparado: Boolean;
     procedure FinalizarThreadTelemetria;
     procedure OnTmrWebDrain(Sender: TObject);
     procedure TrazerJanelaPrincipalFoco;
@@ -1553,6 +1555,8 @@ begin
   FEncerrando := False;
   FExecutandoAcaoRemota := False;
   FJaPerguntouApiMobile := False;
+  FLastLiveStateSig := '';
+  FBackupSessaoDisparado := False;
   FTickApiPoll := 0;
   for I := 1 to 6 do
   begin
@@ -1584,7 +1588,7 @@ begin
   WebControllerServer.Iniciar(G_VMixCfg.WebCtrlPort, Handle, WebErr);
 
   FTmrWebDrain := TTimer.Create(Self);
-  FTmrWebDrain.Interval := 60;
+  FTmrWebDrain.Interval := 1000;
   FTmrWebDrain.OnTimer := OnTmrWebDrain;
   FTmrWebDrain.Enabled := True;
 
@@ -3560,8 +3564,6 @@ begin
 end;
 
 procedure TFormPrincipal.PrepararEncerramento;
-var
-  BkpPath, BkpErr: string;
 begin
   if FEncerrando then Exit;
   FEncerrando := True;
@@ -3655,12 +3657,6 @@ begin
     end;
   except
   end;
-
-  if (dmDados <> nil) and dmDados.cnMestre.Connected then
-  try
-    dmDados.ExecutarBackupGbakAutomatico(False, BkpPath, BkpErr);
-  except
-  end;
 end;
 
 procedure TFormPrincipal.FormClose(Sender: TObject; var Action: TCloseAction);
@@ -3747,6 +3743,7 @@ var
   Live: TMobileLiveSnapshot;
   PresHino: TFormApresentadorHino;
   SlideCur, SlideNext: THinoDeckSlide;
+  Sig: string;
 begin
   if not WebControllerAtivo then Exit;
   Finalize(Live);
@@ -3797,6 +3794,16 @@ begin
       Live.HinoNextText := HinoDeckSlideTextStr(SlideNext);
     end;
   end;
+
+  Sig := Format('%d|%d|%d|%s|%d|%d|%s|%d|%d|%d|%d|%s|%s|%s|%s|%s|%s',
+    [Ord(Live.TelaoVisivel), Ord(Live.FtbGlobal), Ord(Live.MasterAudioMuted),
+     Live.ProgramOwner, Ord(Live.HinoAtivo), Live.HinoId, Live.HinoTitulo,
+     Live.HinoSlideIdx, Live.HinoSlideTotal, Ord(Live.HinoBlackout), Ord(Live.HinoSoFundo),
+     Live.HinoSlideKind, Live.HinoSlideLabel, Live.HinoSlideText,
+     Live.HinoNextKind, Live.HinoNextLabel, Live.HinoNextText]);
+  if Sig = FLastLiveStateSig then
+    Exit;
+  FLastLiveStateSig := Sig;
 
   WebControllerServer.AtualizarLiveSnapshot(Live);
 
@@ -4574,20 +4581,30 @@ begin
     Exit;
   lblHora.Caption := FormatDateTime('dd/mm/yyyy hh:nn:ss', Now);
 
-  // Atualiza KPI da API Mobile em segundo plano (1s iniciando, 3s em operacao normal)
+  // Atualiza KPI da API Mobile em segundo plano (1s iniciando, 10s estavel online)
   if ApiMobileServiceAtivo and HandleAllocated then
   begin
     ApiMobileService.ObterSnapshot(SnapApi);
     if SnapApi.Estado = amsIniciando then
       IntervaloApi := 1
+    else if SnapApi.Estado = amsOnline then
+      IntervaloApi := 10
     else
-      IntervaloApi := 3;
+      IntervaloApi := 6;
     Inc(FTickApiPoll);
     if FTickApiPoll >= IntervaloApi then
     begin
       FTickApiPoll := 0;
       ApiMobileService.SolicitarSondagemAsync(Handle);
     end;
+  end;
+
+  // Dispara o backup diario gbak (.fbk.zip) em background 8s apos abertura sem travar fechamento
+  if (not FBackupSessaoDisparado) and (FTickStatus >= 8) and
+     (dmDados <> nil) and dmDados.cnMestre.Connected then
+  begin
+    FBackupSessaoDisparado := True;
+    dmDados.IniciarBackupGbakEmBackground(False);
   end;
 
   // Atualiza status visual do Telao imediatamente se mudou
