@@ -90,6 +90,15 @@ def build_index(json_path=None, db_path=None):
     """)
 
     cur.execute("CREATE INDEX idx_wmb_cod_par ON wmb_paragrafos(codigo, paragrafo);")
+    cur.execute("CREATE VIRTUAL TABLE IF NOT EXISTS wmb_vocab USING fts5vocab(wmb_fts, row);")
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS wmb_ia_cache (
+        query_hash TEXT PRIMARY KEY,
+        query_norm TEXT,
+        response_json TEXT,
+        updated_at INTEGER
+    );
+    """)
     cur.execute("INSERT INTO wmb_fts(wmb_fts) VALUES('optimize');")
     conn.commit()
     conn.close()

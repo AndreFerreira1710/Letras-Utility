@@ -728,6 +728,12 @@ type
     FPreviewMsgId: Integer;
     FBtnLowerThirdOvl3: TWebButton;
     FBtnAddAgenda: TWebButton;
+    FBtnSplitDual: TWebButton;
+    FDualAtivo: Boolean;
+    FDualEsqRef: string;
+    FDualEsqTipo: string;
+    FDualEsqSub: string;
+    FDualEsqTexto: string;
 
 
 
@@ -749,6 +755,11 @@ type
 
     FProgTexto: string;
     FProgMsgId: Integer;
+    FProgDualAtivo: Boolean;
+    FProgDualEsqRef: string;
+    FProgDualEsqTipo: string;
+    FProgDualEsqSub: string;
+    FProgDualEsqTexto: string;
 
 
 
@@ -829,6 +840,12 @@ type
       ACapitulo, AVersiculo: Integer; const ATexto: string;
 
       ABlackout, AModoEspera: Boolean);
+    procedure RenderizarSlideDualCompare(ABmp: TBitmap; AW, AH: Integer;
+      const AEsqRef, AEsqTipo, AEsqSub, AEsqTexto,
+            ADirRef, ADirTipo, ADirSub, ADirTexto: string;
+      ABlackout: Boolean);
+    procedure btnSplitDualClick(Sender: TObject);
+    procedure AtualizarBotaoSplitDual;
 
     procedure ExecutarBuscaRapida(AProjetarImediato: Boolean = False);
 
@@ -918,10 +935,10 @@ implementation
 
 uses
 
-  Math, udmDados, uFormExibicao, uFormEditorBiblia, uWebDialog, uAtualizaRelease, uFormSelecaoParagrafosMsg,
+  Math, SyncObjs, udmDados, uFormExibicao, uFormEditorBiblia, uWebDialog, uAtualizaRelease, uFormSelecaoParagrafosMsg,
 
   uFormAguarde, uImportadorMensagens, uVMixContracts, uGtTitler, uTextoUtils, uTransicao,
-  uHistoricoCultoService, uFormAgendaCulto;
+  uHistoricoCultoService, uFormAgendaCulto, uZipWriterNativo;
 
 type
   TWmbIAResultPayload = class
@@ -930,6 +947,263 @@ type
     ErroMsg: string;
   end;
 
+  { Worker Python Persistente (P-02): elimina cold-start do interpretador/SQLite e arquivo .key em disco }
+  TWmbDaemonClient = class
+  private
+    FLock: TCriticalSection;
+    FProcHandle: THandle;
+    FStdinWrite: THandle;
+    FStdoutRead: THandle;
+    FScriptPath: string;
+    function ProcessoVivo: Boolean;
+    procedure EncerrarInterno;
+    function GarantirIniciado(const APyScript: string): Boolean;
+    function JsonEscapeUtf8(const SAnsi: string): string;
+    function LerLinhaStdout(ATimeoutMs: DWORD; out ALine: string): Boolean;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    function Consultar(const APyScript, ATermo, AApiKey, AOutJsonPath: string;
+      ATimeoutMs: DWORD): Boolean;
+    procedure Finalizar;
+  end;
+
+var
+  G_WmbDaemon: TWmbDaemonClient = nil;
+
+function ObterWmbDaemon: TWmbDaemonClient;
+begin
+  if G_WmbDaemon = nil then
+    G_WmbDaemon := TWmbDaemonClient.Create;
+  Result := G_WmbDaemon;
+end;
+
+constructor TWmbDaemonClient.Create;
+begin
+  inherited Create;
+  FLock := TCriticalSection.Create;
+  FProcHandle := 0;
+  FStdinWrite := 0;
+  FStdoutRead := 0;
+  FScriptPath := '';
+end;
+
+destructor TWmbDaemonClient.Destroy;
+begin
+  Finalizar;
+  FreeAndNil(FLock);
+  inherited Destroy;
+end;
+
+function TWmbDaemonClient.ProcessoVivo: Boolean;
+var
+  ExitCode: DWORD;
+begin
+  Result := (FProcHandle <> 0) and GetExitCodeProcess(FProcHandle, ExitCode) and
+            (ExitCode = STILL_ACTIVE);
+end;
+
+procedure TWmbDaemonClient.EncerrarInterno;
+var
+  QuitMsg: string;
+  Written: DWORD;
+begin
+  if FStdinWrite <> 0 then
+  begin
+    QuitMsg := '{"cmd":"quit"}' + #10;
+    WriteFile(FStdinWrite, QuitMsg[1], Length(QuitMsg), Written, nil);
+    CloseHandle(FStdinWrite);
+    FStdinWrite := 0;
+  end;
+  if FStdoutRead <> 0 then
+  begin
+    CloseHandle(FStdoutRead);
+    FStdoutRead := 0;
+  end;
+  if FProcHandle <> 0 then
+  begin
+    if WaitForSingleObject(FProcHandle, 300) = WAIT_TIMEOUT then
+      TerminateProcess(FProcHandle, 0);
+    CloseHandle(FProcHandle);
+    FProcHandle := 0;
+  end;
+end;
+
+procedure TWmbDaemonClient.Finalizar;
+begin
+  if FLock = nil then Exit;
+  FLock.Enter;
+  try
+    EncerrarInterno;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+function TWmbDaemonClient.JsonEscapeUtf8(const SAnsi: string): string;
+var
+  U: string;
+  I: Integer;
+  Ch: Char;
+begin
+  U := AnsiParaUTF8Puro(SAnsi);
+  Result := '';
+  for I := 1 to Length(U) do
+  begin
+    Ch := U[I];
+    case Ch of
+      '\': Result := Result + '\\';
+      '"': Result := Result + '\"';
+      #10: Result := Result + '\n';
+      #13: Result := Result + '\r';
+      #9:  Result := Result + '\t';
+    else
+      if Ord(Ch) >= 32 then
+        Result := Result + Ch;
+    end;
+  end;
+end;
+
+function TWmbDaemonClient.GarantirIniciado(const APyScript: string): Boolean;
+var
+  SA: TSecurityAttributes;
+  hInR, hInW, hOutR, hOutW, hNullErr: THandle;
+  SI: TStartupInfo;
+  PI: TProcessInformation;
+  Cmd: string;
+begin
+  if ProcessoVivo and SameText(FScriptPath, APyScript) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
+  EncerrarInterno;
+  Result := False;
+  if not FileExists(APyScript) then Exit;
+
+  FillChar(SA, SizeOf(SA), 0);
+  SA.nLength := SizeOf(SA);
+  SA.bInheritHandle := True;
+
+  hInR := 0; hInW := 0; hOutR := 0; hOutW := 0;
+  if not CreatePipe(hInR, hInW, @SA, 0) then Exit;
+  if not CreatePipe(hOutR, hOutW, @SA, 0) then
+  begin
+    CloseHandle(hInR); CloseHandle(hInW);
+    Exit;
+  end;
+
+  SetHandleInformation(hInW, HANDLE_FLAG_INHERIT, 0);
+  SetHandleInformation(hOutR, HANDLE_FLAG_INHERIT, 0);
+  hNullErr := CreateFile('NUL', GENERIC_WRITE, FILE_SHARE_READ or FILE_SHARE_WRITE,
+    @SA, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+
+  FillChar(SI, SizeOf(SI), 0);
+  SI.cb := SizeOf(SI);
+  SI.dwFlags := STARTF_USESHOWWINDOW or STARTF_USESTDHANDLES;
+  SI.wShowWindow := SW_HIDE;
+  SI.hStdInput := hInR;
+  SI.hStdOutput := hOutW;
+  if hNullErr <> INVALID_HANDLE_VALUE then
+    SI.hStdError := hNullErr
+  else
+    SI.hStdError := hOutW;
+
+  Cmd := Format('python.exe -u "%s" --daemon', [APyScript]);
+  FillChar(PI, SizeOf(PI), 0);
+  if CreateProcess(nil, PChar(Cmd), nil, nil, True,
+       CREATE_NO_WINDOW or NORMAL_PRIORITY_CLASS, nil,
+       PChar(ExtractFileDir(APyScript)), SI, PI) then
+  begin
+    CloseHandle(hInR);
+    CloseHandle(hOutW);
+    if hNullErr <> INVALID_HANDLE_VALUE then CloseHandle(hNullErr);
+    CloseHandle(PI.hThread);
+    FProcHandle := PI.hProcess;
+    FStdinWrite := hInW;
+    FStdoutRead := hOutR;
+    FScriptPath := APyScript;
+    Result := True;
+  end
+  else
+  begin
+    CloseHandle(hInR); CloseHandle(hInW);
+    CloseHandle(hOutR); CloseHandle(hOutW);
+    if hNullErr <> INVALID_HANDLE_VALUE then CloseHandle(hNullErr);
+  end;
+end;
+
+function TWmbDaemonClient.LerLinhaStdout(ATimeoutMs: DWORD; out ALine: string): Boolean;
+var
+  StartTick: DWORD;
+  Avail, BytesRead: DWORD;
+  Ch: Char;
+begin
+  Result := False;
+  ALine := '';
+  StartTick := GetTickCount;
+  while (GetTickCount - StartTick) < ATimeoutMs do
+  begin
+    if not ProcessoVivo then Exit;
+    Avail := 0;
+    if PeekNamedPipe(FStdoutRead, nil, 0, nil, @Avail, nil) and (Avail > 0) then
+    begin
+      while Avail > 0 do
+      begin
+        BytesRead := 0;
+        if not ReadFile(FStdoutRead, Ch, 1, BytesRead, nil) or (BytesRead = 0) then
+          Exit;
+        if Ch = #10 then
+        begin
+          Result := True;
+          Exit;
+        end
+        else if Ch <> #13 then
+          ALine := ALine + Ch;
+        if not PeekNamedPipe(FStdoutRead, nil, 0, nil, @Avail, nil) then
+          Break;
+      end;
+    end
+    else
+      Sleep(12);
+  end;
+end;
+
+function TWmbDaemonClient.Consultar(const APyScript, ATermo, AApiKey,
+  AOutJsonPath: string; ATimeoutMs: DWORD): Boolean;
+var
+  ReqLine, RespLine: string;
+  Written: DWORD;
+begin
+  Result := False;
+  FLock.Enter;
+  try
+    if not GarantirIniciado(APyScript) then Exit;
+    ReqLine := '{"q":"' + JsonEscapeUtf8(ATermo) +
+               '","api_key":"' + JsonEscapeUtf8(AApiKey) +
+               '","out":"' + JsonEscapeUtf8(AOutJsonPath) + '"}' + #10;
+    Written := 0;
+    if (not WriteFile(FStdinWrite, ReqLine[1], Length(ReqLine), Written, nil)) or
+       (Written = 0) then
+    begin
+      EncerrarInterno;
+      Exit;
+    end;
+    FlushFileBuffers(FStdinWrite);
+
+    if LerLinhaStdout(ATimeoutMs, RespLine) and
+       (Pos('"ok": true', LowerCase(RespLine)) > 0) and
+       FileExists(AOutJsonPath) then
+      Result := True
+    else
+      EncerrarInterno;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+type
   TBuscaWmbIAThread = class(TThread)
   private
     FOwnerWnd: HWND;
@@ -957,13 +1231,13 @@ end;
 
 procedure TBuscaWmbIAThread.Execute;
 var
-  TmpDir, QueryFile, OutJson, KeyFile, CmdLine: string;
-  SLQuery, SLOut, SLKey: TStringList;
+  TmpDir, QueryFile, OutJson, CmdLine, ApiKeyMem: string;
+  SLQuery, SLOut: TStringList;
   SI: TStartupInfo;
   PI: TProcessInformation;
   WaitRes, ElapsedMs: DWORD;
   Payload: TWmbIAResultPayload;
-  ProcAlive: Boolean;
+  ProcAlive, UsouDaemon: Boolean;
 begin
   Payload := TWmbIAResultPayload.Create;
   SetLength(TmpDir, MAX_PATH + 1);
@@ -971,87 +1245,95 @@ begin
   TmpDir := IncludeTrailingPathDelimiter(TmpDir);
   QueryFile := TmpDir + Format('ia_wmb_q_%d_%d.txt', [GetCurrentProcessId, GetTickCount]);
   OutJson := TmpDir + Format('ia_wmb_r_%d_%d.json', [GetCurrentProcessId, GetTickCount]);
-  KeyFile := '';
+  ApiKeyMem := Trim(udmDados.G_GeminiApiKey);
 
   try
     try
-      SLQuery := TStringList.Create;
-      try
-        SLQuery.Text := FTermo;
-        SLQuery.SaveToFile(QueryFile);
-      finally
-        SLQuery.Free;
-      end;
+      { 1. Caminho rapido (P-02): Worker Python persistente sem cold-start e sem gravar .key em disco }
+      UsouDaemon := (not Terminated) and IsWindow(FOwnerWnd) and
+        ObterWmbDaemon.Consultar(FPyScript, FTermo, ApiKeyMem, OutJson, 35000);
 
-      CmdLine := Format('python.exe "%s" -q "%s" -o "%s"', [FPyScript, QueryFile, OutJson]);
-      if Trim(udmDados.G_GeminiApiKey) <> '' then
+      if UsouDaemon and FileExists(OutJson) then
       begin
-        KeyFile := TmpDir + Format('ia_wmb_k_%d_%d.key', [GetCurrentProcessId, GetTickCount]);
-        SLKey := TStringList.Create;
+        SLOut := TStringList.Create;
         try
-          SLKey.Text := Trim(udmDados.G_GeminiApiKey);
-          SLKey.SaveToFile(KeyFile);
+          SLOut.LoadFromFile(OutJson);
+          Payload.JsonStr := SLOut.Text;
         finally
-          SLKey.Free;
+          SLOut.Free;
         end;
-        CmdLine := CmdLine + Format(' --key-file "%s"', [KeyFile]);
-      end;
-      FillChar(SI, SizeOf(SI), 0);
-      SI.cb := SizeOf(SI);
-      SI.dwFlags := STARTF_USESHOWWINDOW;
-      SI.wShowWindow := SW_HIDE;
-
-      if not CreateProcess(nil, PChar(CmdLine), nil, nil, False,
-           CREATE_NO_WINDOW or NORMAL_PRIORITY_CLASS, nil, nil, SI, PI) then
-      begin
-        Payload.ErroMsg := 'N'#227'o foi poss'#237'vel executar o motor Python de pesquisa com IA.';
       end
       else
       begin
+        { 2. Fallback resiliente CLI caso o pipe tenha sido interrompido }
+        SLQuery := TStringList.Create;
         try
-          ElapsedMs := 0;
-          ProcAlive := True;
-          while ProcAlive do
-          begin
-            if Terminated or (not IsWindow(FOwnerWnd)) then
-            begin
-              TerminateProcess(PI.hProcess, 1);
-              Payload.ErroMsg := 'Pesquisa cancelada.';
-              Break;
-            end;
-            WaitRes := WaitForSingleObject(PI.hProcess, 100);
-            if WaitRes <> WAIT_TIMEOUT then
-              ProcAlive := False
-            else
-            begin
-              Inc(ElapsedMs, 100);
-              if ElapsedMs >= 45000 then
-              begin
-                TerminateProcess(PI.hProcess, 1);
-                Payload.ErroMsg := 'Tempo limite excedido na consulta IA.';
-                Break;
-              end;
-            end;
-          end;
+          SLQuery.Text := FTermo;
+          SLQuery.SaveToFile(QueryFile);
         finally
-          CloseHandle(PI.hProcess);
-          CloseHandle(PI.hThread);
+          SLQuery.Free;
         end;
 
-        if Payload.ErroMsg = '' then
+        { gemini_wmb_search.py descriptografa DPAPI diretamente de LetrasConfig.ini via CryptUnprotectData }
+        CmdLine := Format('python.exe "%s" -q "%s" -o "%s"', [FPyScript, QueryFile, OutJson]);
+        FillChar(SI, SizeOf(SI), 0);
+        SI.cb := SizeOf(SI);
+        SI.dwFlags := STARTF_USESHOWWINDOW;
+        SI.wShowWindow := SW_HIDE;
+
+        if not CreateProcess(nil, PChar(CmdLine), nil, nil, False,
+             CREATE_NO_WINDOW or NORMAL_PRIORITY_CLASS, nil,
+             PChar(ExtractFileDir(FPyScript)), SI, PI) then
         begin
-          if FileExists(OutJson) then
-          begin
-            SLOut := TStringList.Create;
-            try
-              SLOut.LoadFromFile(OutJson);
-              Payload.JsonStr := SLOut.Text;
-            finally
-              SLOut.Free;
+          Payload.ErroMsg := 'N'#227'o foi poss'#237'vel executar o motor Python de pesquisa com IA.';
+        end
+        else
+        begin
+          try
+            ElapsedMs := 0;
+            ProcAlive := True;
+            while ProcAlive do
+            begin
+              if Terminated or (not IsWindow(FOwnerWnd)) then
+              begin
+                TerminateProcess(PI.hProcess, 1);
+                Payload.ErroMsg := 'Pesquisa cancelada.';
+                Break;
+              end;
+              WaitRes := WaitForSingleObject(PI.hProcess, 80);
+              if WaitRes <> WAIT_TIMEOUT then
+                ProcAlive := False
+              else
+              begin
+                Inc(ElapsedMs, 80);
+                if ElapsedMs >= 45000 then
+                begin
+                  TerminateProcess(PI.hProcess, 1);
+                  Payload.ErroMsg := 'Tempo limite excedido na consulta IA.';
+                  Break;
+                end;
+              end;
             end;
-          end
-          else
-            Payload.ErroMsg := 'Nenhum resultado retornado pela consulta com IA.';
+          finally
+            CloseHandle(PI.hProcess);
+            CloseHandle(PI.hThread);
+          end;
+
+          if Payload.ErroMsg = '' then
+          begin
+            if FileExists(OutJson) then
+            begin
+              SLOut := TStringList.Create;
+              try
+                SLOut.LoadFromFile(OutJson);
+                Payload.JsonStr := SLOut.Text;
+              finally
+                SLOut.Free;
+              end;
+            end
+            else
+              Payload.ErroMsg := 'Nenhum resultado retornado pela consulta com IA.';
+          end;
         end;
       end;
     except
@@ -1063,8 +1345,6 @@ begin
       SysUtils.DeleteFile(QueryFile);
     if FileExists(OutJson) then
       SysUtils.DeleteFile(OutJson);
-    if (KeyFile <> '') and FileExists(KeyFile) then
-      SysUtils.DeleteFile(KeyFile);
   end;
 
   if IsWindow(FOwnerWnd) then
@@ -1616,7 +1896,7 @@ begin
     FBtnLowerThirdOvl3.Parent := pnlCenterSwitcher;
     FBtnLowerThirdOvl3.ButtonStyle := wbsAmber;
     FBtnLowerThirdOvl3.Caption := 'Lower-Third Ovl 3';
-    FBtnLowerThirdOvl3.Hint := 'Exibe ou alterna o verso/cita��o atual em Lower-Third no Overlay 3 (vMix)';
+    FBtnLowerThirdOvl3.Hint := 'Exibe ou alterna o verso/cita??????o atual em Lower-Third no Overlay 3 (vMix)';
     FBtnLowerThirdOvl3.ShowHint := True;
     FBtnLowerThirdOvl3.OnClick := btnLowerThirdOvl3Click;
     if chkSincronizarTelao <> nil then
@@ -1633,6 +1913,19 @@ begin
     FBtnAddAgenda.ShowHint := True;
     FBtnAddAgenda.OnClick := btnAddAgendaClick;
   end;
+  if (pnlCenterSwitcher <> nil) and (FBtnSplitDual = nil) then
+  begin
+    FBtnSplitDual := TWebButton.Create(Self);
+    FBtnSplitDual.Name := 'btnSplitDual';
+    FBtnSplitDual.Parent := pnlCenterSwitcher;
+    FBtnSplitDual.ButtonStyle := wbsSky;
+    FBtnSplitDual.Caption := 'Split Dual [F8]';
+    FBtnSplitDual.Hint := 'Fixa a Escritura/Mensagem atual na coluna esquerda para compara'#231#227'o 16:9 lado a lado (B'#237'blia + WMB / PT-EN)';
+    FBtnSplitDual.ShowHint := True;
+    FBtnSplitDual.OnClick := btnSplitDualClick;
+  end;
+  FDualAtivo := False;
+  FProgDualAtivo := False;
   AjustarSwitcherStudio;
 
 end;
@@ -2364,6 +2657,17 @@ begin
     if btnFixarFila <> nil then
       FBtnAddAgenda.Font.Assign(btnFixarFila.Font);
     NextTop := FBtnAddAgenda.Top + FBtnAddAgenda.Height + GapY;
+  end;
+
+  if FBtnSplitDual <> nil then
+  begin
+    BtnH := MulDiv(28, Screen.PixelsPerInch, 96);
+    if (btnFixarFila <> nil) and (btnFixarFila.Height > BtnH) then
+      BtnH := btnFixarFila.Height;
+    FBtnSplitDual.SetBounds(PadX, NextTop, BtnW, BtnH);
+    if btnFixarFila <> nil then
+      FBtnSplitDual.Font.Assign(btnFixarFila.Font);
+    NextTop := FBtnSplitDual.Top + FBtnSplitDual.Height + GapY;
   end;
 
   if lblAtalhosHint <> nil then
@@ -3241,6 +3545,285 @@ begin
 
 end;
 
+procedure DrawWideTextAutoFit(ACanvas: TCanvas; const ARect: TRect;
+  const ATextoAnsi, AFontName: string; AMaxPt, AMinPt: Integer;
+  ACorTexto: TColor; AFlags: UINT; ABold: Boolean = True);
+var
+  WLen, Pt, BoxW, BoxH, CalcH: Integer;
+  WStr: WideString;
+  CalcR: TRect;
+begin
+  if (ACanvas = nil) or (Trim(ATextoAnsi) = '') then Exit;
+  BoxW := Max(20, ARect.Right - ARect.Left);
+  BoxH := Max(20, ARect.Bottom - ARect.Top);
+
+  WLen := MultiByteToWideChar(1252, 0, PChar(ATextoAnsi), Length(ATextoAnsi), nil, 0);
+  if WLen <= 0 then Exit;
+  SetLength(WStr, WLen);
+  MultiByteToWideChar(1252, 0, PChar(ATextoAnsi), Length(ATextoAnsi), PWideChar(WStr), WLen);
+
+  ACanvas.Font.Name := AFontName;
+  if ABold then
+    ACanvas.Font.Style := [fsBold]
+  else
+    ACanvas.Font.Style := [];
+  ACanvas.Font.Color := ACorTexto;
+  ACanvas.Brush.Style := bsClear;
+
+  Pt := AMaxPt;
+  while Pt > AMinPt do
+  begin
+    ACanvas.Font.Height := -Pt;
+    CalcR := Classes.Rect(0, 0, BoxW, 0);
+    DrawTextW(ACanvas.Handle, PWideChar(WStr), WLen, CalcR,
+      DT_CALCRECT or DT_WORDBREAK or DT_NOPREFIX);
+    CalcH := CalcR.Bottom - CalcR.Top;
+    if (CalcH <= BoxH) and ((CalcR.Right - CalcR.Left) <= BoxW + 4) then
+      Break;
+    Dec(Pt, Max(1, Pt div 14));
+  end;
+  if Pt < AMinPt then
+    ACanvas.Font.Height := -AMinPt;
+
+  CalcR := ARect;
+  DrawTextW(ACanvas.Handle, PWideChar(WStr), WLen, CalcR,
+    AFlags or DT_WORDBREAK or DT_NOPREFIX);
+end;
+
+function ExtrairTermosComunsDual(const ATexto1, ATexto2: string): string;
+var
+  L1, L2, Comuns: TStringList;
+  N1, N2, W: string;
+  I, Ini: Integer;
+
+  procedure TokenizarNorm(const S: string; AOut: TStringList);
+  var
+    K: Integer;
+    Tok: string;
+  begin
+    Ini := 0;
+    for K := 1 to Length(S) + 1 do
+    begin
+      if (K > Length(S)) or (not (S[K] in ['a'..'z', '0'..'9'])) then
+      begin
+        if Ini > 0 then
+        begin
+          Tok := Copy(S, Ini, K - Ini);
+          if (Length(Tok) >= 4) and
+             (Pos('|' + Tok + '|', '|para|como|mais|pelo|pela|seus|suas|este|esta|isso|tudo|onde|quando|porque|disse|entao|sobre|entre|todos|todas|aquela|aquele|mesmo|tambem|deus|senhor|') = 0) then
+            AOut.Add(Tok);
+          Ini := 0;
+        end;
+      end
+      else if Ini = 0 then
+        Ini := K;
+    end;
+  end;
+
+begin
+  Result := '';
+  L1 := TStringList.Create;
+  L2 := TStringList.Create;
+  Comuns := TStringList.Create;
+  try
+    L1.Sorted := True; L1.Duplicates := dupIgnore;
+    L2.Sorted := True; L2.Duplicates := dupIgnore;
+    Comuns.Sorted := True; Comuns.Duplicates := dupIgnore;
+
+    N1 := LowerCase(uTextoUtils.RemoverAcentos(ATexto1));
+    N2 := LowerCase(uTextoUtils.RemoverAcentos(ATexto2));
+    TokenizarNorm(N1, L1);
+    TokenizarNorm(N2, L2);
+
+    for I := 0 to L1.Count - 1 do
+    begin
+      W := L1[I];
+      if L2.IndexOf(W) >= 0 then
+      begin
+        Comuns.Add(W);
+        if Comuns.Count >= 5 then Break;
+      end;
+    end;
+
+    for I := 0 to Comuns.Count - 1 do
+    begin
+      if Result = '' then Result := Comuns[I]
+      else Result := Result + '  ' + #149 + '  ' + Comuns[I];
+    end;
+  finally
+    Comuns.Free;
+    L2.Free;
+    L1.Free;
+  end;
+end;
+
+procedure TFormBibliaMens.RenderizarSlideDualCompare(ABmp: TBitmap; AW, AH: Integer;
+  const AEsqRef, AEsqTipo, AEsqSub, AEsqTexto,
+        ADirRef, ADirTipo, ADirSub, ADirTexto: string;
+  ABlackout: Boolean);
+var
+  C: TCanvas;
+  Y, R1, G1, B1, R2, G2, B2, CurR, CurG, CurB: Integer;
+  PadX, PadTop, PadBot, GapX, LeftW, RightW, CardH, Rad, HdrH, FtrH, InnerPad: Integer;
+  CardL, CardR, BadgeL, BadgeR, BodyL, BodyR, RefL, RefR, FooterR: TRect;
+  BadgeEsqTxt, BadgeDirTxt, FontSans, Correlatos, FooterStr: string;
+begin
+  if ABmp = nil then Exit;
+  AW := Max(320, AW);
+  AH := Max(180, AH);
+  ABmp.PixelFormat := pf24bit;
+  ABmp.Width := AW;
+  ABmp.Height := AH;
+  C := ABmp.Canvas;
+
+  if ABlackout then
+  begin
+    C.Brush.Color := clBlack;
+    C.Brush.Style := bsSolid;
+    C.FillRect(Classes.Rect(0, 0, AW, AH));
+    Exit;
+  end;
+
+  R1 := 8;  G1 := 16; B1 := 32;
+  R2 := 3;  G2 := 7;  B2 := 16;
+  for Y := 0 to AH - 1 do
+  begin
+    CurR := R1 + ((R2 - R1) * Y) div Max(1, AH - 1);
+    CurG := G1 + ((G2 - G1) * Y) div Max(1, AH - 1);
+    CurB := B1 + ((B2 - B1) * Y) div Max(1, AH - 1);
+    C.Pen.Color := RGB(CurR, CurG, CurB);
+    C.MoveTo(0, Y);
+    C.LineTo(AW, Y);
+  end;
+
+  FontSans := ObterNomeFonte;
+  PadX := Max(10, Round(AW * 0.032));
+  PadTop := Max(10, Round(AH * 0.055));
+  Correlatos := ExtrairTermosComunsDual(AEsqTexto, ADirTexto);
+  if Correlatos <> '' then
+    PadBot := Max(18, Round(AH * 0.095))
+  else
+    PadBot := Max(10, Round(AH * 0.055));
+
+  GapX := Max(8, Round(AW * 0.022));
+  LeftW := Round((AW - (PadX * 2) - GapX) * 0.46);
+  RightW := (AW - (PadX * 2) - GapX) - LeftW;
+  CardH := AH - PadTop - PadBot;
+  Rad := Max(8, Round(AH * 0.022));
+  InnerPad := Max(8, Round(AW * 0.018));
+  HdrH := Max(20, Round(AH * 0.062));
+  FtrH := Max(22, Round(AH * 0.075));
+
+  CardL := Classes.Rect(PadX, PadTop, PadX + LeftW, PadTop + CardH);
+  CardR := Classes.Rect(CardL.Right + GapX, PadTop, CardL.Right + GapX + RightW, PadTop + CardH);
+
+  DrawSmoothRoundRect(C, CardL, Rad, RGB(14, 25, 47), RGB(56, 189, 248), Max(1, Round(AH / 420)));
+  DrawSmoothRoundRect(C, CardR, Rad, RGB(19, 24, 42), RGB(245, 158, 11), Max(1, Round(AH / 420)));
+
+  if Pos('WMB', UpperCase(AEsqTipo)) > 0 then
+    BadgeEsqTxt := 'MENSAGEM FIXADA  ' + #149 + '  ' + AEsqTipo
+  else
+    BadgeEsqTxt := 'ESCRITURA FIXADA (ARC)';
+
+  if Pos('WMB', UpperCase(ADirTipo)) > 0 then
+    BadgeDirTxt := 'MENSAGEM AO VIVO  ' + #149 + '  ' + ADirTipo
+  else
+    BadgeDirTxt := 'ESCRITURA EM COMPARA'#199#195'O (ARC)';
+
+  BadgeL := Classes.Rect(CardL.Left + InnerPad, CardL.Top + InnerPad div 2,
+    CardL.Right - InnerPad, CardL.Top + HdrH + (InnerPad div 2));
+  BadgeR := Classes.Rect(CardR.Left + InnerPad, CardR.Top + InnerPad div 2,
+    CardR.Right - InnerPad, CardR.Top + HdrH + (InnerPad div 2));
+
+  DrawWideTextAutoFit(C, BadgeL, BadgeEsqTxt, FontSans,
+    Max(10, Round(AH * 0.023)), 8, RGB(56, 189, 248), DT_LEFT or DT_VCENTER or DT_SINGLELINE, True);
+  DrawWideTextAutoFit(C, BadgeR, BadgeDirTxt, FontSans,
+    Max(10, Round(AH * 0.023)), 8, RGB(251, 191, 36), DT_LEFT or DT_VCENTER or DT_SINGLELINE, True);
+
+  C.Pen.Color := RGB(30, 58, 95);
+  C.MoveTo(CardL.Left + InnerPad, BadgeL.Bottom + 2);
+  C.LineTo(CardL.Right - InnerPad, BadgeL.Bottom + 2);
+  C.Pen.Color := RGB(92, 64, 18);
+  C.MoveTo(CardR.Left + InnerPad, BadgeR.Bottom + 2);
+  C.LineTo(CardR.Right - InnerPad, BadgeR.Bottom + 2);
+
+  RefL := Classes.Rect(CardL.Left + InnerPad, CardL.Bottom - FtrH - (InnerPad div 2),
+    CardL.Right - InnerPad, CardL.Bottom - (InnerPad div 2));
+  RefR := Classes.Rect(CardR.Left + InnerPad, CardR.Bottom - FtrH - (InnerPad div 2),
+    CardR.Right - InnerPad, CardR.Bottom - (InnerPad div 2));
+
+  BodyL := Classes.Rect(CardL.Left + InnerPad, BadgeL.Bottom + Max(6, InnerPad div 2),
+    CardL.Right - InnerPad, RefL.Top - Max(6, InnerPad div 2));
+  BodyR := Classes.Rect(CardR.Left + InnerPad, BadgeR.Bottom + Max(6, InnerPad div 2),
+    CardR.Right - InnerPad, RefR.Top - Max(6, InnerPad div 2));
+
+  DrawWideTextAutoFit(C, BodyL, '"' + Trim(AEsqTexto) + '"', FontSans,
+    Max(13, Round(AH * 0.044)), Max(9, Round(AH * 0.017)),
+    RGB(248, 250, 252), DT_LEFT, True);
+
+  DrawWideTextAutoFit(C, BodyR, '"' + Trim(ADirTexto) + '"', FontSans,
+    Max(13, Round(AH * 0.044)), Max(9, Round(AH * 0.017)),
+    RGB(254, 249, 195), DT_LEFT, False);
+
+  DrawWideTextAutoFit(C, RefL, AEsqRef, FontSans,
+    Max(11, Round(AH * 0.028)), 8, RGB(125, 211, 252), DT_LEFT or DT_VCENTER or DT_SINGLELINE, True);
+  DrawWideTextAutoFit(C, RefR, ADirRef, FontSans,
+    Max(11, Round(AH * 0.028)), 8, RGB(252, 211, 77), DT_LEFT or DT_VCENTER or DT_SINGLELINE, True);
+
+  if Correlatos <> '' then
+  begin
+    FooterR := Classes.Rect(PadX, CardL.Bottom + 4, AW - PadX, AH - 4);
+    FooterStr := 'CONEX'#195'O TEXTUAL:  ' + UpperCase(Correlatos);
+    DrawWideTextAutoFit(C, FooterR, FooterStr, FontSans,
+      Max(9, Round(AH * 0.020)), 8, RGB(148, 163, 184), DT_CENTER or DT_VCENTER or DT_SINGLELINE, True);
+  end;
+end;
+
+procedure TFormBibliaMens.AtualizarBotaoSplitDual;
+begin
+  if FBtnSplitDual = nil then Exit;
+  if FDualAtivo then
+  begin
+    FBtnSplitDual.ButtonStyle := wbsSuccess;
+    FBtnSplitDual.Caption := 'Limpar Split [F8]';
+  end
+  else
+  begin
+    FBtnSplitDual.ButtonStyle := wbsSky;
+    FBtnSplitDual.Caption := 'Split Dual [F8]';
+  end;
+end;
+
+procedure TFormBibliaMens.btnSplitDualClick(Sender: TObject);
+begin
+  if FDualAtivo then
+  begin
+    FDualAtivo := False;
+    FDualEsqRef := '';
+    FDualEsqTipo := '';
+    FDualEsqSub := '';
+    FDualEsqTexto := '';
+    AtualizarBotaoSplitDual;
+    AtualizarMonitorPreview;
+    Exit;
+  end;
+
+  if Trim(FPreviewTexto) = '' then
+  begin
+    WebAlerta('Selecione primeiro um vers'#237'culo ou par'#225'grafo para fixar na coluna esquerda do Split 16:9.',
+      'Preview Vazio', wdkInfo);
+    Exit;
+  end;
+
+  FDualAtivo := True;
+  FDualEsqRef := FPreviewRef;
+  FDualEsqTipo := FPreviewTestamento;
+  FDualEsqSub := FPreviewNomeLivro;
+  FDualEsqTexto := FPreviewTexto;
+  AtualizarBotaoSplitDual;
+  AtualizarMonitorPreview;
+end;
+
 
 
 procedure TFormBibliaMens.AtualizarMonitorPreview;
@@ -3253,34 +3836,27 @@ begin
 
   if (imgPreview = nil) or (pnlBoxPreview = nil) then Exit;
 
-
-
-  if Pos('WMB', UpperCase(FPreviewTestamento)) = 1 then
-
+  if FDualAtivo then
+    lblInfoPreview.Caption := Format('SPLIT 16:9: [%s]  x  [%s]', [FDualEsqRef, FPreviewRef])
+  else if Pos('WMB', UpperCase(FPreviewTestamento)) = 1 then
     lblInfoPreview.Caption := Format('Selecionado: %s [Mensagem WMB]', [FPreviewRef])
-
   else
-
     lblInfoPreview.Caption := Format('Selecionado: %s (ARC)', [FPreviewRef]);
 
-
-
   Bmp := TBitmap.Create;
-
   try
-
-    RenderizarSlideBiblia(Bmp, Max(320, imgPreview.Width), Max(150, imgPreview.Height),
-
-      FPreviewRef, FPreviewTestamento, FPreviewNomeLivro,
-
-      FPreviewCapitulo, FPreviewVersiculo, FPreviewTexto, False, False);
+    if FDualAtivo then
+      RenderizarSlideDualCompare(Bmp, Max(320, imgPreview.Width), Max(150, imgPreview.Height),
+        FDualEsqRef, FDualEsqTipo, FDualEsqSub, FDualEsqTexto,
+        FPreviewRef, FPreviewTestamento, FPreviewNomeLivro, FPreviewTexto, False)
+    else
+      RenderizarSlideBiblia(Bmp, Max(320, imgPreview.Width), Max(150, imgPreview.Height),
+        FPreviewRef, FPreviewTestamento, FPreviewNomeLivro,
+        FPreviewCapitulo, FPreviewVersiculo, FPreviewTexto, False, False);
 
     imgPreview.Picture.Bitmap.Assign(Bmp);
-
   finally
-
     Bmp.Free;
-
   end;
 
 end;
@@ -3333,6 +3909,14 @@ begin
 
     end
 
+    else if FProgDualAtivo then
+    begin
+      lblInfoProgram.Caption := Format('NO AR SPLIT 16:9: %s  x  %s', [FProgDualEsqRef, FProgRef]);
+      lblInfoProgram.Font.Color := CLR_PERIGO;
+      RenderizarSlideDualCompare(Bmp, Max(320, imgProgram.Width), Max(150, imgProgram.Height),
+        FProgDualEsqRef, FProgDualEsqTipo, FProgDualEsqSub, FProgDualEsqTexto,
+        FProgRef, FProgTestamento, FProgNomeLivro, FProgTexto, False);
+    end
     else
 
     begin
@@ -3399,6 +3983,14 @@ begin
   FProgVersiculo := FPreviewVersiculo;
   FProgTexto := FPreviewTexto;
   FProgMsgId := FPreviewMsgId;
+  FProgDualAtivo := FDualAtivo;
+  if FDualAtivo then
+  begin
+    FProgDualEsqRef := FDualEsqRef;
+    FProgDualEsqTipo := FDualEsqTipo;
+    FProgDualEsqSub := FDualEsqSub;
+    FProgDualEsqTexto := FDualEsqTexto;
+  end;
 
   if (Pos('WMB', UpperCase(FProgTestamento)) > 0) or
      ((pgcBibliaMens <> nil) and
@@ -3422,12 +4014,14 @@ begin
   BmpTelao := TBitmap.Create;
 
   try
-
-    RenderizarSlideBiblia(BmpTelao, FormExibicao.MonitorWidth, FormExibicao.MonitorHeight,
-
-      FProgRef, FProgTestamento, FProgNomeLivro, FProgCapitulo, FProgVersiculo,
-
-      FProgTexto, False, False);
+    if FProgDualAtivo then
+      RenderizarSlideDualCompare(BmpTelao, FormExibicao.MonitorWidth, FormExibicao.MonitorHeight,
+        FProgDualEsqRef, FProgDualEsqTipo, FProgDualEsqSub, FProgDualEsqTexto,
+        FProgRef, FProgTestamento, FProgNomeLivro, FProgTexto, False)
+    else
+      RenderizarSlideBiblia(BmpTelao, FormExibicao.MonitorWidth, FormExibicao.MonitorHeight,
+        FProgRef, FProgTestamento, FProgNomeLivro, FProgCapitulo, FProgVersiculo,
+        FProgTexto, False, False);
 
     ProjetarBitmapTelaoSuave(BmpTelao, AAtivarJanelaTelao);
 
@@ -3864,6 +4458,11 @@ begin
 
     ProjetarPreviewAtual(False);
 
+  end
+  else if (Key = VK_F8) or ((ssCtrl in Shift) and (Key = Ord('D'))) then
+  begin
+    Key := 0;
+    btnSplitDualClick(Self);
   end
 
   else if Key = VK_ESCAPE then
@@ -5198,11 +5797,11 @@ begin
 
       WebSucesso(Format('Acervo importado com sucesso!'#13#10#13#10 +
 
-        'Total de Serm�es gravados: %d'#13#10 +
+        'Total de Serm???es gravados: %d'#13#10 +
 
-        'Total de Par�grafos gravados: %d', [TotalM, TotalP]),
+        'Total de Par???grafos gravados: %d', [TotalM, TotalP]),
 
-        'Importa��o Conclu�da');
+        'Importa??????o Conclu???da');
 
       CarregarCatalogoMensagens;
 
@@ -7970,11 +8569,20 @@ begin
     Kind := gtkVersiculo;
 
   Payload := DefaultGtTitlePayload(Kind);
-  if Trim(FPreviewRef) <> '' then
-    Payload.Headline := Trim(FPreviewRef)
+  if FDualAtivo and (Trim(FDualEsqRef) <> '') then
+  begin
+    Payload.Headline := Trim(FDualEsqRef) + '   |   ' + Trim(FPreviewRef);
+    Payload.Subhead := Copy(StringReplace(Trim(FDualEsqTexto), #13#10, ' ', [rfReplaceAll]), 1, 120) +
+      '  //  ' + Copy(StringReplace(Trim(FPreviewTexto), #13#10, ' ', [rfReplaceAll]), 1, 120);
+  end
   else
-    Payload.Headline := Trim(FPreviewNomeLivro);
-  Payload.Subhead := StringReplace(Trim(FPreviewTexto), #13#10, ' ', [rfReplaceAll]);
+  begin
+    if Trim(FPreviewRef) <> '' then
+      Payload.Headline := Trim(FPreviewRef)
+    else
+      Payload.Headline := Trim(FPreviewNomeLivro);
+    Payload.Subhead := StringReplace(Trim(FPreviewTexto), #13#10, ' ', [rfReplaceAll]);
+  end;
 
   MonIdx := cboMonitores.ItemIndex;
   if MonIdx < 0 then MonIdx := ProjectionManager.ObterMonitorProgram;
@@ -8139,9 +8747,18 @@ begin
   begin
     pnlStudioDeck.Show;
     btnEscondeProjetor.Caption := 'Esconder Projetor';
-    btnEscondeProjetor.IconKind := wikArrowUp;
+    btnEscondeProjetor.IconKind := wikArrowUp;
     AjustarLayoutStudio;
   end;
 end;
+
+initialization
+
+finalization
+  if G_WmbDaemon <> nil then
+  begin
+    G_WmbDaemon.Finalizar;
+    FreeAndNil(G_WmbDaemon);
+  end;
 
 end.

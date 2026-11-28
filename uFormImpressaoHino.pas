@@ -96,7 +96,7 @@ var
 implementation
 
 uses
-  ShellAPI, udmDados, uFormAguarde, uWebDialog, uAbas;
+  ShellAPI, udmDados, uFormAguarde, uWebDialog, uAbas, uZipWriterNativo;
 
 {$R *.dfm}
 
@@ -275,17 +275,12 @@ end;
 
 procedure TFormImpressaoHino.ProcessarExtracaoDocx;
 var
-  Script, Modelo, TmpDir, TmpTxt, TmpDocx, TmpEntrada, TituloCompleto, PptxFinal: string;
-  Cmd: string;
-  SI: TStartupInfo;
-  PI: TProcessInformation;
-  LinhasArq: TStringList;
+  Modelo, TmpDir, TmpDocx, TituloCompleto, PptxFinal, ErroDocx: string;
+  LinhasMem: TStringList;
   I: Integer;
   BlocoAtual: TBlocoHino;
   Linha: string;
-  StartTick: Cardinal;
 begin
-  Script := ResolverArquivoRecurso('gerar_docx_hino.ps1');
   Modelo := ResolverArquivoRecurso('HINOS_IMPRESSOS\Modelo Hinos Impressos.docx');
 
   TituloCompleto := FNumero;
@@ -311,111 +306,46 @@ begin
   SetLength(TmpDir, MAX_PATH + 1);
   SetLength(TmpDir, GetTempPath(MAX_PATH, PChar(TmpDir)));
   TmpDir := IncludeTrailingPathDelimiter(TmpDir);
-
-  TmpTxt := TmpDir + Format('hino_imp_%d_%d_%d.txt', [FIdHino, GetCurrentProcessId, GetTickCount]);
   TmpDocx := TmpDir + Format('hino_imp_%d_%d_%d.docx', [FIdHino, GetCurrentProcessId, GetTickCount]);
-  TmpEntrada := TmpDir + Format('hino_raw_%d_%d_%d.txt', [FIdHino, GetCurrentProcessId, GetTickCount]);
 
-  if FileExists(Script) and FileExists(Modelo) then
-  begin
-    FCaminhoDocxTemp := TmpDocx;
-    LinhasArq := TStringList.Create;
-    try
-      LinhasArq.Text := FLetraTexto;
-      LinhasArq.SaveToFile(TmpEntrada);
-    finally
-      LinhasArq.Free;
-    end;
-
-    Cmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + SanitizarArgPS(Script) + '"' +
-           ' -Modelo "' + SanitizarArgPS(Modelo) + '"' +
-           ' -Titulo "' + SanitizarArgPS(TituloCompleto) + '"' +
-           ' -SaidaDocx "' + SanitizarArgPS(TmpDocx) + '"' +
-           ' -SaidaTxt "' + SanitizarArgPS(TmpTxt) + '"';
-
-    if (PptxFinal <> '') and FileExists(PptxFinal) then
-      Cmd := Cmd + ' -Pptx "' + SanitizarArgPS(PptxFinal) + '"';
-    if FileExists(TmpEntrada) then
-      Cmd := Cmd + ' -TextoEntrada "' + SanitizarArgPS(TmpEntrada) + '"';
-
-    FillChar(SI, SizeOf(SI), 0);
-    SI.cb := SizeOf(SI);
-    SI.dwFlags := STARTF_USESHOWWINDOW;
-    SI.wShowWindow := SW_HIDE;
-
-    ExibirAguarde(True, 'Formatando Letra do Hino...',
-      'Montando estrofes e identificando coros para impress'#227'o...');
-    try
-      if CreateProcess(nil, PChar(Cmd), nil, nil, False, CREATE_NO_WINDOW, nil, nil, SI, PI) then
-      begin
-        try
-          StartTick := GetTickCount;
-          while WaitForSingleObject(PI.hProcess, 35) = WAIT_TIMEOUT do
-          begin
-            if Application.Terminated or (csDestroying in ComponentState) or
-               (GetTickCount - StartTick >= 45000) then
-            begin
-              TerminateProcess(PI.hProcess, 1);
-              Break;
-            end;
-            if FormAguarde <> nil then
-              FormAguarde.AvancarAnimacao
-            else
-              Application.ProcessMessages;
-          end;
-        finally
-          CloseHandle(PI.hProcess);
-          CloseHandle(PI.hThread);
-        end;
-      end;
-    finally
-      ExibirAguarde(False);
-      if (TmpEntrada <> '') and FileExists(TmpEntrada) then
-        SysUtils.DeleteFile(TmpEntrada);
-    end;
-  end;
-
-  // Carrega FBlocos a partir do arquivo TmpTxt
   for I := 0 to FBlocos.Count - 1 do
     TBlocoHino(FBlocos[I]).Free;
   FBlocos.Clear;
 
+  LinhasMem := TStringList.Create;
   try
-    if FileExists(TmpTxt) then
-    begin
-      LinhasArq := TStringList.Create;
-      try
-        LinhasArq.LoadFromFile(TmpTxt);
-        BlocoAtual := nil;
-        for I := 0 to LinhasArq.Count - 1 do
-        begin
-          Linha := Trim(LinhasArq[I]);
-          if Linha = '' then Continue;
-          if SameText(Copy(Linha, 1, 7), 'TITULO=') then
-            Continue;
+    if FileExists(Modelo) then
+      FCaminhoDocxTemp := TmpDocx;
 
-          if (Linha = '[CORO]') or (Linha = '[ESTROFE]') then
-          begin
-            BlocoAtual := TBlocoHino.Create;
-            BlocoAtual.IsCoro := (Linha = '[CORO]');
-            FBlocos.Add(BlocoAtual);
-          end
-          else if Linha = '---' then
-          begin
-            BlocoAtual := nil;
-          end
-          else if BlocoAtual <> nil then
-          begin
-            BlocoAtual.Linhas.Add(LinhasArq[I]);
-          end;
+    if ExtrairBlocosEGerarDocxHinoNativo(Modelo, TituloCompleto, PptxFinal,
+         FLetraTexto, FCaminhoDocxTemp, LinhasMem, ErroDocx) then
+    begin
+      BlocoAtual := nil;
+      for I := 0 to LinhasMem.Count - 1 do
+      begin
+        Linha := Trim(LinhasMem[I]);
+        if Linha = '' then Continue;
+        if SameText(Copy(Linha, 1, 7), 'TITULO=') then
+          Continue;
+
+        if (Linha = '[CORO]') or (Linha = '[ESTROFE]') then
+        begin
+          BlocoAtual := TBlocoHino.Create;
+          BlocoAtual.IsCoro := (Linha = '[CORO]');
+          FBlocos.Add(BlocoAtual);
+        end
+        else if Linha = '---' then
+        begin
+          BlocoAtual := nil;
+        end
+        else if BlocoAtual <> nil then
+        begin
+          BlocoAtual.Linhas.Add(LinhasMem[I]);
         end;
-      finally
-        LinhasArq.Free;
       end;
     end;
   finally
-    if (TmpTxt <> '') and FileExists(TmpTxt) then
-      SysUtils.DeleteFile(TmpTxt);
+    LinhasMem.Free;
   end;
 
   // Se nao gerou blocos, cria bloco fallback da letra
