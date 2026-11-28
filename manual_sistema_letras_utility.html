@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manual Completo do Sistema — Letras Utility</title>
+<style>
+:root {
+  --bg: #f1f5f9;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --muted: #475569;
+  --primary: #1e3a8a;
+  --accent: #2563eb;
+  --gold: #d97706;
+  --green: #15803d;
+  --red: #b91c1c;
+  --sidebar-bg: #0b1220;
+  --sidebar-text: #e2e8f0;
+  --code-bg: #eef2ff;
+  --code-fg: #1e3a8a;
+  --shadow: 0 4px 18px rgba(15,23,42,.06);
+}
+html[data-theme="dark"] {
+  --bg: #070b14;
+  --surface: #0f172a;
+  --surface-2: #162033;
+  --border: #24324a;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --primary: #60a5fa;
+  --accent: #3b82f6;
+  --gold: #fbbf24;
+  --green: #4ade80;
+  --red: #f87171;
+  --sidebar-bg: #050912;
+  --sidebar-text: #e2e8f0;
+  --code-bg: #1e293b;
+  --code-fg: #93c5fd;
+  --shadow: 0 6px 24px rgba(0,0,0,.45);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.55;
+  display: flex;
+  min-height: 100vh;
+}
+/* Sidebar */
+.sidebar {
+  width: 288px;
+  flex: 0 0 288px;
+  background: var(--sidebar-bg);
+  color: var(--sidebar-text);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 18px 14px 28px;
+  border-right: 1px solid #1e293b;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 6px 12px;
+  border-bottom: 1px solid #1e293b;
+}
+.brand img {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: #fff;
+  padding: 2px;
+  object-fit: contain;
+}
+.brand-title { font-size: 14px; font-weight: 800; letter-spacing: .3px; color: #fff; }
+.brand-sub { font-size: 11px; color: #93c5fd; }
+.nav-group-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #64748b;
+  font-weight: 700;
+  padding: 4px 8px 0;
+}
+.nav-list { display: flex; flex-direction: column; gap: 3px; }
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: #cbd5e1;
+  text-decoration: none;
+  font-size: 12.6px;
+  font-weight: 500;
+  transition: background .15s, color .15s;
+}
+.nav-item:hover, .nav-item.active {
+  background: rgba(59,130,246,.18);
+  color: #fff;
+}
+.nav-item.active {
+  background: #1d4ed8;
+  font-weight: 700;
+}
+.nav-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(255,255,255,.1);
+  font-size: 11px;
+  font-weight: 700;
+}
+/* Main Area */
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  box-shadow: 0 2px 10px rgba(0,0,0,.04);
+}
+.search-wrap {
+  flex: 1;
+  max-width: 540px;
+  position: relative;
+}
+.search-wrap input {
+  width: 100%;
+  padding: 9px 76px 9px 14px;
+  border-radius: 9px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13.5px;
+  outline: none;
+}
+.search-wrap input:focus { border-color: var(--accent); }
+.search-hint {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--muted);
+}
+.top-actions { display: flex; gap: 8px; align-items: center; }
+.btn {
+  padding: 8px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn:hover { border-color: var(--accent); }
+.btn-primary {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+.content {
+  max-width: 1060px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 24px 28px 60px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+/* Hero */
+.hero {
+  background: linear-gradient(135deg, #0b1220 0%, #1e3a8a 65%, #1d4ed8 100%);
+  color: #fff;
+  padding: 28px;
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 22px;
+}
+.hero-badge {
+  display: inline-block;
+  background: #d97706;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 11px;
+  border-radius: 99px;
+  letter-spacing: .7px;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.hero h1 { margin: 0 0 8px; font-size: 26px; line-height: 1.2; }
+.hero p { margin: 0; color: #dbeafe; font-size: 14px; max-width: 680px; }
+.hero-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  min-width: 240px;
+}
+.stat-box {
+  background: rgba(255,255,255,.11);
+  border: 1px solid rgba(255,255,255,.18);
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.stat-val { font-size: 18px; font-weight: 800; color: #fff; }
+.stat-lbl { font-size: 11px; color: #bfdbfe; }
+/* Overview grid */
+.ov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+.ov-card {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 15px;
+  box-shadow: var(--shadow);
+  transition: transform .15s, border-color .15s;
+}
+.ov-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+.ov-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.ov-num { font-size: 11px; font-weight: 800; color: var(--accent); text-transform: uppercase; }
+.ov-badge { font-size: 10.5px; padding: 2px 8px; border-radius: 99px; background: var(--code-bg); color: var(--code-fg); font-weight: 700; }
+.ov-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+.ov-desc { font-size: 12.5px; color: var(--muted); }
+/* Module Sections */
+.module-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 24px 26px;
+  box-shadow: var(--shadow);
+  scroll-margin-top: 76px;
+}
+.mod-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold);
+  letter-spacing: .8px;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.mod-header h2 {
+  margin: 0 0 12px;
+  font-size: 21px;
+  border-bottom: 2px solid var(--border);
+  padding-bottom: 10px;
+}
+.mod-lead { font-size: 14.2px; color: var(--text); margin: 0 0 12px; }
+.tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.tag {
+  font-family: Consolas, monospace;
+  font-size: 11.5px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 3px 9px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.sub-block { margin-top: 18px; }
+.sub-block h3 {
+  font-size: 15.5px;
+  color: var(--primary);
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.clean-list { margin: 8px 0; padding-left: 20px; }
+.clean-list li { margin-bottom: 6px; font-size: 13.6px; }
+/* Steps */
+.step-list { list-style: none; padding: 0; margin: 10px 0; display: flex; flex-direction: column; gap: 9px; }
+.step-item {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 10px 13px;
+  border-radius: 10px;
+}
+.step-num {
+  min-width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 800;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+}
+.step-text { font-size: 13.5px; }
+/* Tables */
+.table-wrap { overflow-x: auto; margin: 10px 0; border: 1px solid var(--border); border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th {
+  background: var(--surface-2);
+  text-align: left;
+  padding: 9px 12px;
+  border-bottom: 1.5px solid var(--border);
+  font-weight: 700;
+}
+td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+code {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+kbd {
+  display: inline-block;
+  font-family: Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+/* Callouts */
+.callout {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  padding: 11px 14px;
+  border-radius: 10px;
+  margin: 10px 0;
+  font-size: 13.3px;
+  border-left: 4px solid;
+}
+.callout-info { background: rgba(37,99,235,.08); border-color: #3b82f6; }
+.callout-tip { background: rgba(22,163,74,.09); border-color: #22c55e; }
+.callout-warn { background: rgba(217,119,6,.11); border-color: #f59e0b; }
+.callout-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(15,23,42,.12);
+  letter-spacing: .5px;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+/* Studio Interactive Map */
+.studio-map-box {
+  background: #0b1220;
+  border-radius: 12px;
+  padding: 14px;
+  margin: 14px 0;
+  border: 1px solid #334155;
+}
+.studio-svg { width: 100%; height: auto; display: block; }
+.svg-zone { cursor: pointer; transition: opacity .15s; }
+.svg-zone:hover rect:first-child { filter: brightness(1.22); }
+.svg-zone.selected rect:first-child { stroke-width: 4; stroke: #ffffff; }
+.studio-zone-detail {
+  margin-top: 12px;
+  background: #111c33;
+  color: #e2e8f0;
+  border: 1px solid #3b82f6;
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 13.3px;
+}
+/* Chips, Checklist, FAQ */
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.chip {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 5px 11px;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pill {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+}
+.muted { color: var(--muted); font-size: 12.6px; }
+.chk-list { display: flex; flex-direction: column; gap: 8px; }
+.chk-row {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  padding: 10px 13px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.chk-row input { width: 18px; height: 18px; margin-top: 2px; cursor: pointer; }
+.chk-row.done { opacity: .68; text-decoration: none; border-color: #22c55e; }
+.ini-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 12px;
+  background: var(--surface-2);
+}
+.ini-card-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.ini-file { font-size: 11.5px; color: var(--muted); font-family: Consolas, monospace; }
+.faq-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  margin-bottom: 8px;
+  padding: 10px 14px;
+}
+.faq-item summary { font-weight: 700; cursor: pointer; font-size: 13.8px; }
+.faq-ans { margin-top: 8px; font-size: 13.3px; color: var(--text); border-top: 1px solid var(--border); padding-top: 8px; }
+.hidden { display: none !important; }
+.mobile-nav-btn { display: none; }
+@media (max-width: 960px) {
+  .sidebar { position: fixed; left: -300px; z-index: 40; transition: left .2s; }
+  .sidebar.open { left: 0; }
+  .mobile-nav-btn { display: inline-block; }
+  .hero { flex-direction: column; align-items: flex-start; }
+}
+@media print {
+  .sidebar, .topbar { display: none !important; }
+  body { background: #fff; color: #0f172a; display: block; }
+  .content { max-width: 100%; padding: 0; }
+  .module-section { box-shadow: none; break-inside: avoid-page; border: 1px solid #cbd5e1; }
+}
+</style>
+</head>
+<body>
+<aside class="sidebar" id="sidebar">
+  <div class="brand">
+    <img src="data:image/png;base64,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" alt="Somente Crer">
+    <div>
+      <div class="brand-title">LETRAS UTILITY</div>
+      <div class="brand-sub">Manual v1.1.2 • Rel 16</div>
+    </div>
+  </div>
+  <div class="nav-group-label">Visão Geral</div>
+  <nav class="nav-list">
+    <a class="nav-item active" href="#topo" data-nav="topo"><span class="nav-num">★</span><span>Início &amp; Mapa Rápido</span></a>
+    <a class="nav-item" href="#checklist" data-nav="checklist"><span class="nav-num">✓</span><span>Checklist Pré-Culto</span></a>
+  </nav>
+  <div class="nav-group-label">Módulos do Sistema</div>
+  <nav class="nav-list">
+    <a class="nav-item" href="#mod-login-acesso" data-nav="login-acesso"><span class="nav-num">01</span><span>Login &amp; Permissões</span></a><a class="nav-item" href="#mod-painel-principal" data-nav="painel-principal"><span class="nav-num">02</span><span>Painel Principal &amp; Abas</span></a><a class="nav-item" href="#mod-pesquisa-hinos" data-nav="pesquisa-hinos"><span class="nav-num">03</span><span>Pesquisa Hinos &amp; dtSearch</span></a><a class="nav-item" href="#mod-apresentador-hino" data-nav="apresentador-hino"><span class="nav-num">04</span><span>Apresentador de Hinos</span></a><a class="nav-item" href="#mod-editor-gerador-impressao-hinos" data-nav="editor-gerador-impressao-hinos"><span class="nav-num">05</span><span>Editor, Gerador PPTX &amp; Word</span></a><a class="nav-item" href="#mod-biblia-mensagens-ia" data-nav="biblia-mensagens-ia"><span class="nav-num">06</span><span>Bíblia ARC, WMB &amp; IA</span></a><a class="nav-item" href="#mod-agenda-culto" data-nav="agenda-culto"><span class="nav-num">07</span><span>Agenda / Fila do Culto</span></a><a class="nav-item" href="#mod-destaques-snippets" data-nav="destaques-snippets"><span class="nav-num">08</span><span>Destaques &amp; Snippets</span></a><a class="nav-item" href="#mod-studio-vmix-console" data-nav="studio-vmix-console"><span class="nav-num">09</span><span>Estúdio vMix 29 Pro</span></a><a class="nav-item" href="#mod-studio-perifericos-pro" data-nav="studio-perifericos-pro"><span class="nav-num">10</span><span>Periféricos vMix Pro</span></a><a class="nav-item" href="#mod-configuracoes-instalacao-releases" data-nav="configuracoes-instalacao-releases"><span class="nav-num">11</span><span>Configurações &amp; Instalação</span></a>
+  </nav>
+  <div class="nav-group-label">Referência Técnica</div>
+  <nav class="nav-list">
+    <a class="nav-item" href="#atalhos" data-nav="atalhos"><span class="nav-num">⌨</span><span>Central de Atalhos</span></a>
+    <a class="nav-item" href="#ini-ref" data-nav="ini-ref"><span class="nav-num">⚙</span><span>Referência LetrasConfig.ini</span></a>
+    <a class="nav-item" href="#faq" data-nav="faq"><span class="nav-num">?</span><span>Solução de Problemas</span></a>
+  </nav>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <button class="btn mobile-nav-btn" onclick="document.getElementById('sidebar').classList.toggle('open')">☰ Módulos</button>
+    <div class="search-wrap">
+      <input type="search" id="globalSearch" placeholder="Pesquisar módulo, botão, atalho, chave INI ou erro...">
+      <span class="search-hint" id="searchCount">Ctrl+K</span>
+    </div>
+    <div class="top-actions">
+      <button class="btn" id="themeBtn" onclick="toggleTheme()">Tema Escuro</button>
+      <button class="btn btn-primary" onclick="window.print()">Imprimir / PDF</button>
+    </div>
+  </header>
+
+  <div class="content">
+    <section id="topo" class="hero">
+      <div>
+        <div class="hero-badge">Igreja Evangélica Tabernáculo Cristão — Somente Crer</div>
+        <h1>Manual Completo do Sistema — Letras Utility</h1>
+        <p>Guia operacional e técnico completo de todos os 11 módulos desenvolvidos no Letras Utility (Hinos, Bíblia ARC, Mensagens WMB, Agenda, Destaques, Estúdio vMix 29 Pro, Streaming/PTZ/Web e Configurações).</p>
+      </div>
+      <div class="hero-stats">
+        <div class="stat-box"><div class="stat-val">v1.1.2</div><div class="stat-lbl">Release 16 (Win32)</div></div>
+        <div class="stat-box"><div class="stat-val">11</div><div class="stat-lbl">Módulos Documentados</div></div>
+        <div class="stat-box"><div class="stat-val">Firebird 2.5</div><div class="stat-lbl">Banco LETRAS.FDB</div></div>
+        <div class="stat-box"><div class="stat-val">vMix 29 Pro</div><div class="stat-lbl">Estúdio + GPU EVR</div></div>
+      </div>
+    </section>
+
+    <section class="ov-grid">
+      <a class="ov-card" href="#mod-login-acesso"><div class="ov-head"><span class="ov-num">Módulo 01</span><span class="ov-badge">Segurança &amp; Banco</span></div><div class="ov-title">Login &amp; Permissões</div><div class="ov-desc">Tela de autenticação de operadores com proteção contra força bruta, conexão automática ao Firebird 2.5 e perfis ADMIN/OPERADOR.</div></a><a class="ov-card" href="#mod-painel-principal"><div class="ov-head"><span class="ov-num">Módulo 02</span><span class="ov-badge">Navegação Core</span></div><div class="ov-title">Painel Principal &amp; Abas</div><div class="ov-desc">Dashboard de entrada com Dedicatória Bíblica (ARC), 5 indicadores ao vivo (KPIs), Agenda do Culto e sistema multitarefa por abas.</div></a><a class="ov-card" href="#mod-pesquisa-hinos"><div class="ov-head"><span class="ov-num">Módulo 03</span><span class="ov-badge">Acervo &amp; Busca</span></div><div class="ov-title">Pesquisa Hinos &amp; dtSearch</div><div class="ov-desc">Localize instantaneamente hinos por número, título ou trecho da letra em todos os hinários com operadores booleanos e filtro multi-pastas.</div></a><a class="ov-card" href="#mod-apresentador-hino"><div class="ov-head"><span class="ov-num">Módulo 04</span><span class="ov-badge">Projeção de Hinos</span></div><div class="ov-title">Apresentador de Hinos</div><div class="ov-desc">Projeção instantânea dos arquivos .pptx sem abrir o PowerPoint externo, com grade 16:9 ao vivo, controle de coro e fade suave em GPU.</div></a><a class="ov-card" href="#mod-editor-gerador-impressao-hinos"><div class="ov-head"><span class="ov-num">Módulo 05</span><span class="ov-badge">Criação &amp; Layout</span></div><div class="ov-title">Editor, Gerador PPTX &amp; Word</div><div class="ov-desc">Personalize camadas visuais, crie hinos PowerPoint com letras buscadas na internet e imprima ou exporte letras em Word (.docx).</div></a><a class="ov-card" href="#mod-biblia-mensagens-ia"><div class="ov-head"><span class="ov-num">Módulo 06</span><span class="ov-badge">Palavra &amp; Sermões</span></div><div class="ov-title">Bíblia ARC, WMB &amp; IA</div><div class="ov-desc">Projeção instantânea de 31.106 versículos da Bíblia ARC e 415 sermões (91.165 parágrafos) de William M. Branham, com editor de estudo RTF e busca por IA Gemini.</div></a><a class="ov-card" href="#mod-agenda-culto"><div class="ov-head"><span class="ov-num">Módulo 07</span><span class="ov-badge">Roteiro Ao Vivo</span></div><div class="ov-title">Agenda / Fila do Culto</div><div class="ov-desc">Monte a sequência inteira do culto misturando hinos, versículos, sermões, destaques e vídeos/mídias em uma única fila sequencial.</div></a><a class="ov-card" href="#mod-destaques-snippets"><div class="ov-head"><span class="ov-num">Módulo 08</span><span class="ov-badge">Anotações &amp; Lower-Third</span></div><div class="ov-title">Destaques &amp; Snippets</div><div class="ov-desc">Registre informações de cada culto com editor estilo VS Code, snippets expansíveis, geração automática de TXT e envio direto para Lower-Third Overlay 3.</div></a><a class="ov-card" href="#mod-studio-vmix-console"><div class="ov-head"><span class="ov-num">Módulo 09</span><span class="ov-badge">Broadcast Switcher</span></div><div class="ov-title">Estúdio vMix 29 Pro</div><div class="ov-desc">Console completo de corte e mistura de vídeos, imagens, câmeras e títulos com dois decks GPU independentes, 12 transições e mixer de áudio 5-bus.</div></a><a class="ov-card" href="#mod-studio-perifericos-pro"><div class="ov-head"><span class="ov-num">Módulo 10</span><span class="ov-badge">Expansão Studio</span></div><div class="ov-title">Periféricos vMix Pro</div><div class="ov-desc">Referência completa das 12 janelas modais avançadas do Estúdio: gráficos CG 32bpp, compositor 10 camadas, slow-motion FFmpeg, transmissão RTMP/SRT, rede NDI/OMT, controle de câmera PTZ, servidor Web mobile e mesa MIDI.</div></a><a class="ov-card" href="#mod-configuracoes-instalacao-releases"><div class="ov-head"><span class="ov-num">Módulo 11</span><span class="ov-badge">Administração &amp; TI</span></div><div class="ov-title">Configurações &amp; Instalação</div><div class="ov-desc">Gerencie operadores com RBAC, reconfigure caminhos e banco de dados Firebird em tempo real, sincronize acervos e instale o sistema em novos computadores.</div></a>
+    </section>
+
+    <section id="checklist" class="module-section">
+      <div class="mod-kicker">OPERAÇÃO DE CULTO • ROTINA RÁPIDA</div>
+      <div class="mod-header">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <h2 style="margin:0;border:none;padding:0">Checklist Pré-Culto</h2>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span class="pill" id="chkProgress">0/5 concluídos</span>
+            <button class="btn" onclick="resetChecklist()">Limpar</button>
+          </div>
+        </div>
+      </div>
+      <div class="chk-list"><label class="chk-row"><input type="checkbox" class="chk-box" data-chk-id="chk-0"><div><strong>1. Conferir Windows + Monitores (Modo Estender)</strong><br><span class="muted">Verifique com <kbd>Win+P</kbd> se o telão/projetor está em modo <strong>Estender</strong> (não Duplicar). No Painel Principal, confirme <code>PRONTIDÃO SISTEMA</code> e <code>Monitor Secundário</code> detectado.</span></div></label><label class="chk-row"><input type="checkbox" class="chk-box" data-chk-id="chk-1"><div><strong>2. Autenticar Operador e Abrir Agenda do Culto</strong><br><span class="muted">Faça login em <code>Letras Utility</code> com seu usuário e abra a <code>Agenda / Fila Unificada do Culto</code> para revisar a ordem dos hinos, leituras bíblicas, citações WMB e mídias do dia.</span></div></label><label class="chk-row"><input type="checkbox" class="chk-box" data-chk-id="chk-2"><div><strong>3. Testar Hinos &amp; Transição Suave</strong><br><span class="muted">Abra o primeiro hino pelo <code>Apresentador Nativo [Enter]</code>, confirme o monitor de saída no topo, dispare <code>Projetar [F5]</code>, teste 1 transição entre slides e recolha com <kbd>Esc</kbd>.</span></div></label><label class="chk-row"><input type="checkbox" class="chk-box" data-chk-id="chk-3"><div><strong>4. Verificar Áudio, Vídeos e FFmpeg no Estúdio vMix Pro</strong><br><span class="muted">Se houver vídeos, câmeras, lower-thirds ou gravação/transmissão, teste o vídeo no Preview, confira os medidores VU no <code>Audio Dock</code>, confirme <code>C:\ffmpeg\bin\ffmpeg.exe</code> e dê <strong>FTB</strong> / <strong>Fechar Telão</strong> antes do início.</span></div></label><label class="chk-row"><input type="checkbox" class="chk-box" data-chk-id="chk-4"><div><strong>5. Checar Web Controller / PTZ / Microfone de Ducking (se usados)</strong><br><span class="muted">Confirme em <code>PTZ / Web / MIDI</code> o IP/porta <code>:8088</code> caso opere por celular ou tablet, teste os presets da câmera PTZ e ajuste o nível do <code>Auto-Ducking</code> se habilitado.</span></div></label></div>
+    </section>
+
+    <section id="mod-login-acesso" class="module-section searchable-item" data-search="acesso, autenticação e controle de permissões tela de autenticação de operadores com proteção contra força bruta, conexão automática ao firebird 2.5 e perfis admin/operador. ao iniciar o `letrasutility.exe`, o módulo de dados (`tdmdados`) carrega o arquivo `letrasconfig.ini`, verifica ou executa migrações pendentes de release (`executaratualizacaoreleases` no `releases.log`) e abre a tela `letras utility - identificação do operador` (`tformlogin`) antes de liberar o painel principal. uformlogin.pas uformlogin.dfm udmdados.pas letras.fdb"><div class="mod-header"><div class="mod-kicker">MÓDULO 01 • Segurança &amp; Banco</div><h2>Acesso, Autenticação e Controle de Permissões</h2></div><p class="mod-lead">Ao iniciar o <code>LetrasUtility.exe</code>, o módulo de dados (<code>TdmDados</code>) carrega o arquivo <code>LetrasConfig.ini</code>, verifica ou executa migrações pendentes de release (<code>ExecutarAtualizacaoReleases</code> no <code>Releases.log</code>) e abre a tela <code>Letras Utility - Identificação do Operador</code> (<code>TFormLogin</code>) antes de liberar o painel principal.</p>
+<div class="tag-row"><span class="tag">uFormLogin.pas</span> <span class="tag">uFormLogin.dfm</span> <span class="tag">udmDados.pas</span> <span class="tag">LETRAS.FDB</span></div>
+<div class="sub-block"><h3>Como fazer login no sistema</h3>
+<p>A autenticação valida usuário, senha (com suporte a hash/migração transparente em <code>OPERADORES</code>) e flag de operador ativo (<code>ATIVO = &#x27;S&#x27;</code>).</p>
+<ol class="step-list">
+<li class="step-item"><span class="step-num">1</span><div class="step-text"><strong>Verifique a conexão inicial com o Firebird</strong><br><span>Ao abrir, o sistema conecta automaticamente em <code>DATA\LETRAS.FDB</code> usando os parâmetros da seção <code>[DATABASE]</code> de <code>LetrasConfig.ini</code>. Em instalações limpas (<code>INSTALACAO\LEIA-ME.txt</code>), o usuário padrão de operação é <code>estudio</code> (senha padrão <code>somentecrer2010</code>) e o usuário administrativo padrão é <code>admin</code> (senha padrão <code>admin</code>).</span></div></li>
+<li class="step-item"><span class="step-num">2</span><div class="step-text"><strong>Informe Usuário e Senha</strong><br><span>Preencha os campos <code>Usuário</code> e <code>Senha</code> e pressione <kbd>Enter</kbd> ou clique em <code>Entrar</code> (ou clique em <code>Sair</code> / <kbd>Esc</kbd> para encerrar o aplicativo).</span></div></li>
+<li class="step-item"><span class="step-num">3</span><div class="step-text"><strong>Alterne permissões conforme a necessidade</strong><br><span>Operadores com perfil <code>ADMIN</code> (exibido no cabeçalho como <code>Perfil: Administrador</code>) têm acesso completo ao módulo <code>Configurações</code> (abas <code>Cadastro de Operadores</code> e <code>Caminhos de Pastas e Telas</code>). Operadores comuns (<code>OPERADOR</code>) operam cultos normalmente, com acesso restrito às alterações administrativas.</span></div></li>
+</ol>
+<div class="callout callout-warn"><div class="callout-badge">ATENCAO</div><div class="callout-body"><strong>Bloqueio progressivo por tentativas incorretas (Release 14):</strong> Após 3 falhas consecutivas na senha, cada nova tentativa aplica um cooldown de <code>1,5s</code> (<code>1500 ms</code>). Ao atingir 5 erros seguidos (<code>TENTATIVAS_FALHAS &gt;= 5</code>), a conta é bloqueada por <code>60 segundos</code> (<code>BLOQUEADO_ATE</code>) tanto na interface quanto persistida no banco Firebird.</div></div>
+<div class="callout callout-tip"><div class="callout-badge">DICA</div><div class="callout-body"><strong>Primeira troca recomendada:</strong> Se você acabou de instalar com os logins padrão (<code>estudio</code> ou <code>admin</code>), acesse <code>Configurações &gt; Cadastro de Operadores</code> com uma conta <code>ADMIN</code> e defina senhas personalizadas.</div></div>
+</div></section><section id="mod-painel-principal" class="module-section searchable-item" data-search="painel principal, gerenciador de abas e dedicatória dashboard de entrada com dedicatória bíblica (arc), 5 indicadores ao vivo (kpis), agenda do culto e sistema multitarefa por abas. o `tformprincipal` (`letras utility - painel de controle de culto | somente crer`) centraliza o status do ambiente, o acesso em um clique a todos os módulos em abas simultâneas (`tpagecontrol` gerenciado por `uabas.pas`) e os gatilhos globais de teclado/web controller. uformprincipal.pas uformprincipal.dfm uabas.pas uatualizarelease.pas"><div class="mod-header"><div class="mod-kicker">MÓDULO 02 • Navegação Core</div><h2>Painel Principal, Gerenciador de Abas e Dedicatória</h2></div><p class="mod-lead">O <code>TFormPrincipal</code> (<code>Letras Utility - Painel de Controle de Culto | Somente Crer</code>) centraliza o status do ambiente, o acesso em um clique a todos os módulos em abas simultâneas (<code>TPageControl</code> gerenciado por <code>uAbas.pas</code>) e os gatilhos globais de teclado/Web Controller.</p>
+<div class="tag-row"><span class="tag">uFormPrincipal.pas</span> <span class="tag">uFormPrincipal.dfm</span> <span class="tag">uAbas.pas</span> <span class="tag">uAtualizaRelease.pas</span></div>
+<div class="sub-block"><h3>Áreas do Painel Principal</h3>
+<div class="table-wrap"><table><thead><tr><th>Componente / Área</th><th>O que exibe e como usar</th></tr></thead><tbody><tr><td>Cabeçalho Superior</td><td>Mostra <code>LETRAS UTILITY</code>, <code>Operador: ...</code>, <code>Perfil: ...</code>, botão <code>Fechar Aba [X]</code> (fecha a aba atual com <kbd>Ctrl+W</kbd>) e botão <code>Sair [Logout]</code>.</td></tr>
+<tr><td>Dedicatória &amp; Palavra do Dia</td><td>Exibe um versículo aleatório da Bíblia ARC armazenada no banco (ex.: <code>João 3:16</code>) acompanhado de reflexão. Clique em <code>Próxima Mensagem</code> para rotacionar imediatamente.</td></tr>
+<tr><td>Cards de KPI (5 Indicadores)</td><td><code>ACERVO DE HINOS</code>, <code>WMB &amp; BÍBLIA (ARC)</code>, <code>MATÉRIAS DO CULTO</code>, <code>DESTAQUES &amp; CULTOS</code> e <code>PRONTIDÃO SISTEMA</code> (com detecção de monitor secundário / status do Telão e contagem atualizada a cada 30s ou pelo botão <code>Atualizar</code>).</td></tr>
+<tr><td>Cards de Acesso aos Módulos</td><td>Botões diretos para abrir cada módulo em aba dedicada: <code>Acessar Hinos e PowerPoint -&gt;</code>, <code>Acessar Matérias Separadas -&gt;</code>, <code>Acessar Destaques do Culto -&gt;</code>, <code>Acessar Configurações -&gt;</code> e <code>Acessar Leitura Bíblica (ARC) -&gt;</code>, além do acesso à <code>Agenda / Fila Unificada do Culto</code>.</td></tr>
+<tr><td>Barra de Status &amp; Relógio</td><td>Mostra status do telão (<code>FormExibicao</code>), banco conectado, caminho ativo e data/hora em tempo real (<code>dd/mm/yyyy hh:nn:ss</code>).</td></tr></tbody></table></div>
+</div>
+<div class="sub-block"><h3>Gerenciamento de Abas e Atalhos Globais</h3>
+<ul class="clean-list"><li>Ao abrir um módulo, o <code>GerenciadorAbas</code> cria uma nova aba ou traz o foco para a aba já aberta, preservando seu estado sem precisar fechar a tela atual.</li><li>Clique com o <strong>botão direito</strong> sobre qualquer aba para abrir o menu de contexto: <code>Fechar Aba</code>, <code>Fechar Outras Abas</code> e <code>Fechar Todas as Abas Abertas</code> (a aba <code>Painel Principal</code> permanece fixa).</li><li>Pressione <kbd>Ctrl+W</kbd> em qualquer aba secundária para fechá-la rapidamente (ou clique em <code>Fechar Aba [X]</code> no topo direito).</li><li>O formulário principal mantém <code>FormGlobalKeyDown</code> ativo com <code>ShortcutsMidiManager</code>: mesmo fora da aba do Estúdio, os atalhos cadastrados em <code>ATALHOS_MAPEAMENTO</code> (por padrão <kbd>Ctrl+Shift+F1</kbd> Take Fade, <kbd>Ctrl+Shift+F2</kbd> Cut, <kbd>Ctrl+Shift+F3</kbd> Lower-Third Overlay 3 e <kbd>Ctrl+Shift+F4</kbd> FTB) e comandos do Web Controller/MIDI respondem em qualquer tela.</li></ul>
+</div></section><section id="mod-pesquisa-hinos" class="module-section searchable-item" data-search="pesquisa de hinos e motor avançado dtsearch localize instantaneamente hinos por número, título ou trecho da letra em todos os hinários com operadores booleanos e filtro multi-pastas. o módulo `tformhinos` (`letras de hinos - apresentação e pesquisa powerpoint`) trabalha sobre a tabela `hinos` indexada a partir das subpastas de `[paths] hinos` com suporte completo ao motor `udtsearchengine`. uformhinos.pas udtsearchengine.pas uformfiltrohinariosdtsearch.pas index_hinos.ps1"><div class="mod-header"><div class="mod-kicker">MÓDULO 03 • Acervo &amp; Busca</div><h2>Pesquisa de Hinos e Motor Avançado dtSearch</h2></div><p class="mod-lead">O módulo <code>TFormHinos</code> (<code>Letras de Hinos - Apresentação e Pesquisa PowerPoint</code>) trabalha sobre a tabela <code>HINOS</code> indexada a partir das subpastas de <code>[PATHS] Hinos</code> com suporte completo ao motor <code>uDtSearchEngine</code>.</p>
+<div class="tag-row"><span class="tag">uFormHinos.pas</span> <span class="tag">uDtSearchEngine.pas</span> <span class="tag">uFormFiltroHinariosDtSearch.pas</span> <span class="tag">index_hinos.ps1</span></div>
+<div class="sub-block"><h3>Pesquisa rápida no dia a dia</h3>
+<ol class="step-list">
+<li class="step-item"><span class="step-num">1</span><div class="step-text"><strong>Digite no campo Pesquisar</strong><br><span>Informe o número do hino (ex: <code>001</code>), palavras do título (<code>Sossegai</code>) ou qualquer frase lembrada da letra. O seletor <code>cboTipoFiltro</code> permite restringir ou ampliar o campo avaliado, e os resultados mostram pontuação <code>DT_SCORE</code> e ocorrências <code>DT_HITS</code>.</span></div></li>
+<li class="step-item"><span class="step-num">2</span><div class="step-text"><strong>Leia a pré-visualização sincronizada</strong><br><span>Ao clicar ou navegar com <kbd>Seta Cima</kbd> / <kbd>Seta Baixo</kbd> na lista de resultados, o painel direito <code>Pré-visualização da Letra do Hino Selecionado</code> renderiza os cartões formatados da estrofe e do coro com destaque nos termos encontrados.</span></div></li>
+<li class="step-item"><span class="step-num">3</span><div class="step-text"><strong>Execute a ação desejada</strong><br><span>Pressione <kbd>Enter</kbd> ou clique em <code>Apresentar Hino [Enter]</code> (ou dê <strong>duplo clique</strong> na linha) para abrir o <strong>Apresentador Nativo</strong> carregando exatamente o hino selecionado. Outros botões rápidos: <code>Imprimir Letra [Ctrl+P]</code>, <code>+ Criar Hino (.pptx) [F2]</code>, <code>Hinários: Todos [F4]</code>, <code>Limpar</code> e <code>Reindexar</code>.</span></div></li>
+</ol>
+</div>
+<div class="sub-block"><h3>Filtro Multi-Hinários &amp; Assistente dtSearch ([F4])</h3>
+<p>Clique em <code>Hinários: ... [F4]</code> para abrir <code>uFormFiltroHinariosDtSearch</code> e personalizar tanto as pastas pesquisadas quanto a sintaxe booleana.</p>
+<div class="table-wrap"><table><thead><tr><th>Recurso / Operador</th><th>Exemplo de Uso</th><th>Comportamento no Motor dtSearch</th></tr></thead><tbody><tr><td>Modos de Busca</td><td><code>rgTipoBusca</code>: Booleana / Todas as palavras / Qualquer palavra / Frase Exata</td><td>Define como múltiplos termos digitados sem operador são interpretados.</td></tr>
+<tr><td><code>AND</code>, <code>OR</code>, <code>NOT</code>, <code>AND NOT</code></td><td><code>cruz AND sangue NOT dor</code></td><td>Combinação lógica booleana entre palavras no mesmo hino.</td></tr>
+<tr><td>Proximidade <code>W/N</code> e <code>PRE/N</code></td><td><code>graca W/5 salvacao</code> ou <code>jesus PRE/3 voltar</code></td><td>Exige que os termos apareçam a no máximo <code>N</code> palavras de distância (em qualquer ordem ou em ordem direta com <code>PRE/N</code>).</td></tr>
+<tr><td>Obrigatório <code>+</code> e Exclusão <code>-</code></td><td><code>+cordeiro -natal</code></td><td>Exige presença do termo com <code>+</code> e descarta hinos contendo o termo com <code>-</code>.</td></tr>
+<tr><td>Frase Exata <code>&quot;...&quot;</code> e Campo</td><td><code>&quot;vindo outra vez&quot;</code> ou <code>titulo contains (hino)</code></td><td>Busca sequência literal ou delimita por campo (<code>titulo contains (...)</code>, <code>xfirstword</code>, <code>xlastword</code>).</td></tr>
+<tr><td>Peso <code>:N</code> e Curingas <code>*</code> / <code>?</code></td><td><code>ador*:3 louv?r</code></td><td>Multiplica relevância (<code>:N</code>) e aceita prefixos/sufixos (<code>*</code>, <code>?</code>).</td></tr>
+<tr><td>Opções Linguísticas</td><td>Toggles no assistente [F4] e <code>[FILTROS_HINOS]</code></td><td><code>Ignorar Acentuação</code> (<code>SemAcentos=1</code>), <code>Busca com Sinônimos Bíblicos</code> (<code>UsarSinonimos</code>), <code>Stemming</code> (<code>UsarStemming</code>: amar &lt;-&gt; amou) e <code>Fuzziness</code> (0 a 10 para erros de digitação).</td></tr></tbody></table></div>
+<div class="callout callout-info"><div class="callout-badge">INFO</div><div class="callout-body"><strong>Palavras Indexadas (Ao Vivo) e Botões de Inserção:</strong> O painel esquerdo permite <code>Marcar Todos</code>, <code>Desmarcar Todos</code> e <code>Inverter Seleção</code> nos hinários (<code>01 - Hinário Águia</code>, <code>03 - Hinário de Uberlândia\Hinos</code>, <code>04 - Harpa Cristã</code>, etc.). Os botões <code>+ AND (E)</code>, <code>+ OR (OU)</code>, <code>+ NOT (NÃO)</code>, <code>+ W/5 (Próximo)</code>, <code>&quot;&quot; (Frase Exata)</code> e <code>+ Sinônimos...</code> montam a expressão diretamente na barra de busca; duplo clique em qualquer palavra da lista <code>PALAVRAS INDEXADAS (AO VIVO)</code> também a insere.</div></div>
+</div></section><section id="mod-apresentador-hino" class="module-section searchable-item" data-search="apresentador nativo de hinos e transições suaves projeção instantânea dos arquivos .pptx sem abrir o powerpoint externo, com grade 16:9 ao vivo, controle de coro e fade suave em gpu. o módulo `tformapresentadorhino` lê o `.pptx` selecionado diretamente do disco usando `uhinoparser` + `uhinoslideengine` (suportando imagem de fundo embutida no slide ou `background_hino.png`), renderiza miniaturas em tempo real e projeta no monitor secundário via `projectionmanager` / `formexibicao`. uformapresentadorhino.pas uhinoslideengine.pas uhinoparser.pas estiloshino.ini"><div class="mod-header"><div class="mod-kicker">MÓDULO 04 • Projeção de Hinos</div><h2>Apresentador Nativo de Hinos e Transições Suaves</h2></div><p class="mod-lead">O módulo <code>TFormApresentadorHino</code> lê o <code>.pptx</code> selecionado diretamente do disco usando <code>uHinoParser</code> + <code>uHinoSlideEngine</code> (suportando imagem de fundo embutida no slide ou <code>background_hino.png</code>), renderiza miniaturas em tempo real e projeta no monitor secundário via <code>ProjectionManager</code> / <code>FormExibicao</code>.</p>
+<div class="tag-row"><span class="tag">uFormApresentadorHino.pas</span> <span class="tag">uHinoSlideEngine.pas</span> <span class="tag">uHinoParser.pas</span> <span class="tag">EstilosHino.ini</span></div>
+<div class="sub-block"><h3>Fluxo de operação ao vivo no culto</h3>
+<ol class="step-list">
+<li class="step-item"><span class="step-num">1</span><div class="step-text"><strong>Escolha monitor e estilo de transição</strong><br><span>No cabeçalho superior, confirme <code>Telão de Saída</code> (<code>cboMonitores</code>) e selecione o efeito em <code>Transição</code> (<code>cboTransicao</code>): <code>Corte Seco</code>, <code>Fade 350ms</code>, <code>Fade 500ms</code>, <code>Zoom 350ms</code> ou <code>Deslizar 350ms</code>. A configuração padrão é salva em <code>[HINOS_APRESENTACAO]</code> de <code>LetrasConfig.ini</code> (<code>TransicaoPadrao=Fade</code>, <code>TransicaoDuracaoMs=350</code>).</span></div></li>
+<li class="step-item"><span class="step-num">2</span><div class="step-text"><strong>Coloque o hino no ar</strong><br><span>Clique em <code>Projetar [F5]</code> (ou pressione <kbd>F5</kbd> / <kbd>Enter</kbd>). O cartão <code>NO AR (LIVE)</code> à direita mostra exatamente o que a igreja vê, enquanto o cartão <code>PRÓXIMO SLIDE</code> antecipa a próxima estrofe ou coro.</span></div></li>
+<li class="step-item"><span class="step-num">3</span><div class="step-text"><strong>Navegue entre estrofes e coro</strong><br><span>Use <kbd>Espaço</kbd>, <kbd>Seta Dir</kbd>, <kbd>Seta Baixo</kbd> ou <kbd>PgDn</kbd> (ou botão <code>Próximo [Espaço]</code>) para avançar; <kbd>Seta Esq</kbd>, <kbd>Seta Cima</kbd> ou <kbd>PgUp</kbd> (<code>Anterior [Seta Esq]</code>) para voltar. Use <kbd>Home</kbd> (<code>Capa [Home]</code>), <kbd>C</kbd> (<code>Coro [C]</code> / <code>Ir para o Coro [C]</code>), <kbd>End</kbd> (<code>Fim [End]</code>) ou as teclas numéricas <kbd>1</kbd>..<kbd>9</kbd> / Numpad <kbd>1</kbd>..<kbd>9</kbd> para saltar direto a uma estrofe.</span></div></li>
+<li class="step-item"><span class="step-num">4</span><div class="step-text"><strong>Controles emergenciais e edição ao vivo</strong><br><span><kbd>B</kbd> (<code>Blackout [B]</code>) escurece o telão sem encerrar o hino; <kbd>F</kbd> (<code>Só Fundo [F]</code>) oculta temporariamente o texto deixando apenas a arte de fundo; <kbd>F2</kbd> (<code>Editar Slide [F2]</code>) corrige o texto do slide atual em tempo real; <kbd>Ctrl+R</kbd> (<code>Recarregar [Ctrl+R]</code>) relê o <code>.pptx</code> caso tenha sido editado externamente; <code>Zoom Letra</code> alterna o tamanho das miniaturas; <code>Abrir PPT</code> abre no PowerPoint se <code>PermitirBotaoPPTExterno=1</code>; e <kbd>Esc</kbd> (<code>Encerrar [Esc]</code>) limpa a projeção.</span></div></li>
+</ol>
+<div class="callout callout-tip"><div class="callout-badge">DICA</div><div class="callout-body"><strong>Transição sem piscar entre slides:</strong> O motor <code>SlideGpuStage</code> faz crossfade duplo em buffer único sem trocar ou ocultar o formulário do telão durante o fade, evitando flashes pretos entre um slide e outro.</div></div>
+</div>
+<div class="sub-block"><h3>5 Modelos Visuais de Hinos (EstilosHino.ini)</h3>
+<p>Pressione <kbd>F4</kbd> (<code>Editar Layout [F4]</code>) dentro do Apresentador para escolher um dos 5 presets prontos ou editar posições manualmente:</p>
+<div class="table-wrap"><table><thead><tr><th>ID</th><th>Nome do Preset</th><th>Característica Visual</th></tr></thead><tbody><tr><td>0</td><td><code>Clássico PPT (Rodapé Fiel)</code></td><td>Fundo original/imagem padrão com <code>CAPA_TITULO</code>, <code>CAPA_AUTOR</code> e <code>CORPO_LETRA</code> alinhados no terço inferior (rodapé fiel ao PowerPoint da igreja).</td></tr>
+<tr><td>1</td><td><code>Palco Centralizado (Pauta Suave)</code></td><td>Texto centralizado de leitura ampla com pauta limpa sobre o fundo.</td></tr>
+<tr><td>2</td><td><code>Solene Dourado (Azul-Noite)</code></td><td>Gradiente azul-noite com moldura/destaque dourado para coros e versos.</td></tr>
+<tr><td>3</td><td><code>Esmeralda e Ouro Real</code></td><td>Paleta verde-esmeralda escura com detalhes dourados.</td></tr>
+<tr><td>4</td><td><code>Minimalista Preto (Alto Contraste)</code></td><td>Fundo preto sólido de alto contraste para letras brancas e coro em amarelo.</td></tr></tbody></table></div>
+</div></section><section id="mod-editor-gerador-impressao-hinos" class="module-section searchable-item" data-search="estúdio de layout de hinos, gerador .pptx, busca web e impressão personalize camadas visuais, crie hinos powerpoint com letras buscadas na internet e imprima ou exporte letras em word (.docx). o ecossistema de autoria de hinos reúne quatro janelas integradas: `tformeditorhino` (estúdio de camadas wysiwyg), `tformgeradorhino` (criador automático de `.pptx`), `tformbuscaletraweb` (extrator `letras.mus.br` e `vagalume / lrclib`) e `tformimpressaohino` (pré-impressão a4 e geração `.docx`). uformeditorhino.pas uformgeradorhino.pas uformbuscaletraweb.pas uformimpressaohino.pas gerar_hino.ps1"><div class="mod-header"><div class="mod-kicker">MÓDULO 05 • Criação &amp; Layout</div><h2>Estúdio de Layout de Hinos, Gerador .pptx, Busca Web e Impressão</h2></div><p class="mod-lead">O ecossistema de autoria de hinos reúne quatro janelas integradas: <code>TFormEditorHino</code> (Estúdio de Camadas WYSIWYG), <code>TFormGeradorHino</code> (criador automático de <code>.pptx</code>), <code>TFormBuscaLetraWeb</code> (extrator <code>letras.mus.br</code> e <code>Vagalume / LRCLIB</code>) e <code>TFormImpressaoHino</code> (pré-impressão A4 e geração <code>.docx</code>).</p>
+<div class="tag-row"><span class="tag">uFormEditorHino.pas</span> <span class="tag">uFormGeradorHino.pas</span> <span class="tag">uFormBuscaLetraWeb.pas</span> <span class="tag">uFormImpressaoHino.pas</span> <span class="tag">gerar_hino.ps1</span></div>
+<div class="sub-block"><h3>1. Estúdio de Layout da Projeção de Hinos (uFormEditorHino — [F4])</h3>
+<ul class="clean-list"><li>No palco visual à esquerda, <strong>arraste</strong> qualquer camada (<code>1. Título da Capa</code>, <code>2. Autor / Subtítulo da Capa</code>, <code>3. Corpo da Letra / Estrofe e Coro</code>), redimensione pelas <strong>alças de canto</strong> e use a <strong>roda do mouse (Scroll)</strong> sobre uma camada para aumentar/diminuir a fonte.</li><li>Use <code>Slide: Estrofe | Coro | Capa</code> para testar o resultado em cada tipo de slide.</li><li>Utilize os botões <code>Centrar H.</code>, <code>Centrar V.</code> e o toggle <code>Guias de Centro</code> para alinhamento magnético em milésimos (<code>X_Mille</code>, <code>Y_Mille</code>, <code>W_Mille</code>, <code>H_Mille</code>).</li><li>Gerencie camadas em <code>CAMADAS (LAYERS)</code> com <code>+ Camada</code>, <code>Excl.</code>, <code>Subir</code>, <code>Descer</code> e utilize tags dinâmicas no template: <code>{TEXTO}</code>, <code>{TITULO}</code>, <code>{AUTOR}</code>, <code>{NUMERO}</code>, <code>{HINARIO}</code>.</li><li>Clique em <code>Salvar e Aplicar</code> para gravar em <code>EstilosHino.ini</code> e atualizar o telão imediatamente (ou <code>Restaurar</code> para resetar o preset).</li></ul>
+</div>
+<div class="sub-block"><h3>2. Gerador de Hinos .pptx &amp; Pesquisador Web ([F2] -&gt; [F3])</h3>
+<ol class="step-list">
+<li class="step-item"><span class="step-num">1</span><div class="step-text"><strong>Abra o Gerador pelo botão + Criar Hino (.pptx) [F2]</strong><br><span>Preencha <code>Número e Nome</code> (ex: <code>100 - Cegueira à vista</code>), <code>Autor</code> (ex: <code>Harpa Cristã</code>) e selecione a <code>Pasta de Destino</code> via <code>Escolher Pasta...</code>.</span></div></li>
+<li class="step-item"><span class="step-num">2</span><div class="step-text"><strong>Importe a letra da internet se desejar ([F3])</strong><br><span>Clique em <code>Buscar na Internet [F3]</code> para abrir o <code>Pesquisador de Letras na Internet</code>. Pesquise por título ou conteúdo (<code>letras.mus.br</code> ativo por padrão, com opção <code>Busca complementar (Vagalume / LRCLIB)</code>). Ative <code>Detectar e marcar Coro automaticamente com *...*</code> e <code>Formatar 2 linhas por slide ao importar</code>, depois clique em <code>Usar Esta Letra no Gerador [Enter]</code>.</span></div></li>
+<li class="step-item"><span class="step-num">3</span><div class="step-text"><strong>Revise os slides e gere o PowerPoint</strong><br><span>Separe cada slide com uma linha em branco e envolva o coro com asteriscos (<code>*TEXTO DO CORO*</code>). Você pode acionar <code>Formatar Letra</code> (2 linhas por slide) e <code>* Marcar Coro *</code> diretamente. Confira o contador <code>Resumo da Apresentação a Gerar</code>, marque se quiser <code>Abrir apresentação no PowerPoint após gerar</code> e clique em <code>Gerar Apresentação (.pptx)</code> (executa <code>gerar_hino.ps1</code> com <code>template_hino.pptx</code>).</span></div></li>
+</ol>
+</div>
+<div class="sub-block"><h3>3. Impressão A4 e Exportação para Word (.docx)</h3>
+<p>Pressionando <kbd>Ctrl+P</kbd> (ou <code>Imprimir Letra [Ctrl+P]</code>) na pesquisa de hinos, abre-se o módulo <code>Visualização e Impressão de Hino</code> (<code>uFormImpressaoHino</code>):</p>
+<ul class="clean-list"><li>Visualize todas as páginas com controles <code>&lt;</code> / <code>&gt;</code> (ou <kbd>PgUp</kbd> / <kbd>PgDn</kbd>), combo de zoom <code>cboZoom</code> e seletor <code>Impressora</code> + <code>Propriedades / Prefs...</code>.</li><li>Clique em <code>Imprimir Hino [Ctrl+P]</code> (ou <kbd>Ctrl+P</kbd>) para imprimir diretamente, em <code>Salvar em Word (.docx)</code> (<kbd>Ctrl+S</kbd>) para exportar o documento editável via <code>gerar_docx_hino.ps1</code> ou em <code>Abrir no Word</code> para abrir o arquivo gerado automaticamente.</li></ul>
+</div></section><section id="mod-biblia-mensagens-ia" class="module-section searchable-item" data-search="bíblia sagrada (arc), mensagens wmb, estudos e pesquisa ia projeção instantânea de 31.106 versículos da bíblia arc e 415 sermões (91.165 parágrafos) de william m. branham, com editor de estudo rtf e busca por ia gemini. o módulo `tformbibliamens` (`bíblia sagrada &amp; mensagens (w. m. branham)`) mantém à direita um console persistente com cartões `preview - item selecionado` e `program - no ar`, enquanto à esquerda oferece 6 abas especializadas. uformbibliamens.pas uformeditorbiblia.pas uformselecaoparagrafosmsg.pas gemini_wmb_search.py estilosbiblia.ini"><div class="mod-header"><div class="mod-kicker">MÓDULO 06 • Palavra &amp; Sermões</div><h2>Bíblia Sagrada (ARC), Mensagens WMB, Estudos e Pesquisa IA</h2></div><p class="mod-lead">O módulo <code>TFormBibliaMens</code> (<code>BÍBLIA SAGRADA &amp; MENSAGENS (W. M. BRANHAM)</code>) mantém à direita um console persistente com cartões <code>PREVIEW - ITEM SELECIONADO</code> e <code>PROGRAM - NO AR</code>, enquanto à esquerda oferece 6 abas especializadas.</p>
+<div class="tag-row"><span class="tag">uFormBibliaMens.pas</span> <span class="tag">uFormEditorBiblia.pas</span> <span class="tag">uFormSelecaoParagrafosMsg.pas</span> <span class="tag">gemini_wmb_search.py</span> <span class="tag">EstilosBiblia.ini</span></div>
+<div class="sub-block"><h3>Barra Superior &amp; Controles Persistentes de Projeção</h3>
+<ul class="clean-list"><li><strong>Ref. Rápida (<code>Ir / Ler</code>):</strong> digite atalhos bíblicos abreviados ou completos como <code>Sl 23:1</code>, <code>Jo 3:16</code>, <code>Ap 10:7</code> e pressione <kbd>Enter</kbd> para selecionar o versículo imediatamente (botão <code>Cap.</code> abre o capítulo inteiro).</li><li><strong>Console Preview / Program:</strong> botões <code>PROJETAR [F5]</code> (<kbd>F5</kbd> / <kbd>Enter</kbd>), <code>&lt;&lt; Ant.</code> / <code>Próx. &gt;&gt;</code>, <code>Tela Preta / Limpar [B]</code> (<kbd>B</kbd>), <code>+ Adicionar ao Estudo</code>, toggle <code>Atualizar Telão ao clicar</code>, <code>Layout [F4]</code> (abre <code>Estúdio de Camadas da Bíblia</code> em <code>EstilosBiblia.ini</code>) e <code>Parar [Esc]</code> (<kbd>Esc</kbd>).</li></ul>
+</div>
+<div class="sub-block"><h3>As 6 Abas do Módulo Bíblia &amp; Mensagens</h3>
+<div class="table-wrap"><table><thead><tr><th>Aba</th><th>Funcionalidades e Controles Exatos</th></tr></thead><tbody><tr><td>1. <code>Bíblia</code></td><td>Filtro por Testamento (<code>Todos (66)</code>, <code>Antigo (39)</code>, <code>Novo (27)</code>), caixa de filtro rápido <code>Livro</code>, grade de <code>CAPÍTULOS</code> e grade de <code>VERSÍCULOS</code> com histórico rápido <code>Roteiro</code> (e botão <code>Limpar</code>).</td></tr>
+<tr><td>2. <code>Busca na Bíblia</code></td><td>Pesquisa textual completa nos 31.106 versículos ARC (<code>Buscar na Bíblia</code>) com modos <code>Todas as palavras</code>, <code>Frase exata</code> e <code>Qualquer palavra</code>, filtro <code>Considerar no Verso</code> e escopo <code>Buscar em</code> (Bíblia inteira, AT, NT ou livro específico). Ações: <code>Projetar [Enter]</code>, <code>Abrir no Capítulo</code>, <code>+ Adicionar Estudo</code>.</td></tr>
+<tr><td>3. <code>Mensagens</code></td><td>Catálogo completo dos <code>415 sermões</code> (91.165 parágrafos) de William M. Branham. Filtre por <code>Ano</code> ou texto, salte diretamente para um parágrafo com <code>Ir p/ §</code> (<code>Ir</code>), projete o parágrafo atual com <code>Projetar §</code>, adicione ao estudo (<code>+ Estudo</code>), abra o seletor de intervalo (<code>Selecionar / Imprimir</code>) ou atualize o catálogo com <code>Importar / Sincronizar Mensagens</code> (<code>uImportadorMensagens</code>).</td></tr>
+<tr><td>4. <code>Busca nas Mensagens</code></td><td>Pesquisa em todo o acervo traduzido filtrando por intervalo <code>Ano Início</code> .. <code>Ano Fim</code>, ordenação (<code>Ordenar</code>) e modo (<code>Todas as palavras</code>, <code>Frase exata</code>, <code>Qualquer palavra</code>). Ações: <code>Projetar § [Enter]</code>, <code>Abrir Mensagem no §</code>, <code>Selecionar e Imprimir...</code> e <code>+ Adicionar Estudo</code>.</td></tr>
+<tr><td>5. <code>Estudo</code></td><td>Organizador de esboços de pregação (<code>MEUS ESTUDOS</code>: <code>+ Novo</code>, <code>Editar</code>, <code>Excl.</code>) com lista <code>ITENS DO ESTUDO</code> aceitando versículos, parágrafos WMB e anotações manuais (<code>+ Comentário</code>, <code>Nota Item</code>, <code>Subir</code>, <code>Descer</code>, <code>Remover</code>, <code>Projetar</code> e exportação formatada via <code>Gerar RTF</code>).</td></tr>
+<tr><td>6. <code>Pesquisa IA</code></td><td>Campo <code>Contexto / Pergunta IA</code> que aciona <code>gemini_wmb_search.py</code> via banco SQLite FTS5 (<code>DATA\wmb_index.db</code>) + API Gemini (<code>[AI] GeminiApiKey</code>, com fallback BM25/IDF totalmente offline se estiver sem internet). Lista <code>Mensagens identificadas (duplo clique para abrir)</code> com botões <code>Abrir Sermão Focado no § Alvo</code> e <code>Projetar § [Enter]</code>.</td></tr></tbody></table></div>
+</div>
+<div class="sub-block"><h3>Seleção e Impressão de Parágrafos (<code>uFormSelecaoParagrafosMsg</code>) &amp; Layout (<code>uFormEditorBiblia</code>)</h3>
+<ul class="clean-list"><li>Na janela <code>Seleção e Impressão de Parágrafos da Mensagem</code>, defina rapidamente intervalos por faixa <code>De §:</code> / <code>Até §:</code>, <code>Marcar Bloco</code>, <code>Marcar Todos</code>, <code>Limpar</code> ou <code>Ir p/ § Alvo</code>. Caso venha da Pesquisa IA, exibe no topo a <code>SÍNTESE DA PESQUISA IA (GEMINI)</code>. Exporte com <code>Salvar no Word (.docx)</code>, imprima (<code>Imprimir Selecionados</code>), copie texto citado (<code>Copiar Citações</code>) ou projete na hora com <code>Projetar no Telão [F5]</code>.</li><li>No <code>Estúdio de Layout da Projeção Bíblica</code> (<code>[F4]</code>), use as tags <code>{TEXTO}</code>, <code>{REFERENCIA}</code>, <code>{LIVRO}</code>, <code>{CAPITULO}</code>, <code>{VERSICULO}</code>, alterne entre os 5 modelos visuais (<code>cboPresets</code>), alinhe com <code>Centrar H.</code> / <code>Centrar V.</code> e salve em <code>EstilosBiblia.ini</code>.</li></ul>
+</div></section><section id="mod-agenda-culto" class="module-section searchable-item" data-search="agenda e fila unificada do culto (release 16) monte a sequência inteira do culto misturando hinos, versículos, sermões, destaques e vídeos/mídias em uma única fila sequencial. introduzido na release 16 (`tformagendaculto` e tabela `agenda_culto` no firebird), este módulo evita ficar alternando manualmente entre módulos durante a condução do culto, permitindo preparar a ordem exata antes do início e executar item a item ao vivo. uformagendaculto.pas uformagendaculto.dfm agenda_culto release 16"><div class="mod-header"><div class="mod-kicker">MÓDULO 07 • Roteiro Ao Vivo</div><h2>Agenda e Fila Unificada do Culto (Release 16)</h2></div><p class="mod-lead">Introduzido na Release 16 (<code>TFormAgendaCulto</code> e tabela <code>AGENDA_CULTO</code> no Firebird), este módulo evita ficar alternando manualmente entre módulos durante a condução do culto, permitindo preparar a ordem exata antes do início e executar item a item ao vivo.</p>
+<div class="tag-row"><span class="tag">uFormAgendaCulto.pas</span> <span class="tag">uFormAgendaCulto.dfm</span> <span class="tag">AGENDA_CULTO</span> <span class="tag">Release 16</span></div>
+<div class="sub-block"><h3>Montagem da Agenda Antes do Culto</h3>
+<ol class="step-list">
+<li class="step-item"><span class="step-num">1</span><div class="step-text"><strong>Adicione itens de qualquer módulo</strong><br><span>Na barra superior de adição, clique em <code>+ Hino</code>, <code>+ Versículo</code>, <code>+ Mensagem WMB</code>, <code>+ Destaque</code> ou <code>+ Mídia / Vídeo</code>. Cada botão abre o seletor correspondente com busca em tempo real.</span></div></li>
+<li class="step-item"><span class="step-num">2</span><div class="step-text"><strong>Use o seletor unificado de registros (<code>EscolherRegistroTabela</code>)</strong><br><span>Ao adicionar <code>+ Hino</code> (mostra todos os hinos disponíveis em qualquer hinário, sem bloqueios — ex: 1.690+ registros indexados), digite qualquer parte do número, título, letra, autor ou hinário para filtrar instantaneamente. Pressione <kbd>Enter</kbd> ou clique em <code>Adicionar</code> (<kbd>Esc</kbd> cancela; <kbd>Ctrl+F</kbd> ou <kbd>Ctrl+L</kbd> foca a barra de filtro).</span></div></li>
+<li class="step-item"><span class="step-num">3</span><div class="step-text"><strong>Reorganize e anote instruções</strong><br><span>Use <code>Subir</code> e <code>Descer</code> para ajustar a ordem litúrgica, clique em <code>Editar Nota / Observação</code> para registrar lembretes (ex: &quot;Cantar só estrofes 1 e 3&quot;) e remova excessos com <code>Remover da Agenda</code>.</span></div></li>
+</ol>
+</div>
+<div class="sub-block"><h3>Execução Ao Vivo no Culto</h3>
+<div class="table-wrap"><table><thead><tr><th>Botão / Atalho</th><th>Ação Executada</th></tr></thead><tbody><tr><td><code>Abrir no Módulo [Enter]</code> (ou <kbd>Enter</kbd> / Duplo Clique)</td><td>Abre a aba do módulo correspondente (Hino, Bíblia, Mensagem, Destaque ou Estúdio) já posicionada exatamente no item selecionado.</td></tr>
+<tr><td><code>Projetar Agora [F5]</code> (ou <kbd>F5</kbd>)</td><td>Envia o item diretamente para projeção no Telão quando suportado, sem precisar navegar manualmente pela árvore.</td></tr>
+<tr><td><code>Feito e Próximo [F9]</code> (ou <kbd>F9</kbd>)</td><td>Marca o item atual como <code>FEITO</code>, avança a seleção para o próximo item pendente da fila e opcionalmente já abre/prepara a sequência.</td></tr>
+<tr><td><code>Marcar / Desmarcar Feito</code> &amp; <code>Limpar Concluídos</code></td><td>Alterna o status <code>CONCLUIDO</code> manualmente ou limpa todos os itens finalizados ao término do culto.</td></tr></tbody></table></div>
+</div></section><section id="mod-destaques-snippets" class="module-section searchable-item" data-search="destaques do culto, editor avançado, snippets e txt registre informações de cada culto com editor estilo vs code, snippets expansíveis, geração automática de txt e envio direto para lower-third overlay 3. o módulo reúne a lista histórica (`tformdestaques`), o editor avançado (`tformcaddestaque`), o gerenciador de modelos (`tformsnippetscultos`) e o diálogo de filtragem (`udestaquescst`). cada destaque salvo grava no banco firebird (`destaques`) e gera um arquivo `.txt` espelhado na pasta configurada em `[paths] destaques`. uformdestaques.pas uformcaddestaque.pas uformsnippetscultos.pas udestaquescst.pas"><div class="mod-header"><div class="mod-kicker">MÓDULO 08 • Anotações &amp; Lower-Third</div><h2>Destaques do Culto, Editor Avançado, Snippets e TXT</h2></div><p class="mod-lead">O módulo reúne a lista histórica (<code>TFormDestaques</code>), o editor avançado (<code>TFormCadDestaque</code>), o gerenciador de modelos (<code>TFormSnippetsCultos</code>) e o diálogo de filtragem (<code>uDestaquesCst</code>). Cada destaque salvo grava no banco Firebird (<code>DESTAQUES</code>) e gera um arquivo <code>.txt</code> espelhado na pasta configurada em <code>[PATHS] Destaques</code>.</p>
+<div class="tag-row"><span class="tag">uFormDestaques.pas</span> <span class="tag">uFormCadDestaque.pas</span> <span class="tag">uFormSnippetsCultos.pas</span> <span class="tag">uDestaquesCst.pas</span></div>
+<div class="sub-block"><h3>Gerenciamento de Destaques (<code>TFormDestaques</code>)</h3>
+<ul class="clean-list"><li>Clique em <code>+ Novo Destaque [F2]</code> para abrir uma nova ficha em aba dedicada ou selecione um registro na grade e pressione <kbd>Enter</kbd> (<code>Abrir em Aba [Enter]</code>).</li><li>Clique em <code>Lower-Third Ovl 3</code> (botão âmbar no cabeçalho) para exibir ou recolher imediatamente os dados do destaque selecionado em uma faixa Lower-Third no <strong>Canal Overlay 3</strong> do telão (<code>FormExibicao</code>).</li><li>Use <code>Abrir Arquivo TXT</code>, <code>Abrir Pasta DESTAQUES</code>, <code>Importar TXTs</code> (lê arquivos <code>.txt</code> externos da pasta para o banco), <code>Snippets de Cultos...</code> e <code>Filtros</code> (pesquisa por data, título, pregador e conteúdo).</li></ul>
+</div>
+<div class="sub-block"><h3>Atalhos do Editor Estilo VS Code (<code>TFormCadDestaque</code>) &amp; Snippets</h3>
+<div class="table-wrap"><table><thead><tr><th>Atalho / Recurso</th><th>Função no Editor de Destaques</th></tr></thead><tbody><tr><td><kbd>Ctrl+S</kbd> / Botão <code>Salvar e Gerar TXT</code></td><td>Salva o destaque no Firebird e grava/atualiza o arquivo <code>.txt</code> correspondente.</td></tr>
+<tr><td><kbd>Ctrl+F</kbd></td><td>Abre o modal <code>Localizar nos Destaques (VS Code)</code> para buscar texto dentro das anotações.</td></tr>
+<tr><td><kbd>Ctrl+D</kbd></td><td>Seleciona a próxima ocorrência da palavra sob o cursor (fluxo multi-ocorrência estilo VS Code).</td></tr>
+<tr><td><kbd>Alt+Seta</kbd> / <kbd>Shift+Alt+Seta</kbd></td><td>Move a linha atual para cima/baixo ou duplica a linha selecionada.</td></tr>
+<tr><td><kbd>Ctrl+B</kbd></td><td>Aplica/alterna destaque em negrito/caixa na formatação do texto.</td></tr>
+<tr><td>Combo <code>Snippets de Cultos</code> ou <code>Prefixo</code></td><td>Aplica modelos prontos de estrutura de culto (ex: Culto de Domingo, Santa Ceia, Vigília) cadastrados em <code>TFormSnippetsCultos</code> (<code>+ Novo Snippet [F2]</code>, <code>Prefixo / Atalho</code>, <code>Texto Padrão</code>, <code>Salvar Snippet</code>, <code>Excluir Snippet</code>).</td></tr></tbody></table></div>
+</div></section><section id="mod-studio-vmix-console" class="module-section searchable-item" data-search="estúdio vmix 29 pro — switcher, gpu/evr, t-bar, mixer 5-bus e telão console completo de corte e mistura de vídeos, imagens, câmeras e títulos com dois decks gpu independentes, 12 transições e mixer de áudio 5-bus. construído em `uformmaterias.pas`, `uformexibicao.pas`, `uprojectionmanager.pas`, `uaudiomixer.pas` e `utransicao.pas`, o estúdio opera em arquitetura **preview / program** dual-deck sem travamentos: enquanto um deck toca no telão (`formexibicao` em direct3d 9ex / dxva2 / directshow evr), o próximo arquivo é pré-carregado no deck secundário para troca suave ou via t-bar manual. uformmaterias.pas uformexibicao.pas uprojectionmanager.pas uaudiomixer.pas utransicao.pas"><div class="mod-header"><div class="mod-kicker">MÓDULO 09 • Broadcast Switcher</div><h2>Estúdio vMix 29 Pro — Switcher, GPU/EVR, T-Bar, Mixer 5-Bus e Telão</h2></div><p class="mod-lead">Construído em <code>uFormMaterias.pas</code>, <code>uFormExibicao.pas</code>, <code>uProjectionManager.pas</code>, <code>uAudioMixer.pas</code> e <code>uTransicao.pas</code>, o Estúdio opera em arquitetura <strong>Preview / Program</strong> dual-deck sem travamentos: enquanto um deck toca no Telão (<code>FormExibicao</code> em Direct3D 9Ex / DXVA2 / DirectShow EVR), o próximo arquivo é pré-carregado no deck secundário para troca suave ou via T-Bar manual.</p>
+<div class="tag-row"><span class="tag">uFormMaterias.pas</span> <span class="tag">uFormExibicao.pas</span> <span class="tag">uProjectionManager.pas</span> <span class="tag">uAudioMixer.pas</span> <span class="tag">uTransicao.pas</span></div>
+<div class="studio-map-box" data-studio-map>
+<svg viewBox="0 0 920 430" class="studio-svg" role="img" aria-label="Mapa do Console vMix 29 Pro no Letras Utility">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#111a2e"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="920" height="430" rx="12" fill="url(#bgGrad)" stroke="#334155" stroke-width="2"/>
+  <!-- Preview -->
+  <g class="svg-zone" data-zone="preview">
+    <rect x="14" y="14" width="265" height="146" rx="8" fill="#0f291e" stroke="#22c55e" stroke-width="2.5"/>
+    <text x="26" y="34" fill="#4ade80" font-size="12" font-weight="700">1. PREVIEW (PRV)</text>
+    <text x="26" y="54" fill="#cbd5e1" font-size="10">Deck de preparacao / Mark In-Out</text>
+    <text x="26" y="72" fill="#94a3b8" font-size="9.5">Play / Pause / FrameStep / Rate 0.25x-2x</text>
+    <text x="26" y="90" fill="#94a3b8" font-size="9.5">MultiView / Seekbar independente</text>
+  </g>
+  <!-- Center Switcher -->
+  <g class="svg-zone" data-zone="switcher">
+    <rect x="291" y="14" width="166" height="146" rx="8" fill="#172033" stroke="#60a5fa" stroke-width="2"/>
+    <text x="301" y="34" fill="#93c5fd" font-size="11" font-weight="700">2. CENTER SWITCHER</text>
+    <rect x="299" y="43" width="53" height="22" rx="4" fill="#1d4ed8"/><text x="325.5" y="57.5" text-anchor="middle" fill="#fff" font-size="8.6" font-weight="700">CUT</text>
+    <rect x="356" y="43" width="56" height="22" rx="4" fill="#059669"/><text x="384" y="57.5" text-anchor="middle" fill="#fff" font-size="8.6" font-weight="700">FADE / FX</text>
+    <rect x="299" y="71" width="113" height="20" rx="4" fill="#1e293b" stroke="#475569"/><text x="355.5" y="84" text-anchor="middle" fill="#e2e8f0" font-size="8.2" font-weight="700">SLOTS [1] [2] [3] [4]</text>
+    <rect x="417" y="43" width="32" height="106" rx="4" fill="#090e1a" stroke="#f59e0b"/><text x="433" y="98" text-anchor="middle" fill="#fbbf24" font-size="8.5" font-weight="700">T-BAR</text>
+    <rect x="299" y="97" width="113" height="22" rx="4" fill="#312e81"/><text x="355.5" y="111" text-anchor="middle" fill="#c7d2fe" font-size="8.1" font-weight="700">OVL MASTER [1][2][3][4]</text>
+    <rect x="299" y="125" width="113" height="22" rx="4" fill="#7f1d1d"/><text x="355.5" y="139" text-anchor="middle" fill="#fecaca" font-size="8.2" font-weight="700">FTB (Fade to Black)</text>
+  </g>
+  <!-- Program -->
+  <g class="svg-zone" data-zone="program">
+    <rect x="469" y="14" width="265" height="146" rx="8" fill="#2b1215" stroke="#ef4444" stroke-width="2.5"/>
+    <text x="481" y="34" fill="#f87171" font-size="12" font-weight="700">3. PROGRAM / NO AR (PGM)</text>
+    <text x="481" y="54" fill="#cbd5e1" font-size="10">Saida espelhada do Telao GPU/EVR</text>
+    <text x="481" y="72" fill="#94a3b8" font-size="9.5">Audio PGM / Ducking / Overlays 1..4 ativos</text>
+    <text x="481" y="90" fill="#94a3b8" font-size="9.5">Motor: Direct3D 9Ex + DXGI + DwmFlush</text>
+  </g>
+  <!-- Right Audio Dock -->
+  <g class="svg-zone" data-zone="audiodock">
+    <rect x="746" y="14" width="160" height="354" rx="8" fill="#0f172a" stroke="#a855f7" stroke-width="2"/>
+    <text x="756" y="34" fill="#d8b4fe" font-size="11.5" font-weight="700">6. AUDIO DOCK 5-BUS</text>
+    <text x="756" y="52" fill="#cbd5e1" font-size="9.5">MASTER • BUS A • BUS B</text>
+    <text x="756" y="68" fill="#cbd5e1" font-size="9.5">BUS C (Rec) • BUS D (Aux)</text>
+    <text x="756" y="84" fill="#cbd5e1" font-size="9.5">PHONES (PFL / AFL)</text>
+    <text x="756" y="106" fill="#94a3b8" font-size="9">Fader dB por arraste</text>
+    <text x="756" y="122" fill="#94a3b8" font-size="9">Mute [M] / Solo [S]</text>
+    <text x="756" y="138" fill="#94a3b8" font-size="9">Medidores VU L/R</text>
+    <rect x="760" y="155" width="22" height="190" rx="3" fill="#1e293b" stroke="#475569"/>
+    <rect x="790" y="155" width="22" height="190" rx="3" fill="#1e293b" stroke="#475569"/>
+    <rect x="820" y="155" width="22" height="190" rx="3" fill="#1e293b" stroke="#475569"/>
+    <rect x="850" y="155" width="22" height="190" rx="3" fill="#1e293b" stroke="#475569"/>
+    <rect x="763" y="210" width="16" height="8" rx="2" fill="#ef4444"/>
+    <rect x="793" y="235" width="16" height="8" rx="2" fill="#38bdf8"/>
+    <rect x="823" y="245" width="16" height="8" rx="2" fill="#22c55e"/>
+    <rect x="853" y="225" width="16" height="8" rx="2" fill="#f59e0b"/>
+  </g>
+  <!-- Category Filter Ribbon -->
+  <g class="svg-zone" data-zone="ribbon">
+    <rect x="14" y="170" width="720" height="32" rx="6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="26" y="190" fill="#7dd3fc" font-size="10.5" font-weight="700">4. RIBBON CATEGORIAS: [All] [Video] [Imagem] [Cam / Cap] [GT / NDI] [Config Input] [+ Add Input]</text>
+  </g>
+  <!-- Input Cards -->
+  <g class="svg-zone" data-zone="cards">
+    <rect x="14" y="212" width="720" height="156" rx="8" fill="#0f172a" stroke="#eab308" stroke-width="2"/>
+    <text x="26" y="232" fill="#fde047" font-size="11.2" font-weight="700">5. DECK DE INPUTS &amp; CARDS vMix (Scroll Mouse + Abas Entradas / PlayList / Mixer / Grade)</text>
+    <rect x="26" y="244" width="222" height="112" rx="6" fill="#172554" stroke="#ef4444" stroke-width="1.8"/>
+    <text x="36" y="261" fill="#fff" font-size="10" font-weight="700">Input 1 • NO AR</text>
+    <text x="36" y="278" fill="#cbd5e1" font-size="9">Miniatura + Barra Prog + CFG/FX/KEY</text>
+    <text x="36" y="295" fill="#93c5fd" font-size="8.8">[IN-OUT] [Quick] [Cut] [Rate] [Auto]</text>
+    <text x="36" y="312" fill="#fde047" font-size="8.8">OVL [1][2][3][4] • AUD [M/A/B/C/D]</text>
+    <rect x="262" y="244" width="222" height="112" rx="6" fill="#1e293b" stroke="#22c55e" stroke-width="1.8"/>
+    <text x="272" y="261" fill="#fff" font-size="10" font-weight="700">Input 2 • PREVIEW</text>
+    <text x="272" y="278" fill="#cbd5e1" font-size="9">Clique simples -> Preview</text>
+    <text x="272" y="295" fill="#86efac" font-size="8.8">Duplo clique -> Quick Play PGM</text>
+    <text x="272" y="312" fill="#94a3b8" font-size="8.8">Trigger OnTransitionIn / Completion</text>
+    <rect x="498" y="244" width="224" height="112" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+    <text x="508" y="261" fill="#e2e8f0" font-size="10" font-weight="700">Input 3 • Camera / GT / Replay</text>
+    <text x="508" y="278" fill="#cbd5e1" font-size="9">DirectShow / Tela / GT:// / NDI</text>
+    <text x="508" y="295" fill="#cbd5e1" font-size="8.8">Color LUT / Crop / Chroma &amp; Luma Key</text>
+    <text x="508" y="312" fill="#94a3b8" font-size="8.8">Instant Replay Buffer (-5s..-30s)</text>
+  </g>
+  <!-- Bottom Utility Bar -->
+  <g class="svg-zone" data-zone="bottombar">
+    <rect x="14" y="378" width="892" height="40" rx="7" fill="#111827" stroke="#f97316" stroke-width="2"/>
+    <text x="26" y="395" fill="#fdba74" font-size="9.2" font-weight="700">7. BARRA MASTER INFERIOR (vMix Pro): [+ Add Input] [Record] [External] [FullScreen] [Stream] [Replay] [PlayList]</text>
+    <text x="26" y="410" fill="#fed7aa" font-size="9.2" font-weight="600">[Overlay] [PTZ/MIDI] [GT Title] [MultiView] [Audio Mix] [Clocks/Stats] [Config Pro]</text>
+  </g>
+</svg>
+<div class="studio-zone-detail" data-zone-panel><strong>Mapa Interativo do Estúdio:</strong> clique em qualquer área numerada (1 a 7) no diagrama acima para ver suas funções exatas.</div></div>
+<div class="sub-block"><h3>Controles Superiores, Preview, Program e Center Switcher</h3>
+<ol class="step-list">
+<li class="step-item"><span class="step-num">1</span><div class="step-text"><strong>Configure Saída de Telão e Motor GPU</strong><br><span>Na barra superior, defina <code>Saída Telão</code> (<code>cboMonitores</code>) e <code>Engine</code> (<code>cboPlayer</code>: <code>Media Foundation GPU (DXVA2)</code>, <code>DirectShow EVR (Nativo GPU)</code> ou <code>Auto Hybrid GPU (MF + EVR)</code>). Use <code>Fullscreen Telão</code> para exibir a janela <code>FormExibicao</code> no telão ou <code>Fechar Telão [Esc]</code> para parar a saída.</span></div></li>
+<li class="step-item"><span class="step-num">2</span><div class="step-text"><strong>Prepare o ponto exato no Monitor PREVIEW (Verde)</strong><br><span>Clique em qualquer Card para colocá-lo no Preview. Você pode marcar ponto inicial e final do vídeo usando <code>[ In</code> e <code>Out ]</code> (ou limpar com <code>Limpar</code>), avançar quadro a quadro (<code>+1f</code>), ajustar velocidade (<code>1.00x</code> -&gt; cicla <code>0.25x</code> a <code>2.00x</code>), dar <code>&gt; Play</code> local para conferir ou arrastar a barra de tempo <code>pbScrubPreview</code> sem nada ir para a igreja.</span></div></li>
+<li class="step-item"><span class="step-num">3</span><div class="step-text"><strong>Transicione para PROGRAM (Vermelho) pelo Switcher Central</strong><br><span>Escolha entre <code>Cut [Corte]</code> (corte imediato), <code>Fade [Suave]</code> (executa o estilo selecionado em <code>Efeito: Dissolve</code>, duração em <code>edtFadeMs</code>), <code>Quick Play</code>, ou clique em um dos <strong>4 Slots Programáveis</strong> (<code>1:Fade 500ms</code>, <code>2:Merge 650ms</code>, <code>3:WipeH 450ms</code>, <code>4:Zoom 600ms</code> — <strong>botão direito</strong> sobre qualquer slot cicla entre os 12 estilos e salva em <code>[VMIX_PRO]</code>). Para controle manual contínuo, arraste o <code>T-BAR FADER</code> vertical de cima para baixo.</span></div></li>
+<li class="step-item"><span class="step-num">4</span><div class="step-text"><strong>Controle emergência com FTB e Overlays Master</strong><br><span>O botão <code>FTB [Blackout]</code> escurece suavemente o Program inteiro (vídeo e overlays/áudio conforme configurado) no tempo de <code>edtFtbMs</code> ms. Logo acima do FTB, os botões <code>OVL [1] [2] [3] [4]</code> permitem desligar ou ativar canais de Overlay do switcher central.</span></div></li>
+</ol>
+<ul class="clean-list"><li><strong>12 Estilos de Transição GPU (<code>uTransicao.pas</code>):</strong> <code>Fade</code> (Dissolve), <code>WipeH</code>, <code>WipeV</code>, <code>Cut</code>, <code>SlideH</code>, <code>Zoom</code>, <code>Stinger</code> (vídeo de vinheta com corte configurado em <code>StingerCutMs</code>), <code>Merge</code>, <code>Fly</code>, <code>CrossZoom</code>, <code>VerticalSlide</code> e <code>WipeReverse</code>.</li></ul>
+</div>
+<div class="sub-block"><h3>Visões do Deck Central, Cards Interativos e Mixer 5-Bus</h3>
+<div class="table-wrap"><table><thead><tr><th>Visão / Elemento</th><th>Controles e Ações Disponíveis</th></tr></thead><tbody><tr><td>Aba <code>Entradas (Inputs)</code> &amp; Ribbon</td><td>Filtre cards por <code>All</code>, <code>Video</code>, <code>Imagem</code>, <code>Cam / Cap</code> ou <code>GT / NDI</code>. Adicione entradas rápidas com <code>+ Imagem</code>, <code>+ Vídeo</code>, <code>+ Add Input</code> ou <code>+ Captura</code>. Cada card (224x156 px) traz badge <code>LIVE</code>/<code>PRV</code>, botão <code>CFG</code>, <code>[Quick]</code>, <code>[Cut]</code>, <code>[1.00x]</code> (velocidade), <code>[Auto]</code> (auto-next), canais OVL <code>[1][2][3][4]</code> e botão de áudio <code>[AUD:M]</code> / <code>[MUTED]</code>.</td></tr>
+<tr><td>Aba <code>PlayList vMix</code></td><td>Lista sequencial automatizada com barra própria: <code>&gt; INICIAR PLAYLIST</code>, <code>&lt;&lt; ANTERIOR</code>, <code>PRÓXIMA &gt;&gt;</code>, <code>AUTO-PLAY FILA</code>, <code>LOOP FILA</code>, <code>EFEITO TRANSIÇÃO</code>, <code>LIMPAR OVERLAYS</code> e setas <code>Subir</code>/<code>Descer</code> em cada item.</td></tr>
+<tr><td>Aba <code>Mixer de Áudio</code> &amp; Audio Dock Lateral</td><td>Faixas de fader verticais com medidores VU estéreo L/R: <code>MASTER</code>, <code>BUS A</code>, <code>BUS B</code>, <code>BUS C</code> (Gravação), <code>BUS D</code> (Auxiliar), <code>PHONES</code> (modo <code>PFL</code> ou <code>AFL</code> definido por <code>SoloPflMode=1</code>) e sliders individuais das entradas. Cada canal possui botões <code>[M]</code> (Mute), <code>[S]</code> (Solo) e suporte a <strong>Auto-Ducking</strong> (<code>Ducking: ON/OFF</code> na barra Studio Tools atenua o vídeo automaticamente quando detecta fala no microfone WASAPI acima de <code>DuckingThresholdDb</code>).</td></tr>
+<tr><td>Aba <code>Grade Detalhada</code> &amp; HUD do Telão</td><td>Tabela completa para edição/inspeção direta no banco. Se precisar operar diretamente na tela cheia (<code>FormExibicao</code>), ela conta com HUD inferior opcional (<code>pbHudTimeline</code>, <code>Pausar</code>/<code>Reproduzir</code>, <code>Parar</code>, <code>-10s</code>, <code>+10s</code>, <code>Sair Telão [Esc]</code>) e atalhos <code>Espaço</code>, <code>Setas Esq/Dir</code> (-/+10s), <code>Setas Cima/Baixo</code> (+/-5% volume) e <code>Esc</code>.</td></tr></tbody></table></div>
+</div></section><section id="mod-studio-perifericos-pro" class="module-section searchable-item" data-search="diálogos pro: gt titles, multiview, replay, stream/rec, ndi, ptz, web &amp; midi referência completa das 12 janelas modais avançadas do estúdio: gráficos cg 32bpp, compositor 10 camadas, slow-motion ffmpeg, transmissão rtmp/srt, rede ndi/omt, controle de câmera ptz, servidor web mobile e mesa midi. acessíveis pelas barras `pnlstudiotools` (abaixo dos botões do deck) e `pnlvmixbottombar` (rodapé do estúdio), ou clicando com o **botão direito** / `cfg` em um card, todas as ferramentas profissionais seguem o visual dark broadcast unificado em `uvmixdialogs.pas`. uvmixdialogs.pas uvmixcontracts.pas uwebcontroller.pas uptzcontrol.pas ushortcutsmidi.pas ustreamrecorder.pas"><div class="mod-header"><div class="mod-kicker">MÓDULO 10 • Expansão Studio</div><h2>Diálogos Pro: GT Titles, MultiView, Replay, Stream/Rec, NDI, PTZ, Web &amp; MIDI</h2></div><p class="mod-lead">Acessíveis pelas barras <code>pnlStudioTools</code> (abaixo dos botões do deck) e <code>pnlVmixBottomBar</code> (rodapé do Estúdio), ou clicando com o <strong>botão direito</strong> / <code>CFG</code> em um Card, todas as ferramentas profissionais seguem o visual Dark Broadcast unificado em <code>uVMixDialogs.pas</code>.</p>
+<div class="tag-row"><span class="tag">uVMixDialogs.pas</span> <span class="tag">uVMixContracts.pas</span> <span class="tag">uWebController.pas</span> <span class="tag">uPtzControl.pas</span> <span class="tag">uShortcutsMidi.pas</span> <span class="tag">uStreamRecorder.pas</span></div>
+<div class="sub-block"><h3>1. Input Settings (5 Abas por Entrada) &amp; Canais de Overlay</h3>
+<div class="table-wrap"><table><thead><tr><th>Recurso / Modal</th><th>Onde abrir e O que configura</th></tr></thead><tbody><tr><td><code>Input Settings vMix Pro</code> (5 Abas)</td><td>Clique em <code>CFG</code>, <code>Config Input</code> ou <strong>botão direito</strong> no Card. Salva em <code>VMixInputsPro.ini</code> (<code>[INPUT_&lt;Id&gt;]</code>) e no Firebird:<br>1) <code>Posicao / Crop</code>: Pan X/Y, Zoom X/Y, Rotação, Crop L/T/R/B, Espelhar (<code>MirrorH</code>), Nitidez (<code>Sharpen</code>).<br>2) <code>Cor / Gamma</code>: Brilho, Contraste, Saturação, Gamma e ganho individual R/G/B com preview SMPTE/imagem ao vivo.<br>3) <code>Chroma / Luma Key</code>: Recorte de fundo verde/azul/preto com controle de Tolerância e Spill, mais Luma Key (<code>LumaMin</code>/<code>LumaMax</code>).<br>4) <code>Audio / DSP / Bus</code>: Ganho em dB, Roteamento para Buses <code>M/A/B/C/D</code>, <code>AFV</code> (Audio Follow Video), Audio Delay (ms), Noise Gate, Compressor e Equalizador 3 bandas (<code>EqLowDb</code>/<code>Mid</code>/<code>High</code>).<br>5) <code>Triggers</code>: Automação encadeada <code>OnTransitionIn</code> / <code>OnCompletion</code> com delay (ms) para disparar <code>SELECT</code>, <code>PLAYNEXT</code>, <code>FADE</code>, <code>CUT</code>, <code>FTB</code> ou <code>OVERLAY1..4</code> (profundidade máx. 2 para evitar loops).</td></tr>
+<tr><td><code>Gerenciador de Canais de Overlay (1..4)</code></td><td>Botão <code>Overlay</code> no rodapé. Mostra ao vivo quais conteúdos ocupam cada canal: <code>Overlay 1 — PIP Canto Inferior Direito</code>, <code>Overlay 2 — PIP Canto Superior Direito</code>, <code>Overlay 3 — Lower-Third / GC Broadcast</code> e <code>Overlay 4 — PIP Canto Superior Esquerdo</code>. Permite desligar individualmente ou clicar em <code>DESLIGAR TODOS OVERLAYS</code>.</td></tr>
+<tr><td><code>Nova Fonte de Captura</code> &amp; <code>Add Input</code></td><td>Botões <code>+ Captura</code> e <code>+ Add Input</code>. O <code>+ Captura</code> enumera câmeras UVC/DirectShow, monitores inteiros (GDI) e janelas de aplicativos (<code>PRINTWINDOW</code>). O <code>+ Add Input</code> suporta 8 categorias: Vídeo, Imagem, Câmera, Tela/Janela, GT Title, NDI/OMT, Colour/SMPTE Bars e Áudio WAV/MP3.</td></tr>
+<tr><td><code>MultiView Studio</code> (Até 10 Camadas)</td><td>Botão <code>MultiView</code>. Compõe até 10 camadas simultâneas com posicionamento PosX/Y/W/H, Crop e Chroma Key por camada. Inclui presets instantâneos <code>Dual</code>, <code>PIP</code>, <code>Quad 4x</code>, <code>Reset</code>, salvamento no banco (<code>Salvar Preset MultiView no Banco</code>) e <code>ATIVAR MULTIVIEW NO TELÃO</code>.</td></tr></tbody></table></div>
+</div>
+<div class="sub-block"><h3>2. Títulos Dinâmicos GT (<code>uGtTitler</code>), Presets de Culto e Instant Replay</h3>
+<ul class="clean-list"><li><strong>Editor de Títulos Dinâmicos GT &amp; DataSources (<code>Titulos GC</code> / <code>GT Title</code>):</strong> carrega templates (<code>LOWER_THIRD</code>, <code>VERSICULO</code>, <code>WMB_CITACAO</code>, <code>HINO_LETRA</code>, <code>TIMER</code>, <code>TICKER</code>), consulta DataSources automáticos (Bíblia, Mensagem WMB, TXT, RSS/JSON), conta com cronômetro integrado e renderiza em Bitmap 32bpp alpha para envio imediato ao Canal Overlay <code>1..4</code> via <code>Enviar para Overlay (Live)</code>.</li><li><strong>Presets de Culto &amp; Cenas (<code>Presets Culto</code>):</strong> salva todo o Deck atual de <code>MATERIAS</code> (ordem, caminhos, overlays, chroma e subtipos) nas tabelas <code>CULTOS_PRESETS</code> e <code>CULTOS_PRESETS_ITENS</code>, permitindo restaurar o layout completo de um culto em segundos.</li><li><strong>Instant Replay (<code>Replay</code>):</strong> utiliza o <code>ffmpeg.exe</code> para recortar automaticamente os últimos <strong>5s, 10s ou 20s</strong> da fonte de vídeo em Program (<code>-sseof</code>), listando todos os clipes em <code>[VMIX_PRO] ReplayFolder</code> (<code>REPLAY\</code>) para reprodução em câmera lenta (<code>25%</code>, <code>50%</code>, <code>75%</code> ou <code>100%</code>).</li></ul>
+</div>
+<div class="sub-block"><h3>3. Streaming FFmpeg, NDI/OMT, PTZ VISCA, Web Controller &amp; MIDI</h3>
+<div class="table-wrap"><table><thead><tr><th>Módulo / Botão</th><th>Operação e Recursos Técnicos</th></tr></thead><tbody><tr><td><code>Stream / Rec</code> &amp; <code>Record</code></td><td>Gerencia perfis no banco (<code>STREAM_PERFIS</code>) para transmissão <code>RTMP</code> / <code>RTMPS</code> / <code>SRT</code> ou gravação <code>MP4</code> / <code>MKV</code>. Permite marcar <code>Gravar MP4 Local Simultaneo (tee)</code>, detectar encoders de hardware (<code>h264_nvenc</code>, <code>h264_qsv</code>, <code>h264_amf</code>, <code>libx264</code>) e monitorar em tempo real FPS, bitrate (kbps) e frames descartados (<code>Drop</code>). O botão <code>Record</code> no rodapé grava imediatamente com um clique.</td></tr>
+<tr><td><code>PTZ / Web / MIDI</code> — Aba PTZ</td><td>Controla câmeras robóticas via protocolo <code>VISCA_UDP</code> (porta padrão <code>52381</code>) ou HTTP CGI: mesa direcional (<code>CIMA</code>, <code>BAIXO</code>, <code>ESQ</code>, <code>DIR</code>, <code>STOP</code>, <code>HOME</code>), <code>ZOOM +</code> / <code>ZOOM -</code>, controle de velocidade <code>1..18</code> e até <strong>9 presets</strong> graváveis por câmera (<code>PTZ_CAMERAS</code> / <code>PTZ_PRESETS</code>).</td></tr>
+<tr><td><code>PTZ / Web / MIDI</code> — Aba Web &amp; NDI/OMT</td><td>Liga/desliga o servidor HTTP embutido (<code>uWebController</code> na porta <code>8088</code>). Pelo celular ou tablet na mesma rede Wi-Fi, acesse <code>http://&lt;IP_DA_MAQUINA&gt;:8088/</code> para alternar Program/Preview, acionar Cut/Fade/FTB, Overlays ou ler o Tally JSON (<code>/api/state</code>, <code>/api/tally</code>, <code>/api/action</code> protegidos por PIN configurado em Config Pro). Na mesma aba, controle o sidecar <code>LetrasNdiBridge.exe</code> (<code>External</code> no rodapé) para publicar <code>LetrasUtility-PGM</code> ou descobrir fontes OMT na LAN.</td></tr>
+<tr><td><code>PTZ / Web / MIDI</code> — Aba Atalhos &amp; MIDI</td><td>Lista mesas e controladores musicais/broadcast MIDI detectados via <code>winmm.dll</code> (<code>Abrir MIDI</code> / <code>Fechar MIDI</code>), habilita <code>Atalhos Globais Windows</code> (<code>RegisterHotKey</code>) e mapeia qualquer tecla (<code>TECLADO</code>) ou nota/canal (<code>MIDI</code>) para <code>TAKE_FADE</code>, <code>CUT</code>, <code>FTB</code>, <code>OVERLAY_TOGGLE</code>, <code>REC_TOGGLE</code> ou <code>SELECT_PREVIEW</code> na tabela <code>ATALHOS_MAPEAMENTO</code>.</td></tr>
+<tr><td><code>Clocks/Stats</code> &amp; <code>Config Pro</code></td><td><code>Clocks/Stats</code> exibe hora local do estúdio, cronômetro regressivo configurável (<code>ProductionClockMin</code> = 90 min, amarelo &lt;= 5 min, vermelho &lt;= 1 min) e telemetria live de GPU render ms / Stage FPS / CPU% / Audio WASAPI / Stream. <code>Config Pro</code> centraliza caminhos de <code>ffmpeg.exe</code>/<code>ffprobe.exe</code>, vídeo Stinger + <code>StingerCutMs</code>, parâmetros de Audio Ducking, ponte NDI/OMT, novo PIN do Web Controller, IP PTZ padrão, visibilidade do T-Bar, Audio Dock e PFL Solo.</td></tr></tbody></table></div>
+</div></section><section id="mod-configuracoes-instalacao-releases" class="module-section searchable-item" data-search="configurações gerais, banco firebird, instalação e releases gerencie operadores com rbac, reconfigure caminhos e banco de dados firebird em tempo real, sincronize acervos e instale o sistema em novos computadores. acessado por `tformconfiguracoes` (`configurações gerais`), este módulo concentra a manutenção cadastral e estrutural do sistema. somente usuários `admin` podem alterar operadores e caminhos críticos; usuários `operador` visualizam aviso de permissão restrita. uformconfiguracoes.pas instalar.bat leia-me.txt uatualizarelease.pas releases.log"><div class="mod-header"><div class="mod-kicker">MÓDULO 11 • Administração &amp; TI</div><h2>Configurações Gerais, Banco Firebird, Instalação e Releases</h2></div><p class="mod-lead">Acessado por <code>TFormConfiguracoes</code> (<code>Configurações Gerais</code>), este módulo concentra a manutenção cadastral e estrutural do sistema. Somente usuários <code>ADMIN</code> podem alterar operadores e caminhos críticos; usuários <code>OPERADOR</code> visualizam aviso de permissão restrita.</p>
+<div class="tag-row"><span class="tag">uFormConfiguracoes.pas</span> <span class="tag">INSTALAR.bat</span> <span class="tag">LEIA-ME.txt</span> <span class="tag">uAtualizaRelease.pas</span> <span class="tag">Releases.log</span></div>
+<div class="sub-block"><h3>Abas do Módulo Configurações</h3>
+<div class="table-wrap"><table><thead><tr><th>Aba / Botão</th><th>Função</th></tr></thead><tbody><tr><td>Aba <code>Cadastro de Operadores</code> (<code>tsOperadores</code>)</td><td>Inclui, edita e exclui contas na tabela <code>OPERADORES</code> com botões <code>+ Novo Operador</code>, <code>Gravar Operador</code>, <code>Cancelar</code> e <code>Excluir Operador</code>, definindo <code>Nome do Operador</code>, <code>Usuário</code>, <code>Senha</code>, <code>Permissão</code> (<code>ADMIN</code> ou <code>OPERADOR</code>) e toggle <code>Operador Ativo</code>.</td></tr>
+<tr><td>Aba <code>Caminhos de Pastas e Telas</code> (<code>tsCaminhos</code>)</td><td>Define <code>Pasta dos Arquivos PowerPoint dos Hinos</code>, <code>Pasta dos Arquivos TXT de Destaques</code>, <code>Monitor Padrão para Projeção / Telão</code> (<code>cboMonitorPadrao</code>), <code>Caminho do Banco de Dados Firebird</code> (com reconexão dinâmica se o caminho mudar) e <code>Tamanho Fonte Padrão Destaques</code>. Clique em <code>Salvar Configurações</code> para gravar em <code>LetrasConfig.ini</code> e na tabela <code>CONFIGURACOES</code>.</td></tr>
+<tr><td>Botão <code>Sincronizar Hinos da Pasta</code></td><td>Executa <code>index_hinos.ps1</code> sobre a pasta de hinos configurada para indexar novos <code>.pptx</code>, atualizar títulos/letras/hinários e remover registros de arquivos apagados.</td></tr>
+<tr><td>Botão <code>Atualizar Mensagens (Tabernáculo da Fé)</code></td><td>Sincroniza o acervo de sermões de William M. Branham a partir da fonte/JSON local com importação em lote de alta velocidade via <code>isql.exe</code> (<code>uImportadorMensagens</code>).</td></tr></tbody></table></div>
+</div>
+<div class="sub-block"><h3>Instalação Limpa em Outro Computador (<code>INSTALACAO\</code>)</h3>
+<ol class="step-list">
+<li class="step-item"><span class="step-num">1</span><div class="step-text"><strong>Copie a pasta completa INSTALACAO para o PC de destino</strong><br><span>Ela contém o instalador automático <code>INSTALAR.bat</code>, o servidor <code>Firebird_2_5</code> (64 bits) e a pasta <code>LetrasUtility\</code> pré-montada com o <code>LETRAS.FDB</code> limpo (Bíblia ARC, 415 sermões, snippets e operadores padrão <code>estudio</code> / <code>admin</code>).</span></div></li>
+<li class="step-item"><span class="step-num">2</span><div class="step-text"><strong>Execute INSTALAR.bat como Administrador</strong><br><span>O script instala/inicia o serviço do Firebird 2.5 automaticamente (se ainda não existir), copia os arquivos para <code>C:\LetrasUtility</code> e cria o atalho na Área de Trabalho.</span></div></li>
+<li class="step-item"><span class="step-num">3</span><div class="step-text"><strong>Copie seus hinos e ajuste os caminhos iniciais</strong><br><span>Copie os arquivos <code>.pptx</code> dos hinos para o novo computador, abra o <code>Letras Utility</code>, entre em <code>Configurações &gt; Caminhos de Pastas e Telas</code>, selecione a pasta dos hinos, salve e aceite indexar na hora (leva ~1 minuto). Pré-requisitos externos: Windows com PowerShell, Microsoft PowerPoint (se for editar/gerar <code>.pptx</code>), FFmpeg em <code>C:\ffmpeg\bin\ffmpeg.exe</code> para Replay/Streaming/Gravação e Python + chave Gemini caso utilize Pesquisa IA em nuvem.</span></div></li>
+</ol>
+<div class="callout callout-info"><div class="callout-badge">INFO</div><div class="callout-body"><strong>Atualizações Automáticas por Release (Atual v1.1.2 — Release 16):</strong> Toda inicialização do <code>LetrasUtility.exe</code> compara a versão gravada no banco (<code>VERSAO_SISTEMA</code>) com a <code>ULTIMA_RELEASE_CODIGO = 16</code> em <code>uAtualizaRelease.pas</code> e aplica automaticamente tabelas, colunas, índices e seeds novos registrando o histórico em <code>Releases.log</code> (ex.: Rel 13 Web/MIDI/PTZ, Rel 14 bloqueio login, Rel 15 atalhos Ctrl+Shift+F1..F4, Rel 16 Agenda do Culto).</div></div>
+</div></section>
+
+    <section id="atalhos" class="module-section">
+      <div class="mod-kicker">PRODUTIVIDADE • TECLADO &amp; CONTROLE</div>
+      <div class="mod-header"><h2>Central de Atalhos do Sistema</h2></div>
+      <div class="chip-row" id="scChips"><button class="chip active" data-sc-cat="ALL">Todos</button><button class="chip" data-sc-cat="Global / Abas">Global / Abas</button><button class="chip" data-sc-cat="Global / Estúdio">Global / Estúdio</button><button class="chip" data-sc-cat="Hinos (Pesquisa)">Hinos (Pesquisa)</button><button class="chip" data-sc-cat="Hinos / Impressão">Hinos / Impressão</button><button class="chip" data-sc-cat="Impressão / Destaques">Impressão / Destaques</button><button class="chip" data-sc-cat="Gerador de Hinos">Gerador de Hinos</button><button class="chip" data-sc-cat="Apresentador / Bíblia">Apresentador / Bíblia</button><button class="chip" data-sc-cat="Apresentador de Hinos">Apresentador de Hinos</button><button class="chip" data-sc-cat="Apresentador / Bíblia / Telão">Apresentador / Bíblia / Telão</button><button class="chip" data-sc-cat="Agenda do Culto">Agenda do Culto</button><button class="chip" data-sc-cat="Seletor da Agenda">Seletor da Agenda</button><button class="chip" data-sc-cat="Destaques">Destaques</button><button class="chip" data-sc-cat="Editor de Destaques">Editor de Destaques</button><button class="chip" data-sc-cat="Telão (Vídeo em Program)">Telão (Vídeo em Program)</button></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:160px">Atalho</th><th style="width:170px">Módulo</th><th>Ação Executada</th></tr></thead>
+          <tbody id="scBody"><tr data-sc-cat="Global / Abas" class="searchable-row"><td><kbd>Ctrl+W</kbd></td><td><span class="pill">Global / Abas</span></td><td><strong>Fechar Aba Atual</strong><br><span class="muted">Fecha a aba ativa no <code>TPageControl</code>, exceto o <code>Painel Principal</code>.</span></td></tr><tr data-sc-cat="Global / Estúdio" class="searchable-row"><td><kbd>Ctrl+Shift+F1</kbd></td><td><span class="pill">Global / Estúdio</span></td><td><strong>Take Fade para O Ar</strong><br><span class="muted">Executa a transição Fade configurada enviando o Preview do Estúdio para o Program (Release 15).</span></td></tr><tr data-sc-cat="Global / Estúdio" class="searchable-row"><td><kbd>Ctrl+Shift+F2</kbd></td><td><span class="pill">Global / Estúdio</span></td><td><strong>Corte Seco (Cut)</strong><br><span class="muted">Troca instantânea Preview -&gt; Program sem transição gradual.</span></td></tr><tr data-sc-cat="Global / Estúdio" class="searchable-row"><td><kbd>Ctrl+Shift+F3</kbd></td><td><span class="pill">Global / Estúdio</span></td><td><strong>Alternar Lower-Third (Ovl 3)</strong><br><span class="muted">Liga ou desliga o Canal Overlay 3 com o item em Preview no Estúdio.</span></td></tr><tr data-sc-cat="Global / Estúdio" class="searchable-row"><td><kbd>Ctrl+Shift+F4</kbd></td><td><span class="pill">Global / Estúdio</span></td><td><strong>Fade To Black (FTB)</strong><br><span class="muted">Escurece suavemente o Telão (Program) e retorna ao pressionar novamente.</span></td></tr><tr data-sc-cat="Hinos (Pesquisa)" class="searchable-row"><td><kbd>Enter</kbd></td><td><span class="pill">Hinos (Pesquisa)</span></td><td><strong>Apresentar Hino</strong><br><span class="muted">Abre o <code>Apresentador Nativo</code> com o hino atualmente selecionado na grade.</span></td></tr><tr data-sc-cat="Hinos (Pesquisa)" class="searchable-row"><td><kbd>F2</kbd></td><td><span class="pill">Hinos (Pesquisa)</span></td><td><strong>Criar Novo Hino (.pptx)</strong><br><span class="muted">Abre o <code>Gerador de Hinos em PowerPoint (.pptx)</code>.</span></td></tr><tr data-sc-cat="Hinos (Pesquisa)" class="searchable-row"><td><kbd>F4</kbd></td><td><span class="pill">Hinos (Pesquisa)</span></td><td><strong>Filtro Multi-Hinários &amp; dtSearch</strong><br><span class="muted">Abre o assistente de seleção de pastas e operadores booleanos/linguísticos.</span></td></tr><tr data-sc-cat="Hinos / Impressão" class="searchable-row"><td><kbd>Ctrl+P</kbd></td><td><span class="pill">Hinos / Impressão</span></td><td><strong>Imprimir Letra / Imprimir Hino</strong><br><span class="muted">Na pesquisa de hinos abre a pré-visualização; dentro da janela de impressão dispara a impressão física.</span></td></tr><tr data-sc-cat="Impressão / Destaques" class="searchable-row"><td><kbd>Ctrl+S</kbd></td><td><span class="pill">Impressão / Destaques</span></td><td><strong>Salvar Word (.docx) / Salvar Destaque</strong><br><span class="muted">Na impressão de hino exporta <code>.docx</code>; no editor de destaques salva no banco e gera <code>.txt</code>.</span></td></tr><tr data-sc-cat="Gerador de Hinos" class="searchable-row"><td><kbd>F3</kbd></td><td><span class="pill">Gerador de Hinos</span></td><td><strong>Buscar Letra na Internet</strong><br><span class="muted">Abre o pesquisador web integrado (<code>letras.mus.br</code>, <code>Vagalume</code>, <code>LRCLIB</code>).</span></td></tr><tr data-sc-cat="Apresentador / Bíblia" class="searchable-row"><td><kbd>F5 / Enter</kbd></td><td><span class="pill">Apresentador / Bíblia</span></td><td><strong>Projetar no Telão</strong><br><span class="muted">Inicia ou atualiza a projeção ativa do hino, versículo ou parágrafo WMB no monitor de saída.</span></td></tr><tr data-sc-cat="Apresentador de Hinos" class="searchable-row"><td><kbd>Espaço / Seta Dir / PgDn</kbd></td><td><span class="pill">Apresentador de Hinos</span></td><td><strong>Avançar Slide</strong><br><span class="muted">Passa para a próxima estrofe ou coro com transição suave configurada.</span></td></tr><tr data-sc-cat="Apresentador de Hinos" class="searchable-row"><td><kbd>Seta Esq / Seta Cima / PgUp</kbd></td><td><span class="pill">Apresentador de Hinos</span></td><td><strong>Slide Anterior</strong><br><span class="muted">Retorna ao slide anterior na projeção.</span></td></tr><tr data-sc-cat="Apresentador de Hinos" class="searchable-row"><td><kbd>Home / End / C</kbd></td><td><span class="pill">Apresentador de Hinos</span></td><td><strong>Saltos Rápidos (Capa / Fim / Coro)</strong><br><span class="muted"><code>Home</code> vai à Capa; <code>End</code> salta ao slide final em branco; <code>C</code> salta diretamente para o Coro.</span></td></tr><tr data-sc-cat="Apresentador de Hinos" class="searchable-row"><td><kbd>1..9 (ou Numpad 1..9)</kbd></td><td><span class="pill">Apresentador de Hinos</span></td><td><strong>Ir para Estrofe N</strong><br><span class="muted">Salta instantaneamente para o slide da estrofe correspondente.</span></td></tr><tr data-sc-cat="Apresentador / Bíblia" class="searchable-row"><td><kbd>B / F</kbd></td><td><span class="pill">Apresentador / Bíblia</span></td><td><strong>Blackout / Só Fundo</strong><br><span class="muted"><code>B</code> alterna tela preta no telão; no Apresentador de Hinos, <code>F</code> mostra apenas a imagem de fundo sem o texto.</span></td></tr><tr data-sc-cat="Apresentador de Hinos" class="searchable-row"><td><kbd>F2 / Ctrl+R / F4</kbd></td><td><span class="pill">Apresentador de Hinos</span></td><td><strong>Editar Slide / Recarregar PPTX / Layout</strong><br><span class="muted"><code>F2</code> edita texto do slide ao vivo; <code>Ctrl+R</code> recarrega <code>.pptx</code> do disco; <code>F4</code> abre o <code>Estúdio de Layout</code>.</span></td></tr><tr data-sc-cat="Apresentador / Bíblia / Telão" class="searchable-row"><td><kbd>Esc</kbd></td><td><span class="pill">Apresentador / Bíblia / Telão</span></td><td><strong>Encerrar Projeção / Fechar Modal</strong><br><span class="muted">Para a projeção atual no telão (<code>FormExibicao</code>) ou fecha diálogos abertos.</span></td></tr><tr data-sc-cat="Agenda do Culto" class="searchable-row"><td><kbd>Enter / F5 / F9</kbd></td><td><span class="pill">Agenda do Culto</span></td><td><strong>Execução da Fila</strong><br><span class="muted"><code>Enter</code> abre o item no módulo; <code>F5</code> projeta direto no telão; <code>F9</code> marca Feito e avança ao próximo item.</span></td></tr><tr data-sc-cat="Seletor da Agenda" class="searchable-row"><td><kbd>Ctrl+F / Ctrl+L</kbd></td><td><span class="pill">Seletor da Agenda</span></td><td><strong>Focar Campo de Filtro</strong><br><span class="muted">No modal <code>Adicionar ... à Agenda</code>, posiciona o cursor instantaneamente na busca.</span></td></tr><tr data-sc-cat="Destaques" class="searchable-row"><td><kbd>F2 / Enter</kbd></td><td><span class="pill">Destaques</span></td><td><strong>Novo Destaque / Abrir Destaque</strong><br><span class="muted"><code>F2</code> inicia novo registro (ou novo Snippet); <code>Enter</code> abre o registro selecionado em aba.</span></td></tr><tr data-sc-cat="Editor de Destaques" class="searchable-row"><td><kbd>Ctrl+D / Alt+Seta / Ctrl+B</kbd></td><td><span class="pill">Editor de Destaques</span></td><td><strong>Edição Estilo VS Code</strong><br><span class="muted"><code>Ctrl+D</code> seleciona próxima ocorrência; <code>Alt+Seta</code> move linha (<code>Shift+Alt+Seta</code> duplica); <code>Ctrl+B</code> formata texto.</span></td></tr><tr data-sc-cat="Telão (Vídeo em Program)" class="searchable-row"><td><kbd>Espaço / Setas / Esc</kbd></td><td><span class="pill">Telão (Vídeo em Program)</span></td><td><strong>Transporte de Vídeo no Telão</strong><br><span class="muted">Com foco no <code>FormExibicao</code> reproduzindo vídeo: <code>Espaço</code> pausa/toca, <code>Esq/Dir</code> retrocede/avança 10s, <code>Cima/Baixo</code> ajusta volume +/-5% e <code>Esc</code> fecha.</span></td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="ini-ref" class="module-section">
+      <div class="mod-kicker">CONFIGURAÇÃO EM ARQUIVO</div>
+      <div class="mod-header"><h2>Referência de Arquivos INI (LetrasConfig.ini &amp; VMixInputsPro.ini)</h2></div>
+      <div class="chip-row" id="iniChips"><button class="chip active" data-ini-sec="ALL">Todas as Seções</button><button class="chip" data-ini-sec="DATABASE">[DATABASE]</button><button class="chip" data-ini-sec="PATHS &amp; PROJECTION &amp; FONT">[PATHS &amp; PROJECTION &amp; FONT]</button><button class="chip" data-ini-sec="AI &amp; FILTROS_HINOS">[AI &amp; FILTROS_HINOS]</button><button class="chip" data-ini-sec="HINOS_APRESENTACAO &amp; TRANSICAO">[HINOS_APRESENTACAO &amp; TRANSICAO]</button><button class="chip" data-ini-sec="MEDIA_ENGINE, AUDIO_MIXER &amp; CAPTURE">[MEDIA_ENGINE, AUDIO_MIXER &amp; CAPTURE]</button><button class="chip" data-ini-sec="STREAMING, NDI_OMT, WEB_CONTROLLER, PTZ &amp; VMIX_PRO">[STREAMING, NDI_OMT, WEB_CONTROLLER, PTZ &amp; VMIX_PRO]</button><button class="chip" data-ini-sec="INPUT_&lt;IdMateria&gt; &amp; Transicoes">[INPUT_&lt;IdMateria&gt; &amp; Transicoes]</button></div>
+      <div id="iniList"><div class="ini-card searchable-item" data-ini-sec="DATABASE"><div class="ini-card-hdr"><code>[DATABASE]</code> <span class="ini-file">LetrasConfig.ini</span></div><p class="muted" style="margin-bottom:8px">Configuração de conexão com o banco de dados Firebird 2.5 (<code>DATA\LETRAS.FDB</code>).</p><div class="table-wrap"><table><thead><tr><th>Chave / Parâmetro</th><th>Padrão / Exemplo</th><th>Função no Sistema</th></tr></thead><tbody><tr><td><code>Server</code></td><td><code>127.0.0.1</code></td><td>Endereço IP ou hostname do servidor Firebird.</td></tr>
+<tr><td><code>Database</code></td><td><code>&lt;APP_DIR&gt;\DATA\LETRAS.FDB</code></td><td>Caminho completo do arquivo <code>.fdb</code> usado por todos os módulos.</td></tr>
+<tr><td><code>User</code> / <code>Password</code></td><td><code>SYSDBA</code> / <code>ENC:&lt;HASH&gt;</code></td><td>Credenciais de banco; senhas gravadas pelo sistema recebem ofuscação/criptografia <code>ENC:</code>.</td></tr></tbody></table></div></div><div class="ini-card searchable-item" data-ini-sec="PATHS &amp; PROJECTION &amp; FONT"><div class="ini-card-hdr"><code>[PATHS &amp; PROJECTION &amp; FONT]</code> <span class="ini-file">LetrasConfig.ini</span></div><p class="muted" style="margin-bottom:8px">Diretórios de mídia, monitor de projeção padrão e tamanho inicial da fonte nos destaques.</p><div class="table-wrap"><table><thead><tr><th>Chave / Parâmetro</th><th>Padrão / Exemplo</th><th>Função no Sistema</th></tr></thead><tbody><tr><td><code>[PATHS] Hinos</code></td><td><code>&lt;PASTA_HINOS&gt;</code></td><td>Pasta raiz contendo os subdiretórios de hinários <code>.pptx</code> indexados.</td></tr>
+<tr><td><code>[PATHS] Destaques</code></td><td><code>&lt;APP_DIR&gt;\DESTAQUES</code></td><td>Pasta onde os arquivos <code>.txt</code> gerados em Destaques do Culto são gravados.</td></tr>
+<tr><td><code>[PROJECTION] DefaultMonitor</code></td><td><code>0</code> (ou índice do secundário)</td><td>Monitor selecionado por padrão ao iniciar projeções.</td></tr>
+<tr><td><code>[FONT] Tamanho Fonte Destaques</code></td><td><code>10</code></td><td>Tamanho inicial da fonte no editor de destaques (<code>TFormCadDestaque</code>).</td></tr></tbody></table></div></div><div class="ini-card searchable-item" data-ini-sec="AI &amp; FILTROS_HINOS"><div class="ini-card-hdr"><code>[AI &amp; FILTROS_HINOS]</code> <span class="ini-file">LetrasConfig.ini</span></div><p class="muted" style="margin-bottom:8px">Integração com Gemini (<code>Pesquisa IA</code>) e persistência automática das preferências do motor dtSearch.</p><div class="table-wrap"><table><thead><tr><th>Chave / Parâmetro</th><th>Padrão / Exemplo</th><th>Função no Sistema</th></tr></thead><tbody><tr><td><code>[AI] GeminiApiKey</code></td><td><code>&lt;SUA_CHAVE_GEMINI&gt;</code></td><td>Chave da API Google Gemini usada por <code>gemini_wmb_search.py</code> (substitua pela sua chave válida).</td></tr>
+<tr><td><code>[FILTROS_HINOS] HinariosSelecionados</code></td><td><code>01 - Hinário Águia|...</code></td><td>Lista separada por <code>|</code> com os hinários marcados no diálogo <code>[F4]</code>.</td></tr>
+<tr><td><code>SemAcentos</code> / <code>UsarSinonimos</code> / <code>UsarStemming</code></td><td><code>1</code> / <code>0</code> / <code>0</code></td><td>Ativa (<code>1</code>) ou desativa (<code>0</code>) normalização sem acentos, sinônimos bíblicos e radicais.</td></tr>
+<tr><td><code>ModoBusca</code> / <code>Fuzziness</code> / <code>SortMode</code></td><td><code>0</code> / <code>0</code> / <code>0</code></td><td>Define modo (0=Booleana..3=Frase), tolerância a erros (0..10) e critério de ordenação.</td></tr></tbody></table></div></div><div class="ini-card searchable-item" data-ini-sec="HINOS_APRESENTACAO &amp; TRANSICAO"><div class="ini-card-hdr"><code>[HINOS_APRESENTACAO &amp; TRANSICAO]</code> <span class="ini-file">LetrasConfig.ini</span></div><p class="muted" style="margin-bottom:8px">Preferências visuais e de renderização GPU dos slides no Apresentador Nativo e Estúdio.</p><div class="table-wrap"><table><thead><tr><th>Chave / Parâmetro</th><th>Padrão / Exemplo</th><th>Função no Sistema</th></tr></thead><tbody><tr><td><code>UsarApresentadorNativo</code> / <code>PermitirBotaoPPTExterno</code></td><td><code>1</code> / <code>1</code></td><td>Abre hinos no apresentador nativo (<code>1</code>) e mantém botão auxiliar <code>Abrir PPT</code>.</td></tr>
+<tr><td><code>EstiloAtivo</code></td><td><code>1</code> (<code>0..4</code>)</td><td>Preset padrão carregado para projeção dos hinos (<code>EstilosHino.ini</code>).</td></tr>
+<tr><td><code>UsarFundoEmbutidoPPTX</code> / <code>ImagemFundoPadrao</code></td><td><code>1</code> / <code>background_hino.png</code></td><td>Usa o background extraído do próprio <code>.pptx</code> ou a imagem padrão em disco.</td></tr>
+<tr><td><code>FontePrincipal</code> / <code>FonteFallback</code></td><td><code>VAGRundschriftD</code></td><td>Fonte principal e cadeia de fallback automático caso não esteja instalada no Windows.</td></tr>
+<tr><td><code>TransicaoPadrao</code> / <code>TransicaoDuracaoMs</code></td><td><code>Fade</code> / <code>350</code></td><td>Transição padrão (<code>Corte Seco</code>, <code>Fade</code>, <code>Zoom</code>, <code>Deslizar</code>) e duração em ms.</td></tr>
+<tr><td><code>AutoSlideFinalEmBranco</code> / <code>MonitorHinos</code></td><td><code>1</code> / <code>-1</code></td><td>Insere slide final em branco automático (<code>1</code>) e monitor dedicado (<code>-1</code> = segue padrão).</td></tr>
+<tr><td><code>[TRANSICAO] UsarGPU</code> / <code>CurvaSuavizacao</code> / <code>VSync</code></td><td><code>1</code> / <code>Cosine</code> / <code>1</code></td><td>Ativa <code>SlideGpuStage</code>, curva de easing (<code>Cosine</code>), VSync (<code>DwmFlush</code>) e MMCSS/pre-load para T-Bar.</td></tr></tbody></table></div></div><div class="ini-card searchable-item" data-ini-sec="MEDIA_ENGINE, AUDIO_MIXER &amp; CAPTURE"><div class="ini-card-hdr"><code>[MEDIA_ENGINE, AUDIO_MIXER &amp; CAPTURE]</code> <span class="ini-file">LetrasConfig.ini</span></div><p class="muted" style="margin-bottom:8px">Motores multimídia FFmpeg, captura ao vivo e Auto-Ducking do Estúdio vMix Pro.</p><div class="table-wrap"><table><thead><tr><th>Chave / Parâmetro</th><th>Padrão / Exemplo</th><th>Função no Sistema</th></tr></thead><tbody><tr><td><code>FFmpegPath</code> / <code>FFprobePath</code></td><td><code>C:\ffmpeg\bin\ffmpeg.exe</code></td><td>Executáveis FFmpeg necessários para Replay, Streaming RTMP/SRT e Gravação MP4.</td></tr>
+<tr><td><code>HwDecode</code> / <code>GpuMode</code></td><td><code>1</code> / <code>D3D9_EVR</code></td><td>Preferência de decodificação acelerada por hardware (<code>DXVA2/NVDEC</code>) e modo DirectShow EVR.</td></tr>
+<tr><td><code>StingerPath</code> / <code>StingerCutMs</code></td><td><code>(vazio)</code> / <code>280</code></td><td>Caminho do vídeo Stinger de vinheta e momento exato do corte Preview -&gt; Program (ms).</td></tr>
+<tr><td><code>DuckingEnabled</code> / <code>ThresholdDb</code> / <code>ReductionDb</code></td><td><code>1</code> / <code>-28.00</code> / <code>-10.00</code></td><td>Habilita atenuação automática do áudio de Program ao falar no microfone (<code>CaptureDeviceId</code>).</td></tr>
+<tr><td><code>[CAPTURE] DefaultCameraId</code> / <code>CaptureFps</code> / <code>WindowCaptureMode</code></td><td><code>30</code> / <code>PRINTWINDOW</code></td><td>Taxa de FPS padrão e método de captura de janelas de aplicativos.</td></tr></tbody></table></div></div><div class="ini-card searchable-item" data-ini-sec="STREAMING, NDI_OMT, WEB_CONTROLLER, PTZ &amp; VMIX_PRO"><div class="ini-card-hdr"><code>[STREAMING, NDI_OMT, WEB_CONTROLLER, PTZ &amp; VMIX_PRO]</code> <span class="ini-file">LetrasConfig.ini</span></div><p class="muted" style="margin-bottom:8px">Transmissão em rede, controle remoto HTTP, câmeras robóticas e layout do console vMix 29 Pro.</p><div class="table-wrap"><table><thead><tr><th>Chave / Parâmetro</th><th>Padrão / Exemplo</th><th>Função no Sistema</th></tr></thead><tbody><tr><td><code>[STREAMING] Protocol</code> / <code>HwEncoder</code> / <code>RecordFolder</code></td><td><code>FILE</code> / <code>auto</code> / <code>RECORDINGS\</code></td><td>Protocolo (<code>FILE</code>, <code>RTMP</code>, <code>SRT</code>), encoder (<code>auto</code>, <code>h264_nvenc</code>, <code>h264_qsv</code>, <code>h264_amf</code>, <code>libx264</code>), resolução <code>Width</code>/<code>Height</code>, <code>VideoBitrateKbps</code>, <code>Fps</code> e pasta de gravação.</td></tr>
+<tr><td><code>[NDI_OMT] Enabled</code> / <code>PublishName</code> / <code>OmtPort</code></td><td><code>0</code> / <code>LetrasUtility-PGM</code> / <code>6400</code></td><td>Configura publicação via sidecar <code>LetrasNdiBridge.exe</code> (shared memory + named pipe).</td></tr>
+<tr><td><code>[WEB_CONTROLLER] Enabled</code> / <code>Port</code> / <code>PinHash</code> / <code>TallyEnabled</code></td><td><code>1</code> / <code>8088</code> / <code>&lt;HASH&gt;</code> / <code>1</code></td><td>Servidor HTTP remoto (<code>http://&lt;IP&gt;:8088/</code>) com autenticação via PIN SHA-256.</td></tr>
+<tr><td><code>[PTZ] Protocol</code> / <code>Host</code> / <code>Port</code></td><td><code>VISCA_UDP</code> / <code>52381</code></td><td>Protocolo e endereço padrão da câmera robótica PTZ controlada no console.</td></tr>
+<tr><td><code>[VMIX_PRO] TransSlot1..4Style/Ms</code> / <code>QuickPlayStyle/Ms</code></td><td><code>Fade 500</code>, <code>Merge 650</code>, <code>WipeH 450</code>, <code>Zoom 600</code></td><td>Estilos e tempos dos 4 botões programáveis do Switcher Central e do Quick Play (<code>400ms</code>).</td></tr>
+<tr><td><code>ShowTBar</code> / <code>AudioDockVisible</code> / <code>AudioDockWidth</code></td><td><code>1</code> / <code>1</code> / <code>248</code></td><td>Exibe T-Bar vertical e Audio Dock lateral direito (entre 210 e 420 px).</td></tr>
+<tr><td><code>ReplayBufferSec</code> / <code>ProductionClockMin</code> / <code>SoloPflMode</code> / <code>BusCName</code> / <code>BusDName</code></td><td><code>20</code> / <code>90</code> / <code>1</code></td><td>Duração de Replay (<code>REPLAY\</code>), minutos do cronômetro (<code>Clocks/Stats</code>), PFL (<code>1</code>) vs AFL (<code>0</code>) e nomes dos buses C e D.</td></tr></tbody></table></div></div><div class="ini-card searchable-item" data-ini-sec="INPUT_&lt;IdMateria&gt; &amp; Transicoes"><div class="ini-card-hdr"><code>[INPUT_&lt;IdMateria&gt; &amp; Transicoes]</code> <span class="ini-file">VMixInputsPro.ini &amp; LetrasUtility.ini</span></div><p class="muted" style="margin-bottom:8px">Perfis individuais salvos pelo modal <code>Input Settings vMix Pro</code> e tempos base de transição.</p><div class="table-wrap"><table><thead><tr><th>Chave / Parâmetro</th><th>Padrão / Exemplo</th><th>Função no Sistema</th></tr></thead><tbody><tr><td><code>VMixInputsPro.ini [INPUT_&lt;ID&gt;]</code></td><td>Por matéria do Estúdio</td><td>Grava <code>ColorEnabled</code>, <code>Brightness</code>, <code>Contrast</code>, <code>Saturation</code>, <code>Gamma</code>, <code>Red/Green/BlueGain</code>, <code>PanX/Y</code>, <code>ZoomX/Y</code>, <code>RotateDeg</code>, <code>CropL/T/R/B</code>, <code>MirrorH</code>, <code>Sharpen</code>, <code>ChromaActive/Color/Tolerance/Spill</code>, <code>LumaKeyActive/Min/Max</code>, <code>TriggerOnIn/OnEnd/DelayMs/TargetId</code>, <code>NoiseGateDb</code>, <code>CompRatio</code>, <code>AudioDelayMs</code>, <code>EqLow/Mid/HighDb</code>.</td></tr>
+<tr><td><code>LetrasUtility.ini [Transicoes]</code></td><td><code>FadeMs=2000</code>, <code>FtbMs=1000</code>, <code>FadeAudio=1</code></td><td>Tempos iniciais globais padrão e opção <code>FadeAudio</code> carregados na abertura do Estúdio.</td></tr></tbody></table></div></div></div>
+    </section>
+
+    <section id="faq" class="module-section">
+      <div class="mod-kicker">DIAGNÓSTICO RÁPIDO</div>
+      <div class="mod-header">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <h2 style="margin:0;border:none;padding:0">Solução de Problemas Comuns</h2>
+          <button class="btn" onclick="toggleAllFaq(true)">Expandir Tudo</button>
+        </div>
+      </div>
+      <details class="faq-item searchable-item"><summary>O sistema não abre e acusa erro de banco de dados Firebird.</summary><div class="faq-ans">Verifique se o serviço <code>Firebird Server - DefaultInstance</code> (Firebird 2.5) está em execução nos Serviços do Windows, se <code>fbclient.dll</code>/<code>gds32.dll</code> (32 bits) está na pasta do executável e se a chave <code>[DATABASE] Database=</code> em <code>LetrasConfig.ini</code> aponta corretamente para <code>DATA\LETRAS.FDB</code>.</div></details><details class="faq-item searchable-item"><summary>Um hino recente em PowerPoint (.pptx) não aparece na pesquisa nem na Agenda.</summary><div class="faq-ans">Vá em <code>Pesquisa de Hinos</code> e clique em <code>Reindexar</code> (ou acesse <code>Configurações &gt; Caminhos de Pastas e Telas &gt; Sincronizar Hinos da Pasta</code>). Verifique também no botão <code>Hinários: ... [F4]</code> se o hinário onde o arquivo foi salvo está marcado na lista de pastas ativas.</div></details><details class="faq-item searchable-item"><summary>Na Agenda do Culto, todos os hinos aparecem ou algum hinário fica oculto?</summary><div class="faq-ans">O botão <code>+ Hino</code> da Agenda lista todos os hinos indexados no banco sem depender dos filtros temporários da tela de pesquisa — digite qualquer parte do número, título, letra ou nome do hinário no campo de filtro do seletor (<code>EscolherRegistroTabela</code>). Se ainda faltar algum arquivo físico, execute <code>Reindexar</code>.</div></details><details class="faq-item searchable-item"><summary>A tela de projeção abriu em cima do meu monitor principal cobrindo o operador.</summary><div class="faq-ans">Pressione <kbd>Esc</kbd> ou clique em <code>Fechar Telão [Esc]</code> / <code>Parar [Esc]</code>. Depois selecione o monitor secundário no seletor <code>Telão de Saída</code> / <code>Saída Telão</code> no topo do módulo (ou defina o padrão em <code>Configurações &gt; Caminhos &gt; Monitor Padrão para Projeção / Telão</code>).</div></details><details class="faq-item searchable-item"><summary>Gravação MP4, Streaming RTMP ou Instant Replay falham no Estúdio vMix Pro.</summary><div class="faq-ans">Confirme que o pacote FFmpeg completo está instalado e configurado em <code>Config Pro &gt; CAMINHO FFMPEG.EXE</code> (<code>C:\ffmpeg\bin\ffmpeg.exe</code> em <code>[MEDIA_ENGINE] FFmpegPath</code>), e que o encoder selecionado em <code>Stream / Rec</code> (<code>nvenc</code>, <code>qsv</code>, <code>amf</code> ou <code>libx264</code>) é compatível com sua placa de vídeo.</div></details><details class="faq-item searchable-item"><summary>A Pesquisa IA retornou erro de API ou não tenho internet no computador da igreja.</summary><div class="faq-ans">Em <code>Pesquisa IA</code>, quando há chave válida em <code>[AI] GeminiApiKey</code>, o sistema consulta o modelo Gemini sobre o índice SQLite FTS5 (<code>DATA\wmb_index.db</code>). Sem internet ou sem chave, <code>gemini_wmb_search.py</code> alterna automaticamente para o motor local offline BM25/IDF no acervo completo das 415 mensagens.</div></details><details class="faq-item searchable-item"><summary>Esqueci a senha e a conta bloqueou após várias tentativas.</summary><div class="faq-ans">Aguarde <code>60 segundos</code> para o desbloqueio automático do timer <code>BLOQUEADO_ATE</code> (Release 14) ou peça a um operador com perfil <code>ADMIN</code> para redefinir a senha e salvar o registro em <code>Configurações &gt; Cadastro de Operadores</code>.</div></details>
+    </section>
+  </div>
+</main>
+
+<script>
+const STUDIO_ZONES = {"preview": {"title": "1. Preview Monitor (PRV — Verde)", "desc": "Área de pré-visualização independente em GPU (FDSPlayerPreview) onde você prepara a próxima entrada sem afetar o que está no telão.", "controls": "Controles: [ In | Out ] | Limpar | +1f | Rate (0.25x..2.00x) | Barra Scrub Interativa | > Play | Parar | Reinic | << -5s | +5s >> | Slider de Volume PRV | Duplo clique na imagem envia ao ar."}, "switcher": {"title": "2. Center Switcher & T-Bar Fader", "desc": "Coração de corte e transição entre Preview e Program. Controla efeitos na GPU Direct3D 9Ex / EVR com áudio crossfade opcional.", "controls": "Controles: Cut [Corte] | Quick Play | Fade [Suave] | Efeito: Dissolve (12 estilos) | 4 Slots [1:Trans..4:Trans] (botão direito alterna estilo) | T-BAR FADER vertical por arraste | OVL Master [1][2][3][4] | FTB [Blackout] | Fade de áudio | Repetir (Loop) | Auto-Play Lista."}, "program": {"title": "3. Program Monitor (PGM — Ao Vivo)", "desc": "Espelho em tempo real do FormExibicao que está sendo projetado no Telão secundário com 4 canais de Overlay e motor Dual-Deck GPU/EVR.", "controls": "Controles: Badge NO TELÃO | +1f | Rate | Scrub PGM | > Reproduzir / || Pausar | Parar | Reinic | << -10s | +10s >> | Som / Mudo | Slider Volume PGM."}, "ribbon": {"title": "4. Ribbon de Categorias & Abas do Deck", "desc": "Alterna o modo de visualização do deck central e filtra entradas por categoria de mídia.", "controls": "Modos (pnlBotoes): Entradas (Inputs) | PlayList vMix | Mixer de Áudio | Grade Detalhada. Filtro de Cards (pnlCategoryBar): All | Video | Imagem | Cam / Cap | GT / NDI | Config Input | + Add Input."}, "cards": {"title": "5. Deck de Inputs (Cards vMix) & PlayList", "desc": "Grade de cartões interativos (224x156 px) com miniatura, status LIVE/PRV e botões diretos de operação e overlay.", "controls": "Clique no card: carrega no Preview | Duplo clique: envia ao Program | Botão direito ou CFG: Input Settings (5 abas) | Quick | Cut | Velocidade | Auto | OVL [1][2][3][4] | AUD:BUS (Mudo). Role com a roda do mouse."}, "audiodock": {"title": "6. Audio Dock Lateral (5-Bus Mixer & PFL/AFL)", "desc": "Mixer de áudio sempre visível à direita (largura 210..420 px) com faders de arraste (-60 dB a +12 dB), VUs estéreo e roteamento multi-bus.", "controls": "Canais no Dock: MASTER, BUS A, BUS B, PHONES (PFL/AFL) e input ativo em Program. Aba Mixer completa exibe também BUS C (Gravação), BUS D (Auxiliar) e até 18 inputs. Botões [M] Mute, [S] Solo e indicador DUCK ON."}, "bottombar": {"title": "7. Barra Master Inferior & Tools Bar", "desc": "Acesso direto às janelas profissionais Dark Broadcast de captura, streaming, gravação, títulos GC, câmeras PTZ e diagnósticos.", "controls": "Inferior: + Add Input | Record | External (NDI/OMT) | FullScreen | Stream | Replay | PlayList | Overlay | PTZ/MIDI | GT Title | MultiView | Audio Mix | Clocks/Stats | Config Pro. Superior: + Captura | Titulos GC | MultiView | Presets Culto | Stream / Rec | PTZ / Web / MIDI | Ducking: ON/OFF."}};
+
+function toggleTheme() {
+  const htmlEl = document.documentElement;
+  const next = htmlEl.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  htmlEl.setAttribute('data-theme', next);
+  localStorage.setItem('lu_manual_theme', next);
+  document.getElementById('themeBtn').textContent = next === 'dark' ? 'Tema Claro' : 'Tema Escuro';
+}
+(function initTheme() {
+  const saved = localStorage.getItem('lu_manual_theme');
+  if (saved === 'dark') {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    document.getElementById('themeBtn').textContent = 'Tema Claro';
+  }
+})();
+
+// Studio SVG zone click
+document.querySelectorAll('.svg-zone').forEach(z => {
+  z.addEventListener('click', () => {
+    document.querySelectorAll('.svg-zone').forEach(x => x.classList.remove('selected'));
+    z.classList.add('selected');
+    const key = z.getAttribute('data-zone');
+    const info = STUDIO_ZONES[key];
+    const box = z.closest('[data-studio-map]').querySelector('[data-zone-panel]');
+    if (info && box) {
+      box.innerHTML = '<strong>' + info.title + '</strong><p style="margin:6px 0">' + info.desc + '</p><div style="color:#93c5fd;font-size:12px">' + info.controls + '</div>';
+    }
+  });
+});
+
+// Shortcut category filter
+document.getElementById('scChips').addEventListener('click', e => {
+  const btn = e.target.closest('[data-sc-cat]');
+  if (!btn) return;
+  document.querySelectorAll('#scChips .chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  const cat = btn.getAttribute('data-sc-cat');
+  document.querySelectorAll('#scBody tr').forEach(tr => {
+    const okCat = (cat === 'ALL') || tr.getAttribute('data-sc-cat') === cat;
+    tr.classList.toggle('hidden', !okCat);
+  });
+});
+
+// INI filter
+document.getElementById('iniChips').addEventListener('click', e => {
+  const btn = e.target.closest('[data-ini-sec]');
+  if (!btn) return;
+  document.querySelectorAll('#iniChips .chip').forEach(c => c.classList.remove('active'));
+  btn.classList.add('active');
+  const sec = btn.getAttribute('data-ini-sec');
+  document.querySelectorAll('#iniList .ini-card').forEach(card => {
+    const ok = (sec === 'ALL') || card.getAttribute('data-ini-sec') === sec;
+    card.classList.toggle('hidden', !ok);
+  });
+});
+
+// Checklist localStorage
+function updateChkProgress() {
+  const boxes = document.querySelectorAll('.chk-box');
+  let done = 0;
+  boxes.forEach(b => {
+    const k = 'lu_chk_' + b.getAttribute('data-chk-id');
+    localStorage.setItem(k, b.checked ? '1' : '0');
+    b.closest('.chk-row').classList.toggle('done', b.checked);
+    if (b.checked) done++;
+  });
+  document.getElementById('chkProgress').textContent = done + '/' + boxes.length + ' concluídos';
+}
+function resetChecklist() {
+  document.querySelectorAll('.chk-box').forEach(b => { b.checked = false; });
+  updateChkProgress();
+}
+document.querySelectorAll('.chk-box').forEach(b => {
+  const k = 'lu_chk_' + b.getAttribute('data-chk-id');
+  if (localStorage.getItem(k) === '1') b.checked = true;
+  b.addEventListener('change', updateChkProgress);
+});
+updateChkProgress();
+
+// Global search
+const searchInput = document.getElementById('globalSearch');
+searchInput.addEventListener('input', () => {
+  const q = searchInput.value.trim().toLowerCase();
+  let visibleCount = 0;
+  document.querySelectorAll('.searchable-item').forEach(el => {
+    if (!q) { el.classList.remove('hidden'); return; }
+    const text = (el.textContent + ' ' + (el.getAttribute('data-search') || '')).toLowerCase();
+    const match = text.includes(q);
+    el.classList.toggle('hidden', !match);
+    if (match) visibleCount++;
+  });
+  document.querySelectorAll('.searchable-row').forEach(tr => {
+    if (!q) { tr.classList.remove('hidden'); return; }
+    const match = tr.textContent.toLowerCase().includes(q);
+    tr.classList.toggle('hidden', !match);
+    if (match) visibleCount++;
+  });
+  document.getElementById('searchCount').textContent = q ? (visibleCount + ' achados') : 'Ctrl+K';
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.key === '/' && document.activeElement.tagName !== 'INPUT')) {
+    e.preventDefault();
+    searchInput.focus();
+  }
+});
+
+// FAQ toggle
+function toggleAllFaq(openState) {
+  document.querySelectorAll('#faq details').forEach(d => d.open = openState);
+}
+
+// Active sidebar link on scroll
+const navLinks = document.querySelectorAll('.nav-item[data-nav]');
+const observer = new IntersectionObserver(entries => {
+  entries.forEach(en => {
+    if (en.isIntersecting) {
+      const id = en.target.id.replace('mod-', '');
+      navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('data-nav') === id));
+    }
+  });
+}, { rootMargin: '-20% 0px -70% 0px' });
+document.querySelectorAll('#topo, #checklist, .module-section, #atalhos, #ini-ref, #faq').forEach(s => observer.observe(s));
+</script>
+</body>
+</html>
