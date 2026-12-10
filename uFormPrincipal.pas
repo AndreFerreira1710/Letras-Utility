@@ -209,6 +209,11 @@ type
     FbtnAbrirAgenda: TWebButton;
     FbtnAbrirVisualizadorImg: TWebButton;
     FbtnAbrirHistorico: TWebButton;
+    FbtnAbrirDocumentos: TWebButton;
+    FpnlTileDocumentos: TWebPanel;
+    FlblTituloDocumentos: TWebLabel;
+    FlblDescDocumentos: TWebLabel;
+    FbtnTileDocumentos: TWebButton;
     FCheckRects: array[0..3] of TRect;
     FCheckHover: Integer;
     FFilaRects: array[0..4] of TRect;
@@ -263,6 +268,7 @@ type
     procedure btnAbrirAgendaClick(Sender: TObject);
     procedure btnAbrirVisualizadorImgClick(Sender: TObject);
     procedure btnAbrirHistoricoClick(Sender: TObject);
+    procedure btnAbrirDocumentosClick(Sender: TObject);
     procedure WMCopyData(var Msg: TWMCopyData); message WM_COPYDATA;
     procedure pbModulosHdrPaint(Sender: TObject);
     procedure pbChecklistPaint(Sender: TObject);
@@ -325,7 +331,9 @@ uses
   uGtTitler,
   uCriptografia,
   uFormStatusApiMobile,
-  uAtemSwitcher;
+  uAtemSwitcher,
+  uDocumentosIgrejaService,
+  uFormDocumentosIgreja;
 
 {$R *.dfm}
 
@@ -1085,6 +1093,23 @@ begin
     FbtnAbrirHistorico.OnClick := btnAbrirHistoricoClick;
   end;
 
+  if FbtnAbrirDocumentos = nil then
+  begin
+    FbtnAbrirDocumentos := TWebButton.Create(Self);
+    FbtnAbrirDocumentos.Parent := pnlHeader;
+    FbtnAbrirDocumentos.Width := 156;
+    FbtnAbrirDocumentos.Height := 36;
+    FbtnAbrirDocumentos.Caption := 'Documentos Igreja';
+    FbtnAbrirDocumentos.ButtonStyle := wbsSuccess;
+    FbtnAbrirDocumentos.IconKind := wikDocText;
+    FbtnAbrirDocumentos.IconStyle := wisDuotone;
+    FbtnAbrirDocumentos.CornerRadius := 8;
+    FbtnAbrirDocumentos.Font.Name := ObterNomeFonte;
+    FbtnAbrirDocumentos.Font.Size := 9;
+    FbtnAbrirDocumentos.Font.Style := [fsBold];
+    FbtnAbrirDocumentos.OnClick := btnAbrirDocumentosClick;
+  end;
+
   tabBarPrincipal.DarkMode := True;
 
   pnlCardDedicatoria.PanelRole := wprCockpitCanvas;
@@ -1235,6 +1260,53 @@ begin
   PrepararTile(pnlTileConfig, lblIconConfig, lblTituloConfig, lblDescConfig,
     btnAbrirConfig, RGB(71, 85, 105), RGB(71, 85, 105), btnAbrirConfigClick).Visible := False;
   lblTituloConfig.Caption := 'CONFIGURA'#199#213'ES & ACERVO';
+
+  if FpnlTileDocumentos = nil then
+  begin
+    FpnlTileDocumentos := TWebPanel.Create(Self);
+    FpnlTileDocumentos.Parent := FpnlBoxModulos;
+    FpnlTileDocumentos.PanelRole := wprCard;
+    FpnlTileDocumentos.CardBadge := wcbNone;
+    FpnlTileDocumentos.AccentColor := RGB(79, 70, 229);
+    FpnlTileDocumentos.CornerRadius := 9;
+    FpnlTileDocumentos.Cursor := crHandPoint;
+    FpnlTileDocumentos.OnClick := btnAbrirDocumentosClick;
+
+    FlblTituloDocumentos := TWebLabel.Create(Self);
+    FlblTituloDocumentos.Parent := FpnlTileDocumentos;
+    FlblTituloDocumentos.AutoSize := False;
+    FlblTituloDocumentos.LabelStyle := wlsCustom;
+    FlblTituloDocumentos.Caption := 'DOCUMENTOS DA IGREJA';
+    FlblTituloDocumentos.Font.Name := ObterNomeFonte;
+    FlblTituloDocumentos.Font.Size := 9;
+    FlblTituloDocumentos.Font.Style := [fsBold];
+    FlblTituloDocumentos.Font.Color := RGB(15, 23, 42);
+    FlblTituloDocumentos.Cursor := crHandPoint;
+    FlblTituloDocumentos.OnClick := btnAbrirDocumentosClick;
+
+    FlblDescDocumentos := TWebLabel.Create(Self);
+    FlblDescDocumentos.Parent := FpnlTileDocumentos;
+    FlblDescDocumentos.AutoSize := False;
+    FlblDescDocumentos.LabelStyle := wlsCustom;
+    FlblDescDocumentos.Caption := 'Tabela de Passes, Escala de Di'#225'conos e Envelopes';
+    FlblDescDocumentos.Font.Name := ObterNomeFonte;
+    FlblDescDocumentos.Font.Size := 8;
+    FlblDescDocumentos.Font.Color := RGB(71, 85, 105);
+    FlblDescDocumentos.Cursor := crHandPoint;
+    FlblDescDocumentos.OnClick := btnAbrirDocumentosClick;
+
+    FbtnTileDocumentos := TWebButton.Create(Self);
+    FbtnTileDocumentos.Parent := FpnlTileDocumentos;
+    FbtnTileDocumentos.ButtonStyle := wbsSuccess;
+    FbtnTileDocumentos.IconKind := wikDocText;
+    FbtnTileDocumentos.IconStyle := wisDuotone;
+    FbtnTileDocumentos.CornerRadius := 7;
+    FbtnTileDocumentos.Caption := 'Abrir Documentos ->';
+    FbtnTileDocumentos.Font.Name := ObterNomeFonte;
+    FbtnTileDocumentos.Font.Size := 8;
+    FbtnTileDocumentos.Font.Style := [fsBold];
+    FbtnTileDocumentos.OnClick := btnAbrirDocumentosClick;
+  end;
 
   FpbChecklist := CriarPaintBoxBento(FpnlBoxChecklist, pbChecklistPaint, pbChecklistMouseMove, pbChecklistMouseDown);
   FpbFila := CriarPaintBoxBento(FpnlBoxFila, pbFilaPaint, pbFilaMouseMove, pbFilaMouseDown);
@@ -1715,6 +1787,22 @@ begin
         else
           FbtnAbrirHistorico.Visible := FbtnAbrirHistorico.Left >= 400;
       end;
+
+      if FbtnAbrirDocumentos <> nil then
+      begin
+        FbtnAbrirDocumentos.Height := btnFecharAba.Height;
+        FbtnAbrirDocumentos.Top := btnFecharAba.Top;
+        if (FbtnAbrirHistorico <> nil) and FbtnAbrirHistorico.Visible then
+          FbtnAbrirDocumentos.Left := FbtnAbrirHistorico.Left - 10 - FbtnAbrirDocumentos.Width
+        else if (FbtnAbrirVisualizadorImg <> nil) and FbtnAbrirVisualizadorImg.Visible then
+          FbtnAbrirDocumentos.Left := FbtnAbrirVisualizadorImg.Left - 10 - FbtnAbrirDocumentos.Width
+        else
+          FbtnAbrirDocumentos.Left := lblOperadorInfo.Left - 18 - FbtnAbrirDocumentos.Width;
+        if lblAppSub <> nil then
+          FbtnAbrirDocumentos.Visible := FbtnAbrirDocumentos.Left >= (lblAppSub.Left + lblAppSub.Width + 10)
+        else
+          FbtnAbrirDocumentos.Visible := FbtnAbrirDocumentos.Left >= 380;
+      end;
     end;
   end;
 
@@ -2004,27 +2092,49 @@ begin
   LayoutTile(pnlTileDestaques, lblTituloDestaques, FlblMetaDestaques, lblDescDestaques, btnAbrirDestaques,
     GridPadX + TileW + GapTileX, GridTop + TileH + GapTileY, LeftW - (GridPadX * 2) - TileW - GapTileX, TileH);
 
-  // Banner Horizontal Configuracoes
+  // Faixa Inferior de Modulos: Documentos da Igreja (50%) + Configuracoes (50%)
   CfgTop := GridTop + (TileH * 2) + (GapTileY * 2);
-  pnlTileConfig.SetBounds(GridPadX, CfgTop, LeftW - (GridPadX * 2), ConfigH);
-  if pnlTileConfig.Width < 470 then CfgBtnW := 156 else CfgBtnW := 186;
+  if FpnlTileDocumentos <> nil then
+  begin
+    FpnlTileDocumentos.SetBounds(GridPadX, CfgTop, TileW, ConfigH);
+    if TileW < 320 then CfgBtnW := 124 else CfgBtnW := 148;
+    FbtnTileDocumentos.Caption := 'Documentos ->';
+    FbtnTileDocumentos.SetBounds(TileW - CfgBtnW - 8, (ConfigH - 26) div 2, CfgBtnW, 26);
+    if (ConfigH >= 42) and (FbtnTileDocumentos.Left > 150) then
+    begin
+      FlblTituloDocumentos.SetBounds(14, 4, FbtnTileDocumentos.Left - 20, 17);
+      FlblDescDocumentos.Visible := True;
+      FlblDescDocumentos.SetBounds(14, 21, FbtnTileDocumentos.Left - 20, 16);
+    end
+    else
+    begin
+      FlblTituloDocumentos.SetBounds(14, (ConfigH - 18) div 2, FbtnTileDocumentos.Left - 20, 18);
+      FlblDescDocumentos.Visible := False;
+    end;
+
+    pnlTileConfig.SetBounds(GridPadX + TileW + GapTileX, CfgTop, LeftW - (GridPadX * 2) - TileW - GapTileX, ConfigH);
+  end
+  else
+    pnlTileConfig.SetBounds(GridPadX, CfgTop, LeftW - (GridPadX * 2), ConfigH);
+
+  if pnlTileConfig.Width < 340 then CfgBtnW := 124 else CfgBtnW := 152;
   btnAbrirConfig.Font.Size := 8;
-  btnAbrirConfig.Caption := 'Abrir Configura'#231#245'es ->';
-  btnAbrirConfig.SetBounds(pnlTileConfig.Width - CfgBtnW - 10, (ConfigH - 26) div 2, CfgBtnW, 26);
+  btnAbrirConfig.Caption := 'Configura'#231#245'es ->';
+  btnAbrirConfig.SetBounds(pnlTileConfig.Width - CfgBtnW - 8, (ConfigH - 26) div 2, CfgBtnW, 26);
 
   lblTituloConfig.Left := 58;
   lblTituloConfig.Font.Size := 9;
-  if (ConfigH >= 42) and (btnAbrirConfig.Left > 260) then
+  if (ConfigH >= 42) and (btnAbrirConfig.Left > 200) then
   begin
-    lblTituloConfig.SetBounds(58, 4, btnAbrirConfig.Left - 68, 17);
+    lblTituloConfig.SetBounds(58, 4, btnAbrirConfig.Left - 64, 17);
     lblDescConfig.Visible := True;
-    lblDescConfig.Caption := 'Operadores, pastas PPTX/TXT, monitor do tel'#227'o e banco';
+    lblDescConfig.Caption := 'Operadores, pastas e banco';
     lblDescConfig.Font.Size := 8;
-    lblDescConfig.SetBounds(58, 21, btnAbrirConfig.Left - 68, 16);
+    lblDescConfig.SetBounds(58, 21, btnAbrirConfig.Left - 64, 16);
   end
   else
   begin
-    lblTituloConfig.SetBounds(58, (ConfigH - 18) div 2, btnAbrirConfig.Left - 68, 18);
+    lblTituloConfig.SetBounds(58, (ConfigH - 18) div 2, btnAbrirConfig.Left - 64, 18);
     lblDescConfig.Visible := False;
   end;
 
@@ -2742,6 +2852,13 @@ begin
   GerenciadorAbas.AbrirAba(TFormHistoricoCulto, 'Hist'#243'rico de Cultos', Frm);
   if Frm is TFormHistoricoCulto then
     TFormHistoricoCulto(Frm).RecarregarHistorico;
+end;
+
+procedure TFormPrincipal.btnAbrirDocumentosClick(Sender: TObject);
+var
+  Frm: TForm;
+begin
+  GerenciadorAbas.AbrirAba(TFormDocumentosIgreja, 'Documentos da Igreja', Frm);
 end;
 
 procedure TFormPrincipal.WMCopyData(var Msg: TWMCopyData);
@@ -3599,6 +3716,12 @@ begin
   try
     WebControllerServer.OnAction := nil;
     WebControllerServer.Parar;
+  except
+  end;
+
+  if DocumentosIgrejaServiceAtivo then
+  try
+    DocumentosIgrejaService.Parar;
   except
   end;
 

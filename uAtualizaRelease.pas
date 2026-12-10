@@ -7,9 +7,9 @@ uses
 
 const
   // Versao atual do sistema / executavel
-  VERSAO_SISTEMA_ATUAL  = '1.2.0';
+  VERSAO_SISTEMA_ATUAL  = '1.2.1';
   // Codigo numerico sequencial da ultima release implementada no codigo-fonte
-  ULTIMA_RELEASE_CODIGO = 24;
+  ULTIMA_RELEASE_CODIGO = 25;
 
 { Execucao de comandos SQL no banco de dados }
 function ExecutarComandoSQL(const ASQL: string; out AErro: string): Boolean; overload;
@@ -1950,6 +1950,107 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 024 concluida com sucesso.'#13#10;
 end;
 
+{ Release 25: Modulo Documentos da Igreja (Tabela de Passes, Tabela Diaconos e Envelopes) }
+function AplicarRelease_025(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) +
+    ' - Aplicando Release 025: Modulo Documentos da Igreja (DOC_PASSES_TABELA, DOC_DIACONOS_ESCALA, DOC_ENVELOPES, DOC_IGREJA_CONFIG).'#13#10;
+
+  if not CriarTabelaSeNaoExistir('DOC_PASSES_TABELA',
+    'ID_TABELA INTEGER NOT NULL PRIMARY KEY, ' +
+    'MES_REF VARCHAR(30), ' +
+    'ANO_REF INTEGER DEFAULT 2026, ' +
+    'TITULO VARCHAR(200), ' +
+    'ENTRADA NUMERIC(15,2) DEFAULT 0, ' +
+    'SAIDA NUMERIC(15,2) DEFAULT 0, ' +
+    'VALOR_UNIT NUMERIC(15,2) DEFAULT 4.50, ' +
+    'AUTO_SAIDA CHAR(1) DEFAULT ''S'', ' +
+    'DADOS_JSON BLOB SUB_TYPE 1 SEGMENT SIZE 80, ' +
+    'SINCRONIZADO CHAR(1) DEFAULT ''S'', ' +
+    'DATA_ATUALIZACAO TIMESTAMP DEFAULT CURRENT_TIMESTAMP', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not CriarGeneratorSeNaoExistir('GEN_DOC_PASSES_ID', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  if not CriarTabelaSeNaoExistir('DOC_DIACONOS_ESCALA',
+    'ID_ESCALA INTEGER NOT NULL PRIMARY KEY, ' +
+    'TITULO VARCHAR(200), ' +
+    'MES_REF VARCHAR(30), ' +
+    'ANO_REF INTEGER DEFAULT 2026, ' +
+    'DIACONOS_JSON BLOB SUB_TYPE 1 SEGMENT SIZE 80, ' +
+    'LINHAS_JSON BLOB SUB_TYPE 1 SEGMENT SIZE 80, ' +
+    'ORIGEM VARCHAR(30) DEFAULT ''EXCEL'', ' +
+    'LINHA_EXCEL INTEGER DEFAULT 0, ' +
+    'SINCRONIZADO CHAR(1) DEFAULT ''S'', ' +
+    'DATA_ATUALIZACAO TIMESTAMP DEFAULT CURRENT_TIMESTAMP', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not CriarGeneratorSeNaoExistir('GEN_DOC_DIACONOS_ID', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  if not CriarTabelaSeNaoExistir('DOC_ENVELOPES',
+    'ID_ENVELOPE INTEGER NOT NULL PRIMARY KEY, ' +
+    'NOME VARCHAR(200) NOT NULL, ' +
+    'ENDERECO VARCHAR(250), ' +
+    'BAIRRO VARCHAR(120), ' +
+    'TELEFONE VARCHAR(120), ' +
+    'IMPRIMIR VARCHAR(2) DEFAULT '''', ' +
+    'ORIGEM VARCHAR(20) DEFAULT ''BOTH'', ' +
+    'DIFF_JSON BLOB SUB_TYPE 1 SEGMENT SIZE 80, ' +
+    'IMPRESSO CHAR(1) DEFAULT ''N'', ' +
+    'DATA_IMPRESSAO VARCHAR(30), ' +
+    'DATA_ATUALIZACAO TIMESTAMP DEFAULT CURRENT_TIMESTAMP', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not CriarGeneratorSeNaoExistir('GEN_DOC_ENVELOPES_ID', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not CriarIndiceSeNaoExistir('IDX_DOC_ENV_NOME', 'DOC_ENVELOPES', 'NOME', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not CriarIndiceSeNaoExistir('IDX_DOC_ENV_BAIRRO', 'DOC_ENVELOPES', 'BAIRRO', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  if not CriarTabelaSeNaoExistir('DOC_IGREJA_CONFIG',
+    'CHAVE VARCHAR(60) NOT NULL PRIMARY KEY, ' +
+    'VALOR_JSON BLOB SUB_TYPE 1 SEGMENT SIZE 80, ' +
+    'DATA_ATUALIZACAO TIMESTAMP DEFAULT CURRENT_TIMESTAMP', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 025 concluida com sucesso.'#13#10;
+end;
+
 
 { ----------------------------------------------------------------------------
   Rotina orquestradora: executa todas as releases pendentes em sequencia
@@ -2528,6 +2629,27 @@ begin
       begin
         RegistrarRelease(24, '1.2.0', 'Motor ZIP Nativo, Indexacao Incremental Hinos, Smart Agenda Timeline e Pos-Culto', LogRelease + ' ERRO: ' + Erro, 'ERRO');
         AMensagens := 'Falha na Release 024: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 25 ---
+    if (iReleaseBanco < 25) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_025(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(25, '1.2.1', 'Modulo Documentos da Igreja: Tabela de Passes, Escala Diaconos e Envelopes', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(25, '1.2.1', 'Documentos da Igreja (Passes, Diaconos e Envelopes)');
+        iReleaseBanco := 25;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(25, '1.2.1', 'Modulo Documentos da Igreja: Tabela de Passes, Escala Diaconos e Envelopes', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 025: ' + Erro;
         Result := False;
         Exit;
       end;

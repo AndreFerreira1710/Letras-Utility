@@ -77,7 +77,11 @@ uses
   uFormHistoricoCulto in 'uFormHistoricoCulto.pas',
   uApiMobileService in 'uApiMobileService.pas',
   uFormStatusApiMobile in 'uFormStatusApiMobile.pas',
-  uAtemSwitcher in 'uAtemSwitcher.pas';
+  uAtemSwitcher in 'uAtemSwitcher.pas',
+  uDocumentosIgrejaJson in 'uDocumentosIgrejaJson.pas',
+  uDocumentosIgrejaExcel in 'uDocumentosIgrejaExcel.pas',
+  uDocumentosIgrejaService in 'uDocumentosIgrejaService.pas',
+  uFormDocumentosIgreja in 'uFormDocumentosIgreja.pas';
 
 {$R *.res}
 

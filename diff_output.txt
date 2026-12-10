@@ -1,0 +1,679 @@
+warning: in the working copy of 'uFormMaterias.pas', LF will be replaced by CRLF the next time Git touches it
+diff --git a/uFormMaterias.pas b/uFormMaterias.pas
+index 92973ed..e3591e1 100644
+--- a/uFormMaterias.pas
++++ b/uFormMaterias.pas
+@@ -419,6 +419,10 @@ type
+     lblStudioStatusBar: TWebLabel;
+     FWebSnapshotTick: Integer;
+ 
++    { Sincronizacao Thread-Safe do Cache de Materias }
++    FCacheLock: TRTLCriticalSection;
++    FSincronizando: Boolean;
++
+     { Drag & Drop Nativo Estilo vMix (OLE IDropTarget + Fallback WM_DROPFILES UIPI) }
+     FOleDropInited: Boolean;
+     FOleDropRegistered: Boolean;
+@@ -1420,6 +1424,14 @@ begin
+     Result := AItem.FonteSubTipo;
+ end;
+ 
++function TFormMaterias.EnsureFormExibicao: Boolean;
++begin
++  Result := False;
++  if FormExibicao = nil then
++    Application.CreateForm(TFormExibicao, FormExibicao);
++  Result := (FormExibicao <> nil) and FormExibicao.HandleAllocated;
++end;
++
+ function TFormMaterias.ValidarArquivoMidia(const Caminho: string; out MsgErro: string): Boolean;
+ begin
+   Result := NetMediaCache.ValidarArquivoMidiaFast(Caminho, MsgErro);
+@@ -1549,8 +1561,14 @@ begin
+         HBmp := 0;
+         if Succeeded(Factory.GetImage(Sz, SIIGBF_RESIZETOFIT, HBmp)) and (HBmp <> 0) then
+         begin
+-          Result := TBitmap.Create;
+-          Result.Handle := HBmp;
++          var TempBmp := TBitmap.Create;
++          try
++            TempBmp.Handle := HBmp;
++            Result := TBitmap.Create;
++            Result.Assign(TempBmp);
++          finally
++            TempBmp.Free;
++          end;
+         end;
+         Factory := nil;
+       end;
+@@ -1788,6 +1806,18 @@ var
+   qrUpd: TIB_Query;
+   PrecisaRedrawPreview: Boolean;
+ begin
++  if (csDestroying in ComponentState) or (not HandleAllocated) then
++  begin
++    if Msg.LParam <> 0 then
++    begin
++      Payload := TMateriaThumbPayload(Msg.LParam);
++      if Payload.HBmp <> 0 then
++        DeleteObject(Payload.HBmp);
++      Payload.Free;
++    end;
++    Exit;
++  end;
++
+   Payload := TMateriaThumbPayload(Msg.LParam);
+   try
+     if (Payload = nil) or (FThumbGen < 0) or (Integer(Msg.WParam) <> FThumbGen) then
+@@ -1810,8 +1840,14 @@ begin
+     Bmp := nil;
+     if Payload.HBmp <> 0 then
+     begin
+-      Bmp := TBitmap.Create;
+-      Bmp.Handle := Payload.HBmp;
++      var TempBmp := TBitmap.Create;
++      try
++        TempBmp.Handle := Payload.HBmp;
++        Bmp := TBitmap.Create;
++        Bmp.Assign(TempBmp);
++      finally
++        TempBmp.Free;
++      end;
+       Payload.HBmp := 0;
+     end;
+ 
+@@ -1838,16 +1874,21 @@ begin
+       FDurPaths.Values[Payload.Chave] := IntToStr(Payload.DurSeg);
+ 
+     PrecisaRedrawPreview := SameText(Trim(FCaminhoPreviewAtivo), Trim(Payload.Caminho));
+-    for I := 0 to High(FListaCache) do
+-    begin
+-      if ((Payload.IdMateria > 0) and (FListaCache[I].ID = Payload.IdMateria)) or
+-         SameText(Trim(FListaCache[I].Caminho), Trim(Payload.Caminho)) then
++    EnterCriticalSection(FCacheLock);
++    try
++      for I := 0 to High(FListaCache) do
+       begin
+-        if Bmp <> nil then
+-          FListaCache[I].ThumbBmp := Bmp;
+-        if (Payload.DurSeg > 0) and (FListaCache[I].DuracaoSeg <= 0) then
+-          FListaCache[I].DuracaoSeg := Payload.DurSeg;
++        if ((Payload.IdMateria > 0) and (FListaCache[I].ID = Payload.IdMateria)) or
++           SameText(Trim(FListaCache[I].Caminho), Trim(Payload.Caminho)) then
++        begin
++          if Bmp <> nil then
++            FListaCache[I].ThumbBmp := Bmp;
++          if (Payload.DurSeg > 0) and (FListaCache[I].DuracaoSeg <= 0) then
++            FListaCache[I].DuracaoSeg := Payload.DurSeg;
++        end;
+       end;
++    finally
++      LeaveCriticalSection(FCacheLock);
+     end;
+ 
+     if (Payload.DurSeg > 0) and (Payload.IdMateria > 0) and
+@@ -2066,18 +2107,23 @@ var
+   Idx, DurBanco, DurCalc: Integer;
+   Tipo, Caminho: string;
+ begin
+-  SetLength(FListaCache, 0);
+-  if (dmDados = nil) or (not dmDados.qrMaterias.Active) or dmDados.qrMaterias.IsEmpty then
+-    Exit;
+-
+-  FCarregando := True;
++  if FSincronizando then Exit;
++  FSincronizando := True;
+   try
+-    BM := dmDados.qrMaterias.Bookmark;
+-    dmDados.qrMaterias.DisableControls;
++    EnterCriticalSection(FCacheLock);
+     try
+-      dmDados.qrMaterias.First;
+-      Idx := 0;
+-      while not dmDados.qrMaterias.Eof do
++      SetLength(FListaCache, 0);
++      if (dmDados = nil) or (not dmDados.qrMaterias.Active) or dmDados.qrMaterias.IsEmpty then
++        Exit;
++
++      FCarregando := True;
++      try
++        BM := dmDados.qrMaterias.Bookmark;
++        dmDados.qrMaterias.DisableControls;
++        try
++          dmDados.qrMaterias.First;
++          Idx := 0;
++          while not dmDados.qrMaterias.Eof do
+       begin
+         SetLength(FListaCache, Idx + 1);
+         FListaCache[Idx].ID := dmDados.qrMaterias.FieldByName('ID_MATERIA').AsInteger;
+@@ -2198,6 +2244,12 @@ begin
+     FCarregando := False;
+   end;
+   AgendarPrefetchRedeLista;
++  finally
++    LeaveCriticalSection(FCacheLock);
++  end;
++  finally
++    FSincronizando := False;
++  end;
+ end;
+ 
+ function TFormMaterias.ObterIndiceCachePorId(AIdMateria: Integer): Integer;
+@@ -2206,12 +2258,17 @@ var
+ begin
+   Result := -1;
+   if AIdMateria <= 0 then Exit;
+-  for I := 0 to High(FListaCache) do
+-    if FListaCache[I].ID = AIdMateria then
+-    begin
+-      Result := I;
+-      Exit;
+-    end;
++  EnterCriticalSection(FCacheLock);
++  try
++    for I := 0 to High(FListaCache) do
++      if FListaCache[I].ID = AIdMateria then
++      begin
++        Result := I;
++        Exit;
++      end;
++  finally
++    LeaveCriticalSection(FCacheLock);
++  end;
+ end;
+ 
+ function TFormMaterias.PosicionarDatasetPorId(AIdMateria: Integer): Boolean;
+@@ -2240,12 +2297,17 @@ var
+   I: Integer;
+ begin
+   Result := -1;
+-  for I := 0 to High(FListaCache) do
+-    if FListaCache[I].RecNo = ARecNo then
+-    begin
+-      Result := I;
+-      Exit;
+-    end;
++  EnterCriticalSection(FCacheLock);
++  try
++    for I := 0 to High(FListaCache) do
++      if FListaCache[I].RecNo = ARecNo then
++      begin
++        Result := I;
++        Exit;
++      end;
++  finally
++    LeaveCriticalSection(FCacheLock);
++  end;
+ end;
+ 
+ function TFormMaterias.ObterIndiceCachePorTitulo(const ATitulo: string): Integer;
+@@ -2253,12 +2315,17 @@ var
+   I: Integer;
+ begin
+   Result := -1;
+-  for I := 0 to High(FListaCache) do
+-    if SameText(FListaCache[I].Titulo, ATitulo) then
+-    begin
+-      Result := I;
+-      Exit;
+-    end;
++  EnterCriticalSection(FCacheLock);
++  try
++    for I := 0 to High(FListaCache) do
++      if SameText(FListaCache[I].Titulo, ATitulo) then
++      begin
++        Result := I;
++        Exit;
++      end;
++  finally
++    LeaveCriticalSection(FCacheLock);
++  end;
+ end;
+ 
+ procedure TFormMaterias.SalvarParametrosVMixPorId(AIdMateria, AMarkIn, AMarkOut, AVelPct: Integer; AAutoNext: Boolean);
+@@ -2271,10 +2338,15 @@ begin
+   Idx := ObterIndiceCachePorId(AIdMateria);
+   if Idx >= 0 then
+   begin
+-    FListaCache[Idx].MarkInSeg := AMarkIn;
+-    FListaCache[Idx].MarkOutSeg := AMarkOut;
+-    FListaCache[Idx].VelocidadePct := AVelPct;
+-    FListaCache[Idx].AutoNext := AAutoNext;
++    EnterCriticalSection(FCacheLock);
++    try
++      FListaCache[Idx].MarkInSeg := AMarkIn;
++      FListaCache[Idx].MarkOutSeg := AMarkOut;
++      FListaCache[Idx].VelocidadePct := AVelPct;
++      FListaCache[Idx].AutoNext := AAutoNext;
++    finally
++      LeaveCriticalSection(FCacheLock);
++    end;
+   end;
+ 
+   FCarregando := True;
+@@ -2327,20 +2399,25 @@ procedure TFormMaterias.MoverItemPlaylist(AIdxCache, ADelta: Integer);
+ var
+   NovoIdx, IdA, IdB, OrdemA, OrdemB, TargetID: Integer;
+ begin
+-  if (AIdxCache < 0) or (AIdxCache > High(FListaCache)) then Exit;
+-  NovoIdx := AIdxCache + ADelta;
+-  if (NovoIdx < 0) or (NovoIdx > High(FListaCache)) then Exit;
++  EnterCriticalSection(FCacheLock);
++  try
++    if (AIdxCache < 0) or (AIdxCache > High(FListaCache)) then Exit;
++    NovoIdx := AIdxCache + ADelta;
++    if (NovoIdx < 0) or (NovoIdx > High(FListaCache)) then Exit;
+ 
+-  IdA := FListaCache[AIdxCache].ID;
+-  IdB := FListaCache[NovoIdx].ID;
+-  OrdemA := FListaCache[AIdxCache].Ordem;
+-  OrdemB := FListaCache[NovoIdx].Ordem;
+-  if OrdemA = OrdemB then
+-  begin
+-    OrdemA := AIdxCache + 1;
+-    OrdemB := NovoIdx + 1;
++    IdA := FListaCache[AIdxCache].ID;
++    IdB := FListaCache[NovoIdx].ID;
++    OrdemA := FListaCache[AIdxCache].Ordem;
++    OrdemB := FListaCache[NovoIdx].Ordem;
++    if OrdemA = OrdemB then
++    begin
++      OrdemA := AIdxCache + 1;
++      OrdemB := NovoIdx + 1;
++    end;
++    TargetID := IdA;
++  finally
++    LeaveCriticalSection(FCacheLock);
+   end;
+-  TargetID := IdA;
+ 
+   FCarregando := True;
+   try
+@@ -2361,39 +2438,49 @@ end;
+ 
+ procedure TFormMaterias.IrParaItemPlaylist(ADelta: Integer);
+ var
+-  IdxAtual, NovoIdx: Integer;
++  IdxAtual, NovoIdx, TargetId: Integer;
+ begin
+-  if Length(FListaCache) = 0 then Exit;
++  EnterCriticalSection(FCacheLock);
++  try
++    if Length(FListaCache) = 0 then Exit;
+ 
+-  IdxAtual := ObterIndiceCachePorId(FIdProgramAtivo);
+-  if IdxAtual < 0 then
+-    IdxAtual := ObterIndiceCachePorId(FIdPreviewAtivo);
+-  if IdxAtual < 0 then
+-    IdxAtual := ObterIndiceCachePorTitulo(FTituloProgramAtivo);
+-  if IdxAtual < 0 then
+-    IdxAtual := 0;
++    IdxAtual := ObterIndiceCachePorId(FIdProgramAtivo);
++    if IdxAtual < 0 then
++      IdxAtual := ObterIndiceCachePorId(FIdPreviewAtivo);
++    if IdxAtual < 0 then
++      IdxAtual := ObterIndiceCachePorTitulo(FTituloProgramAtivo);
++    if IdxAtual < 0 then
++      IdxAtual := 0;
+ 
+-  NovoIdx := IdxAtual + ADelta;
+-  if NovoIdx > High(FListaCache) then
+-  begin
+-    if chkLoopVideo.Checked then
+-      NovoIdx := 0
+-    else
+-      NovoIdx := High(FListaCache);
+-  end
+-  else if NovoIdx < 0 then
+-  begin
+-    if chkLoopVideo.Checked then
+-      NovoIdx := High(FListaCache)
++    NovoIdx := IdxAtual + ADelta;
++    if NovoIdx > High(FListaCache) then
++    begin
++      if chkLoopVideo.Checked then
++        NovoIdx := 0
++      else
++        NovoIdx := High(FListaCache);
++    end
++    else if NovoIdx < 0 then
++    begin
++      if chkLoopVideo.Checked then
++        NovoIdx := High(FListaCache)
++      else
++        NovoIdx := 0;
++    end;
++
++    if (NovoIdx >= 0) and (NovoIdx <= High(FListaCache)) then
++      TargetId := FListaCache[NovoIdx].ID
+     else
+-      NovoIdx := 0;
++      TargetId := 0;
++  finally
++    LeaveCriticalSection(FCacheLock);
+   end;
+ 
+-  if (NovoIdx >= 0) and (NovoIdx <= High(FListaCache)) then
++  if TargetId > 0 then
+   begin
+     FSuprimirAutoLoadPreviewVideo := True;
+     try
+-      PosicionarDatasetPorId(FListaCache[NovoIdx].ID);
++      PosicionarDatasetPorId(TargetId);
+       AtualizarPreviewItem;
+     finally
+       FSuprimirAutoLoadPreviewVideo := False;
+@@ -2853,6 +2940,9 @@ begin
+ end;
+ 
+ procedure TFormMaterias.btnMarkInPrevClick(Sender: TObject);
++var
++  Idx: Integer;
++  ItemAutoNext: Boolean;
+ begin
+   if FTipoPreviewAtivo <> 'VIDEO' then Exit;
+   FMarkInPreview := FPosSegPreview;
+@@ -2860,14 +2950,22 @@ begin
+     FMarkOutPreview := 0;
+   if FDSPlayerPreview <> nil then
+     FDSPlayerPreview.ConfigurarCorteInOut(FMarkInPreview, FMarkOutPreview);
++  Idx := ObterIndiceCachePorId(FIdPreviewAtivo);
++  if Idx >= 0 then
++    ItemAutoNext := FListaCache[Idx].AutoNext
++  else
++    ItemAutoNext := FAutoNextAtivo;
+   SalvarParametrosVMixPorId(FIdPreviewAtivo, Round(FMarkInPreview), Round(FMarkOutPreview),
+-    Round(FRatePreview * 100), FAutoNextAtivo);
++    Round(FRatePreview * 100), ItemAutoNext);
+   AtualizarBarraWebBrowserPreview;
+   pbScrubPreview.Invalidate;
+   InvalidarDeckAtivo;
+ end;
+ 
+ procedure TFormMaterias.btnMarkOutPrevClick(Sender: TObject);
++var
++  Idx: Integer;
++  ItemAutoNext: Boolean;
+ begin
+   if FTipoPreviewAtivo <> 'VIDEO' then Exit;
+   if FPosSegPreview > FMarkInPreview then
+@@ -2876,21 +2974,34 @@ begin
+     FMarkOutPreview := FDurSegPreview;
+   if FDSPlayerPreview <> nil then
+     FDSPlayerPreview.ConfigurarCorteInOut(FMarkInPreview, FMarkOutPreview);
++  Idx := ObterIndiceCachePorId(FIdPreviewAtivo);
++  if Idx >= 0 then
++    ItemAutoNext := FListaCache[Idx].AutoNext
++  else
++    ItemAutoNext := FAutoNextAtivo;
+   SalvarParametrosVMixPorId(FIdPreviewAtivo, Round(FMarkInPreview), Round(FMarkOutPreview),
+-    Round(FRatePreview * 100), FAutoNextAtivo);
++    Round(FRatePreview * 100), ItemAutoNext);
+   AtualizarBarraWebBrowserPreview;
+   pbScrubPreview.Invalidate;
+   InvalidarDeckAtivo;
+ end;
+ 
+ procedure TFormMaterias.btnClearInOutPrevClick(Sender: TObject);
++var
++  Idx: Integer;
++  ItemAutoNext: Boolean;
+ begin
+   FMarkInPreview := 0;
+   FMarkOutPreview := 0;
+   if FDSPlayerPreview <> nil then
+     FDSPlayerPreview.ConfigurarCorteInOut(0, 0);
++  Idx := ObterIndiceCachePorId(FIdPreviewAtivo);
++  if Idx >= 0 then
++    ItemAutoNext := FListaCache[Idx].AutoNext
++  else
++    ItemAutoNext := FAutoNextAtivo;
+   SalvarParametrosVMixPorId(FIdPreviewAtivo, 0, 0,
+-    Round(FRatePreview * 100), FAutoNextAtivo);
++    Round(FRatePreview * 100), ItemAutoNext);
+   AtualizarBarraWebBrowserPreview;
+   pbScrubPreview.Invalidate;
+   InvalidarDeckAtivo;
+@@ -2913,14 +3024,22 @@ begin
+ end;
+ 
+ procedure TFormMaterias.btnRatePrevClick(Sender: TObject);
++var
++  Idx: Integer;
++  ItemAutoNext: Boolean;
+ begin
+   FRatePreview := ProximaVelocidadeVMix(FRatePreview);
+   if btnRatePrev <> nil then
+     btnRatePrev.Caption := Format('%.2fx', [FRatePreview]);
+   if (FDSPlayerPreview <> nil) and FDSPlayerPreview.Carregado then
+     FDSPlayerPreview.SetRate(FRatePreview);
++  Idx := ObterIndiceCachePorId(FIdPreviewAtivo);
++  if Idx >= 0 then
++    ItemAutoNext := FListaCache[Idx].AutoNext
++  else
++    ItemAutoNext := FAutoNextAtivo;
+   SalvarParametrosVMixPorId(FIdPreviewAtivo, Round(FMarkInPreview), Round(FMarkOutPreview),
+-    Round(FRatePreview * 100), FAutoNextAtivo);
++    Round(FRatePreview * 100), ItemAutoNext);
+   InvalidarDeckAtivo;
+ end;
+ 
+@@ -2936,6 +3055,9 @@ begin
+ end;
+ 
+ procedure TFormMaterias.btnRateProgClick(Sender: TObject);
++var
++  Idx: Integer;
++  ItemAutoNext: Boolean;
+ begin
+   FRateProgram := ProximaVelocidadeVMix(FRateProgram);
+   if btnRateProg <> nil then
+@@ -2943,8 +3065,15 @@ begin
+   if (FormExibicao <> nil) and FormExibicao.VideoAberto then
+     FormExibicao.DefinirVelocidade(FRateProgram);
+   if FIdProgramAtivo > 0 then
++  begin
++    Idx := ObterIndiceCachePorId(FIdProgramAtivo);
++    if Idx >= 0 then
++      ItemAutoNext := FListaCache[Idx].AutoNext
++    else
++      ItemAutoNext := FAutoNextAtivo;
+     SalvarParametrosVMixPorId(FIdProgramAtivo, Round(FMarkInProgram), Round(FMarkOutProgram),
+-      Round(FRateProgram * 100), FAutoNextAtivo);
++      Round(FRateProgram * 100), ItemAutoNext);
++  end;
+   InvalidarDeckAtivo;
+ end;
+ 
+@@ -3044,8 +3173,8 @@ begin
+   begin
+     Idx := ObterIndiceCachePorId(FIdPreviewAtivo);
+     if Idx < 0 then
+-      Idx := ObterIndiceCachePorId(FIdPreviewAtivo);
+-  if Idx < 0 then Idx := ObterIndiceCachePorRecNo(FRecNoPreviewAtivo);
++      Idx := ObterIndiceCachePorRecNo(FRecNoPreviewAtivo);
++  if Idx < 0 then Idx := ObterIndiceCachePorTitulo(FTituloPreviewAtivo);
+     if Idx >= 0 then
+     begin
+       FormExibicao.ConfigurarChromaOverlay(Canal, FListaCache[Idx].ChromaAtivo,
+@@ -3127,6 +3256,7 @@ begin
+   inherited CreateWnd;
+   if FThumbGen < 0 then
+     FThumbGen := 0;
++  InitializeCriticalSection(FCacheLock);
+   InitGdiPlus;
+   RegistrarAceiteDragDropJanela;
+   if FThumbPending <> nil then
+@@ -3177,6 +3307,8 @@ begin
+   FreeAndNil(FThumbBitmaps);
+   FreeAndNil(FDurPaths);
+   FreeAndNil(FThumbPending);
++  FreeAndNil(pmCardContext);
++  DeleteCriticalSection(FCacheLock);
+   inherited Destroy;
+ end;
+ 
+@@ -3892,7 +4024,6 @@ end;
+ procedure TFormMaterias.FormDestroy(Sender: TObject);
+ begin
+   FecharWebBrowserPreview;
+-  FreeAndNil(FWebBrowserPreview);
+   PararPlayerPreview;
+   PararEspelhoProgramLocal;
+ end;
+@@ -4433,7 +4564,10 @@ procedure TFormMaterias.FecharWebBrowserPreview;
+ begin
+   FWebPreviewIdMateria := 0;
+   if FWebBrowserPreview <> nil then
++  begin
+     FWebBrowserPreview.CloseBrowser;
++    FreeAndNil(FWebBrowserPreview);
++  end;
+   AtualizarBarraWebBrowserPreview;
+ end;
+ 
+@@ -5555,6 +5689,8 @@ begin
+ end;
+ 
+ procedure TFormMaterias.btnCutClick(Sender: TObject);
++var
++  LocalPath: string;
+ begin
+   if FTmrAudioFade <> nil then
+     FTmrAudioFade.Enabled := False;
+@@ -5573,6 +5709,24 @@ begin
+     lblTBarTitulo.Caption := 'T-BAR [0%]';
+     if pbTBarVertical <> nil then pbTBarVertical.Invalidate;
+   end;
++
++  { NOVO: Se o item de Preview e um VIDEO em rede nao sincronizado, aguarda cache local antes de Cut }
++  if (FTipoPreviewAtivo = 'VIDEO') and (FCaminhoPreviewAtivo <> '') and EhCaminhoRede(FCaminhoPreviewAtivo) then
++  begin
++    if not NetMediaCache.TentarObterLocalPronto(FCaminhoPreviewAtivo, LocalPath) then
++    begin
++      if lblStudioStatusBar <> nil then
++        lblStudioStatusBar.Caption := 'Sincronizando video de rede... aguarde';
++      FPendingNetTakeId := FIdPreviewAtivo;
++      FPendingNetTakeCut := True;
++      FPendingNetTakeStyle := vtsCut;
++      FPendingNetTakeMs := 0;
++      if HandleAllocated then
++        NetMediaCache.SolicitarPrefetch(FCaminhoPreviewAtivo, True, Handle, WM_MATERIA_NETCACHE_READY, False);
++      Exit; // WM_MATERIA_NETCACHE_READY disparara o Cut quando pronto
++    end;
++  end;
++
+   ExibirItemAtual;
+   if FIdProgramAtivo > 0 then
+     AplicarPerfilEntradaNoProgram(FIdProgramAtivo, True);
+@@ -5875,6 +6029,7 @@ var
+   FadeDuration, TargetVol, OldVol: Integer;
+   TinhaCenaAtiva: Boolean;
+   PreTipo, PreCam, PreTit, PreLocal: string;
++  LocalPath: string;
+ begin
+   FadeDuration := Max(80, ADurMs);
+ 
+@@ -5894,6 +6049,23 @@ begin
+     end;
+   end;
+ 
++  { NOVO: Se o item de Preview e um VIDEO em rede nao sincronizado, aguarda cache local antes de transicionar }
++  if (FTipoPreviewAtivo = 'VIDEO') and (FCaminhoPreviewAtivo <> '') and EhCaminhoRede(FCaminhoPreviewAtivo) then
++  begin
++    if not NetMediaCache.TentarObterLocalPronto(FCaminhoPreviewAtivo, LocalPath) then
++    begin
++      if lblStudioStatusBar <> nil then
++        lblStudioStatusBar.Caption := 'Sincronizando video de rede... aguarde';
++      FPendingNetTakeId := FIdPreviewAtivo;
++      FPendingNetTakeCut := False;
++      FPendingNetTakeStyle := AStyle;
++      FPendingNetTakeMs := FadeDuration;
++      if HandleAllocated then
++        NetMediaCache.SolicitarPrefetch(FCaminhoPreviewAtivo, True, Handle, WM_MATERIA_NETCACHE_READY, False);
++      Exit; // WM_MATERIA_NETCACHE_READY disparara o take quando pronto
++    end;
++  end;
++
+   if FTmrAudioFade <> nil then
+     FTmrAudioFade.Enabled := False;
+   FAudioFadeAtivo := False;
+@@ -5902,11 +6074,11 @@ begin
+   TinhaCenaAtiva := (FormExibicao <> nil) and
+     ((FTituloProgramAtivo <> '') or
+      ((not ((cboMonitores.ItemIndex > 0) and (Screen.MonitorCount > 1))) and
+-      (pnlBoxProgram <> nil) and pnlBoxProgram.Visible and (AStyle <> vtsCut)));
++       (pnlBoxProgram <> nil) and pnlBoxProgram.Visible and (AStyle <> vtsCut)));
+   if (FormExibicao = nil) and (not ((cboMonitores.ItemIndex > 0) and (Screen.MonitorCount > 1))) and
+      (pnlBoxProgram <> nil) and pnlBoxProgram.Visible and (AStyle <> vtsCut) then
+   begin
+-    Application.CreateForm(TFormExibicao, FormExibicao);
++    if not EnsureFormExibicao then Exit;
+     FormExibicao.ConfigurarPainelHostPadrao(pnlBoxProgram);
+     TinhaCenaAtiva := True;
+   end
+@@ -6112,7 +6284,6 @@ begin
+       FTBarAtualizando := False;
+     end;
+     FTBarCapturado := False;
+-    FTBarInvertido := not FTBarInvertido;
+     lblTBarTitulo.Caption := 'T-BAR [0%]';
+     if pbTBarVertical <> nil then pbTBarVertical.Invalidate;
+ 
+@@ -7025,6 +7196,8 @@ var
+   DbTipo, SubTipo, CaminhoAnsi, TituloLimpo, UltimoTitulo: string;
+   ProxOrdem, NewId, FirstNewId, DurSeg, AddedCount, IgnoredCount, IdxFirst: Integer;
+   OldCarregando: Boolean;
++begin
++  if (csDestroying in ComponentState) or (not HandleAllocated) then Exit;
+ 
+   procedure AppendExpandedFile(const AFileW: WideString);
+   begin
+@@ -8635,25 +8808,30 @@ var
+   Ids: array of Integer;
+   I, N, MovedId: Integer;
+ begin
+-  N := Length(FListaCache);
+-  if (AFromIdx < 0) or (AFromIdx >= N) or (AToIdx < 0) or (AToIdx >= N) or (AFromIdx = AToIdx) then
+-    Exit;
++  EnterCriticalSection(FCacheLock);
++  try
++    N := Length(FListaCache);
++    if (AFromIdx < 0) or (AFromIdx >= N) or (AToIdx < 0) or (AToIdx >= N) or (AFromIdx = AToIdx) then
++      Exit;
+ 
+-  SetLength(Ids, N);
+-  for I := 0 to N - 1 do
+-    Ids[I] := FListaCache[I].ID;
+-  MovedId := Ids[AFromIdx];
+-  if AFromIdx < AToIdx then
+-  begin
+-    for I := AFromIdx to AToIdx - 1 do
+-      Ids[I] := Ids[I + 1];
+-  end
+-  else
+-  begin
+-    for I := AFromIdx downto AToIdx + 1 do
+-      Ids[I] := Ids[I - 1];
++    SetLength(Ids, N);
++    for I := 0 to N - 1 do
++      Ids[I] := FListaCache[I].ID;
++    MovedId := Ids[AFromIdx];
++    if AFromIdx < AToIdx then
++    begin
++      for I := AFromIdx to AToIdx - 1 do
++        Ids[I] := Ids[I + 1];
++    end
++    else
++    begin
++      for I := AFromIdx downto AToIdx + 1 do
++        Ids[I] := Ids[I - 1];
++    end;
++    Ids[AToIdx] := MovedId;
++  finally
++    LeaveCriticalSection(FCacheLock);
+   end;
+-  Ids[AToIdx] := MovedId;
+ 
+   FCarregando := True;
+   try
