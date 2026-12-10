@@ -23,6 +23,17 @@ uses
   ActiveX, Registry, Math, uVMixContracts;
 
 type
+  { Win32 BOOL para COM/WebView2: TRUE = 1, FALSE = 0.
+    IMPORTANTE: Em Delphi 7, BOOL = LongBool converte True para -1 ($FFFFFFFF),
+    o que faz ICoreWebView2Settings.put_IsScriptEnabled(-1) interpretar como 0
+    (desabilitando todo o JavaScript da pagina). Usar TWV2Bool (Integer 0/1). }
+  TWV2Bool = Integer;
+
+const
+  WV2_FALSE: TWV2Bool = 0;
+  WV2_TRUE:  TWV2Bool = 1;
+
+type
   TCoreWebView2Color = packed record
     A, R, G, B: Byte;
   end;
@@ -65,24 +76,24 @@ type
 
   ICoreWebView2Settings = interface(IUnknown)
     ['{E562E4F0-D7FA-43AC-8D71-C05150499F00}']
-    function get_IsScriptEnabled(out isScriptEnabled: BOOL): HResult; stdcall;
-    function put_IsScriptEnabled(isScriptEnabled: BOOL): HResult; stdcall;
-    function get_IsWebMessageEnabled(out isWebMessageEnabled: BOOL): HResult; stdcall;
-    function put_IsWebMessageEnabled(isWebMessageEnabled: BOOL): HResult; stdcall;
-    function get_AreDefaultScriptDialogsEnabled(out areDefaultScriptDialogsEnabled: BOOL): HResult; stdcall;
-    function put_AreDefaultScriptDialogsEnabled(areDefaultScriptDialogsEnabled: BOOL): HResult; stdcall;
-    function get_IsStatusBarEnabled(out isStatusBarEnabled: BOOL): HResult; stdcall;
-    function put_IsStatusBarEnabled(isStatusBarEnabled: BOOL): HResult; stdcall;
-    function get_AreDevToolsEnabled(out areDevToolsEnabled: BOOL): HResult; stdcall;
-    function put_AreDevToolsEnabled(areDevToolsEnabled: BOOL): HResult; stdcall;
-    function get_AreDefaultContextMenusEnabled(out enabled: BOOL): HResult; stdcall;
-    function put_AreDefaultContextMenusEnabled(enabled: BOOL): HResult; stdcall;
-    function get_AreHostObjectsAllowed(out allowed: BOOL): HResult; stdcall;
-    function put_AreHostObjectsAllowed(allowed: BOOL): HResult; stdcall;
-    function get_IsZoomControlEnabled(out enabled: BOOL): HResult; stdcall;
-    function put_IsZoomControlEnabled(enabled: BOOL): HResult; stdcall;
-    function get_IsBuiltInErrorPageEnabled(out enabled: BOOL): HResult; stdcall;
-    function put_IsBuiltInErrorPageEnabled(enabled: BOOL): HResult; stdcall;
+    function get_IsScriptEnabled(out isScriptEnabled: TWV2Bool): HResult; stdcall;
+    function put_IsScriptEnabled(isScriptEnabled: TWV2Bool): HResult; stdcall;
+    function get_IsWebMessageEnabled(out isWebMessageEnabled: TWV2Bool): HResult; stdcall;
+    function put_IsWebMessageEnabled(isWebMessageEnabled: TWV2Bool): HResult; stdcall;
+    function get_AreDefaultScriptDialogsEnabled(out areDefaultScriptDialogsEnabled: TWV2Bool): HResult; stdcall;
+    function put_AreDefaultScriptDialogsEnabled(areDefaultScriptDialogsEnabled: TWV2Bool): HResult; stdcall;
+    function get_IsStatusBarEnabled(out isStatusBarEnabled: TWV2Bool): HResult; stdcall;
+    function put_IsStatusBarEnabled(isStatusBarEnabled: TWV2Bool): HResult; stdcall;
+    function get_AreDevToolsEnabled(out areDevToolsEnabled: TWV2Bool): HResult; stdcall;
+    function put_AreDevToolsEnabled(areDevToolsEnabled: TWV2Bool): HResult; stdcall;
+    function get_AreDefaultContextMenusEnabled(out enabled: TWV2Bool): HResult; stdcall;
+    function put_AreDefaultContextMenusEnabled(enabled: TWV2Bool): HResult; stdcall;
+    function get_AreHostObjectsAllowed(out allowed: TWV2Bool): HResult; stdcall;
+    function put_AreHostObjectsAllowed(allowed: TWV2Bool): HResult; stdcall;
+    function get_IsZoomControlEnabled(out enabled: TWV2Bool): HResult; stdcall;
+    function put_IsZoomControlEnabled(enabled: TWV2Bool): HResult; stdcall;
+    function get_IsBuiltInErrorPageEnabled(out enabled: TWV2Bool): HResult; stdcall;
+    function put_IsBuiltInErrorPageEnabled(enabled: TWV2Bool): HResult; stdcall;
   end;
 
   ICoreWebView2Environment = interface(IUnknown)
@@ -96,8 +107,8 @@ type
 
   ICoreWebView2Controller = interface(IUnknown)
     ['{4D00C0D1-9434-4EB6-80CB-8DF1485D68B7}']
-    function get_IsVisible(out isVisible: BOOL): HResult; stdcall;
-    function put_IsVisible(isVisible: BOOL): HResult; stdcall;
+    function get_IsVisible(out isVisible: TWV2Bool): HResult; stdcall;
+    function put_IsVisible(isVisible: TWV2Bool): HResult; stdcall;
     function get_Bounds(out bounds: TRect): HResult; stdcall;
     function put_Bounds(bounds: TRect): HResult; stdcall;
     function get_ZoomFactor(out zoomFactor: Double): HResult; stdcall;
@@ -164,8 +175,8 @@ type
     function remove_WebMessageReceived(token: Int64): HResult; stdcall;
     function CallDevToolsProtocolMethod(methodName, parametersAsJson: PWideChar; handler: IUnknown): HResult; stdcall;
     function get_BrowserProcessId(out value: DWORD): HResult; stdcall;
-    function get_CanGoBack(out canGoBack: BOOL): HResult; stdcall;
-    function get_CanGoForward(out canGoForward: BOOL): HResult; stdcall;
+    function get_CanGoBack(out canGoBack: TWV2Bool): HResult; stdcall;
+    function get_CanGoForward(out canGoForward: TWV2Bool): HResult; stdcall;
     function GoBack: HResult; stdcall;
     function GoForward: HResult; stdcall;
     function GetDevToolsProtocolEventReceiver(eventName: PWideChar; out receiver: IUnknown): HResult; stdcall;
@@ -180,7 +191,7 @@ type
     function OpenDevToolsWindow: HResult; stdcall;
     function add_ContainsFullScreenElementChanged(eventHandler: IUnknown; out token: Int64): HResult; stdcall;
     function remove_ContainsFullScreenElementChanged(token: Int64): HResult; stdcall;
-    function get_ContainsFullScreenElement(out containsFullScreenElement: BOOL): HResult; stdcall;
+    function get_ContainsFullScreenElement(out containsFullScreenElement: TWV2Bool): HResult; stdcall;
     function add_WebResourceRequested(eventHandler: IUnknown; out token: Int64): HResult; stdcall;
     function remove_WebResourceRequested(token: Int64): HResult; stdcall;
     function AddWebResourceRequestedFilter(uri: PWideChar; resourceContext: Integer): HResult; stdcall;
@@ -204,7 +215,7 @@ type
     ['{A0D6DF20-3B92-416D-AA0C-437A9C727857}']
     function TrySuspend(handler: IUnknown): HResult; stdcall;
     function Resume: HResult; stdcall;
-    function get_IsSuspended(out isSuspended: BOOL): HResult; stdcall;
+    function get_IsSuspended(out isSuspended: TWV2Bool): HResult; stdcall;
     function SetVirtualHostNameToFolderMapping(hostName, folderPath: PWideChar; accessKind: Integer): HResult; stdcall;
     function ClearVirtualHostNameToFolderMapping(hostName: PWideChar): HResult; stdcall;
   end;
@@ -237,11 +248,11 @@ type
     ['{E9632730-6E1E-43AB-B7B8-7B2C9E62E094}']
     function add_IsMutedChanged(eventHandler: IUnknown; out token: Int64): HResult; stdcall;
     function remove_IsMutedChanged(token: Int64): HResult; stdcall;
-    function get_IsMuted(out value: BOOL): HResult; stdcall;
-    function put_IsMuted(value: BOOL): HResult; stdcall;
+    function get_IsMuted(out value: TWV2Bool): HResult; stdcall;
+    function put_IsMuted(value: TWV2Bool): HResult; stdcall;
     function add_IsDocumentPlayingAudioChanged(eventHandler: IUnknown; out token: Int64): HResult; stdcall;
     function remove_IsDocumentPlayingAudioChanged(token: Int64): HResult; stdcall;
-    function get_IsDocumentPlayingAudio(out value: BOOL): HResult; stdcall;
+    function get_IsDocumentPlayingAudio(out value: TWV2Bool): HResult; stdcall;
   end;
 
   TVMixWebBrowserHost = class(TComponent)
@@ -352,7 +363,7 @@ uses
   StdCtrls;
 
 type
-  TCreateWebViewEnvWithOptsInternal = function(checkRunning: BOOL; runtimeType: Integer;
+  TCreateWebViewEnvWithOptsInternal = function(checkRunning: TWV2Bool; runtimeType: Integer;
     userDataFolder: PWideChar; options: IUnknown;
     envCompletedHandler: ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler): HResult; stdcall;
 
@@ -720,7 +731,7 @@ begin
       Result := False;
       Exit;
     end;
-    HR := FnInternal(True, 0, PWideChar(WData), nil, G_EnvHandlerIntf);
+    HR := FnInternal(WV2_TRUE, 0, PWideChar(WData), nil, G_EnvHandlerIntf);
   end;
 
   if Failed(HR) then
@@ -1011,11 +1022,13 @@ begin
     begin
       if Succeeded(FWebView.get_Settings(Setts)) and (Setts <> nil) then
       begin
-        Setts.put_IsScriptEnabled(True);
-        Setts.put_IsStatusBarEnabled(False);
-        Setts.put_AreDefaultContextMenusEnabled(True);
-        Setts.put_IsZoomControlEnabled(True);
-        Setts.put_AreDevToolsEnabled(True);
+        Setts.put_IsScriptEnabled(WV2_TRUE);
+        Setts.put_IsWebMessageEnabled(WV2_TRUE);
+        Setts.put_AreDefaultScriptDialogsEnabled(WV2_TRUE);
+        Setts.put_IsStatusBarEnabled(WV2_FALSE);
+        Setts.put_AreDefaultContextMenusEnabled(WV2_TRUE);
+        Setts.put_IsZoomControlEnabled(WV2_TRUE);
+        Setts.put_AreDevToolsEnabled(WV2_TRUE);
       end;
 
       NavObj := TWVNavHandler.Create(Self);
@@ -1036,7 +1049,7 @@ begin
         FController.put_ParentWindow(FHostPanel.Handle);
       ApplyConfig(FCfg);
       UpdateBounds;
-      FController.put_IsVisible(True);
+      FController.put_IsVisible(WV2_TRUE);
 
       if Trim(FPendingUrl) <> '' then
       begin
@@ -1213,7 +1226,7 @@ begin
     FController.put_ParentWindow(FHostPanel.Handle);
   ApplyConfig(FCfg);
   UpdateBounds;
-  FController.put_IsVisible(True);
+  FController.put_IsVisible(WV2_TRUE);
 
   if FWebView <> nil then
   begin
@@ -1244,7 +1257,7 @@ begin
   begin
     if FHostPanel.HandleAllocated then
       FController.put_ParentWindow(FHostPanel.Handle);
-    FController.put_IsVisible(True);
+    FController.put_IsVisible(WV2_TRUE);
     UpdateBounds;
   end;
 end;
@@ -1291,20 +1304,20 @@ end;
 
 function TVMixWebBrowserHost.GetCanGoBack: Boolean;
 var
-  B: BOOL;
+  B: TWV2Bool;
 begin
   Result := False;
   if (FWebView <> nil) and Succeeded(FWebView.get_CanGoBack(B)) then
-    Result := B;
+    Result := (B <> 0);
 end;
 
 function TVMixWebBrowserHost.GetCanGoForward: Boolean;
 var
-  B: BOOL;
+  B: TWV2Bool;
 begin
   Result := False;
   if (FWebView <> nil) and Succeeded(FWebView.get_CanGoForward(B)) then
-    Result := B;
+    Result := (B <> 0);
 end;
 
 function TVMixWebBrowserHost.CalcEffectiveZoom(ADrawW: Integer): Double;
@@ -1434,13 +1447,15 @@ end;
 procedure TVMixWebBrowserHost.SyncAudioToPage;
 var
   WV8: ICoreWebView2_8;
-  EffectiveMute: BOOL;
+  EffectiveMute: Boolean;
+  MuteFlag: TWV2Bool;
   VolStr: string;
 begin
   if FWebView = nil then Exit;
   EffectiveMute := FMuted or (not FCfg.AudioEnabled) or (FVolumePct <= 0);
+  if EffectiveMute then MuteFlag := WV2_TRUE else MuteFlag := WV2_FALSE;
   if Succeeded(FWebView.QueryInterface(ICoreWebView2_8, WV8)) and (WV8 <> nil) then
-    WV8.put_IsMuted(EffectiveMute);
+    WV8.put_IsMuted(MuteFlag);
 
   VolStr := StringReplace(FormatFloat('0.00', EnsureRange(FVolumePct, 0, 100) / 100.0), ',', '.', [rfReplaceAll]);
   ExecJs(
@@ -1583,7 +1598,7 @@ begin
     if FWebView <> nil then
     begin
       if Succeeded(FWebView.QueryInterface(ICoreWebView2_8, WV8)) and (WV8 <> nil) then
-        WV8.put_IsMuted(True);
+        WV8.put_IsMuted(WV2_TRUE);
       ExecJs('document.querySelectorAll("video,audio").forEach(function(e){try{e.pause();e.src="";}catch(_){}});');
       try
         FWebView.Stop;
@@ -1595,7 +1610,7 @@ begin
     if FController <> nil then
     begin
       try
-        FController.put_IsVisible(False);
+        FController.put_IsVisible(WV2_FALSE);
         FController.Close;
       except
       end;

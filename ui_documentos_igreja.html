@@ -1,0 +1,2775 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Documentos da Igreja — Letras Utility</title>
+<style>
+  :root {
+    --app-bg: #F8FAFC;
+    --card-bg: #FFFFFF;
+    --card-alt: #F1F5F9;
+    --border: #E2E8F0;
+    --border-hover: #CBD5E1;
+    --primary: #2563EB;
+    --primary-hover: #1D4ED8;
+    --primary-bg: #EFF6FF;
+    --secondary: #0F172A;
+    --txt-title: #0F172A;
+    --txt-body: #334155;
+    --txt-muted: #64748B;
+    --success: #059669;
+    --success-bg: #ECFDF5;
+    --danger: #DC2626;
+    --danger-bg: #FEF2F2;
+    --warning: #D97706;
+    --warning-bg: #FFFBEB;
+    --indigo: #4F46E5;
+    --indigo-bg: #EEF2FF;
+    --violet: #7C3AED;
+    --violet-bg: #F5F3FF;
+    --grid-header: #F1F5F9;
+    --grid-sel-bg: #DBEAFE;
+    --grid-sel-txt: #1E3A8A;
+    --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-mono: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+    --radius: 10px;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+    --shadow-lg: 0 16px 36px rgba(15, 23, 42, 0.16);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    font-family: var(--font-sans);
+    background: var(--app-bg);
+    color: var(--txt-body);
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  .app-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+
+  /* Reusable controls */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 32px; padding: 0 12px; border-radius: 7px;
+    font-family: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer; border: 1px solid transparent; transition: all 0.13s ease; white-space: nowrap;
+  }
+  .btn-sm { height: 28px; padding: 0 10px; font-size: 11.5px; border-radius: 6px; }
+  .btn-xs { height: 24px; padding: 0 7px; font-size: 11px; border-radius: 5px; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-success:hover { background: #047857; }
+  .btn-danger { background: var(--danger-bg); color: var(--danger); border-color: #FECACA; }
+  .btn-danger:hover { background: #FEE2E2; }
+  .btn-warning { background: var(--warning-bg); color: #B45309; border-color: #FDE68A; }
+  .btn-warning:hover { background: #FEF3C7; }
+  .btn-indigo { background: var(--indigo); color: #fff; }
+  .btn-indigo:hover { background: #4338CA; }
+  .btn-secondary { background: #fff; color: var(--txt-body); border-color: var(--border); }
+  .btn-secondary:hover { background: var(--card-alt); border-color: var(--border-hover); color: var(--txt-title); }
+  .btn-ghost { background: transparent; color: var(--txt-muted); }
+  .btn-ghost:hover { background: var(--card-alt); color: var(--txt-title); }
+  .btn.active-toggle { background: var(--primary-bg); color: var(--primary); border-color: #93C5FD; }
+
+  .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
+  .input, .select {
+    height: 30px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--border);
+    background: #fff; color: var(--txt-title); font-family: inherit; font-size: 12px; outline: none;
+  }
+  .input:focus, .select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,0.12); }
+  .input-sm, .select-sm { height: 27px; padding: 0 7px; font-size: 11.5px; }
+
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
+  .badge-blue { background: var(--primary-bg); color: var(--primary); }
+  .badge-green { background: var(--success-bg); color: var(--success); }
+  .badge-amber { background: var(--warning-bg); color: #B45309; }
+  .badge-red { background: var(--danger-bg); color: var(--danger); }
+  .badge-slate { background: var(--card-alt); color: var(--txt-muted); }
+  .badge-indigo { background: var(--indigo-bg); color: var(--indigo); }
+  .badge-violet { background: var(--violet-bg); color: var(--violet); }
+  .code-pill { font-family: var(--font-mono); font-size: 11px; background: var(--card-alt); border: 1px solid var(--border); padding: 1px 6px; border-radius: 4px; color: #0F172A; }
+  .code-pill-btn { cursor: pointer; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; transition: border-color 0.12s, background 0.12s; }
+  .code-pill-btn:hover { border-color: var(--primary); background: var(--primary-bg); color: var(--primary); }
+  .path-field-card { background: #F8FAFC; border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px; display: flex; flex-direction: column; gap: 5px; }
+  .path-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .path-field-title { font-size: 12px; font-weight: 700; color: var(--txt-title); display: flex; align-items: center; gap: 6px; }
+  .path-input-row { display: flex; gap: 6px; align-items: center; }
+  .path-input-row .input { flex: 1; font-family: var(--font-mono); font-size: 11.5px; }
+  .path-hint { font-size: 10.5px; color: var(--txt-muted); font-family: var(--font-mono); word-break: break-all; }
+
+  /* Top module navigation bar */
+  .doc-topbar {
+    background: #fff; border-bottom: 1px solid var(--border);
+    padding: 8px 16px; display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-shrink: 0; flex-wrap: wrap;
+  }
+  .doc-topbar-left { display: flex; align-items: center; gap: 10px; }
+  .doc-module-icon {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: var(--indigo-bg); color: var(--indigo);
+    display: flex; align-items: center; justify-content: center; font-size: 17px;
+  }
+  .doc-module-title { font-size: 15px; font-weight: 800; color: var(--txt-title); }
+  .doc-module-sub { font-size: 11px; color: var(--txt-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  .submod-nav {
+    display: flex; gap: 5px; background: var(--card-alt); padding: 4px;
+    border-radius: 10px; border: 1px solid var(--border);
+  }
+  .submod-btn {
+    border: none; background: transparent; color: var(--txt-muted);
+    font-family: inherit; font-size: 12px; font-weight: 700;
+    padding: 6px 13px; border-radius: 7px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; transition: all 0.14s;
+  }
+  .submod-btn:hover { color: var(--txt-title); background: rgba(255,255,255,0.65); }
+  .submod-btn.active { background: #fff; color: var(--primary); box-shadow: 0 1px 3px rgba(15,23,42,0.1); }
+  .submod-count { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--card-alt); color: var(--txt-muted); }
+  .submod-btn.active .submod-count { background: var(--primary-bg); color: var(--primary); }
+
+  .submod-pane { display: none; flex: 1; overflow: hidden; }
+  .submod-pane.active { display: flex; }
+
+  /* Split layout */
+  .split-layout { display: flex; flex: 1; overflow: hidden; width: 100%; }
+  .side-history { width: 270px; background: #fff; border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; }
+  .side-head { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 7px; }
+  .side-head-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .side-title { font-size: 11.5px; font-weight: 800; color: var(--txt-title); text-transform: uppercase; letter-spacing: 0.04em; }
+  .side-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .hist-item { padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; transition: all 0.12s; }
+  .hist-item:hover { border-color: #93C5FD; background: #F8FAFC; }
+  .hist-item.active { border-color: var(--primary); background: var(--primary-bg); box-shadow: inset 3px 0 0 var(--primary); }
+  .hist-item-title { font-weight: 700; color: var(--txt-title); font-size: 12px; display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .hist-item-meta { font-size: 10.5px; color: var(--txt-muted); margin-top: 3px; display: flex; justify-content: space-between; align-items: center; }
+
+  .workspace { flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--app-bg); }
+  .ws-toolbar {
+    background: #fff; border-bottom: 1px solid var(--border);
+    padding: 7px 14px; display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; flex-wrap: wrap; flex-shrink: 0;
+  }
+  .ws-toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+  /* Excel Passes */
+  .excel-ribbon { background: #F8FAFC; border-bottom: 1px solid var(--border); padding: 5px 14px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; flex-shrink: 0; }
+  .ribbon-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+  .ribbon-btn {
+    height: 26px; min-width: 26px; padding: 0 7px; border: 1px solid transparent; border-radius: 5px;
+    background: transparent; color: var(--txt-body); font-family: inherit; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  .ribbon-btn:hover { background: #E2E8F0; color: var(--txt-title); }
+  .ribbon-btn.active { background: #DBEAFE; color: var(--primary); border-color: #93C5FD; }
+
+  .formula-bar { background: #fff; border-bottom: 1px solid var(--border); padding: 4px 14px; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .cell-addr-box { width: 64px; height: 25px; border: 1px solid var(--border); border-radius: 5px; background: var(--card-alt); font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; color: var(--txt-title); display: flex; align-items: center; justify-content: center; }
+  .fx-label { font-family: Georgia, serif; font-style: italic; font-weight: 700; font-size: 14px; color: var(--txt-muted); padding: 0 3px; }
+  .formula-input { flex: 1; height: 25px; border: 1px solid var(--border); border-radius: 5px; padding: 0 8px; font-family: var(--font-mono); font-size: 11.5px; color: var(--txt-title); outline: none; }
+  .formula-input:focus { border-color: var(--primary); }
+
+  .passes-kpi-bar { display: flex; gap: 8px; padding: 7px 14px; background: var(--app-bg); border-bottom: 1px solid var(--border); flex-wrap: wrap; flex-shrink: 0; }
+  .mini-kpi { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 5px 11px; display: flex; align-items: center; gap: 8px; }
+  .mini-kpi-lbl { font-size: 10px; font-weight: 700; color: var(--txt-muted); text-transform: uppercase; }
+  .mini-kpi-val { font-size: 14px; font-weight: 800; color: var(--txt-title); font-variant-numeric: tabular-nums; }
+
+  .excel-scroll { flex: 1; overflow: auto; padding: 12px; }
+  .excel-sheet-paper { background: #fff; border: 1px solid #CBD5E1; border-radius: 6px; box-shadow: var(--shadow-sm); display: inline-block; min-width: 100%; padding: 8px 10px 12px; }
+  .excel-title-row { text-align: center; margin-bottom: 10px; }
+  .excel-title-input { font-family: Calibri, Arial, sans-serif; font-size: 15px; font-weight: 700; color: #FF0000; text-align: center; border: 1px dashed transparent; border-radius: 6px; padding: 3px 12px; width: 460px; outline: none; background: transparent; }
+  .excel-title-input:hover, .excel-title-input:focus { border-color: #93C5FD; background: #EFF6FF; }
+
+  table.excel-grid { border-collapse: collapse; width: 100%; table-layout: fixed; user-select: none; font-family: Calibri, Arial, sans-serif; font-size: 12px; }
+  table.excel-grid th.col-letter { background: #F1F5F9; color: #64748B; font-size: 10px; font-weight: 700; height: 19px; border: 1px solid #CBD5E1; text-align: center; }
+  table.excel-grid th.row-num { background: #F1F5F9; color: #64748B; font-size: 10px; font-weight: 700; width: 28px; border: 1px solid #CBD5E1; text-align: center; }
+  table.excel-grid th.hdr-cell { background: #FFFFFF; color: #FF0000; font-weight: 700; font-size: 11pt; border: 3px double #3F3F3F; height: 24px; text-align: center; vertical-align: bottom; padding: 1px 2px; }
+  table.excel-grid th.spacer-col, table.excel-grid td.spacer-col { width: 15px; background: #D9D9D9 !important; border: 3px double #3F3F3F; padding: 0; }
+  table.excel-grid td.xl-cell { border: 3px double #3F3F3F; height: 26px; padding: 0 4px; vertical-align: bottom; cursor: cell; position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #FFFFFF; }
+  table.excel-grid tr.zebra-odd td.xl-cell:not(.col-name) { background: #D9D9D9; }
+  table.excel-grid td.col-name { text-align: left; font-weight: 700; color: #0F172A; padding-left: 6px; background: #FFFFFF !important; }
+  table.excel-grid td.col-dia, table.excel-grid td.col-qnt { text-align: center; font-variant-numeric: tabular-nums; }
+  table.excel-grid td.col-total { text-align: center; font-weight: 700; color: #0F172A; font-variant-numeric: tabular-nums; }
+  table.excel-grid td.xl-cell.selected { outline: 2px solid #2563EB; outline-offset: -2px; z-index: 2; }
+  table.excel-grid td.xl-cell input.inline-edit { position: absolute; inset: 0; width: 100%; height: 100%; border: none; outline: 2px solid #2563EB; padding: 0 5px; font-family: inherit; font-size: inherit; font-weight: inherit; text-align: inherit; background: #fff; color: #0F172A; z-index: 5; }
+  table.excel-grid tr.footer-fin td.fin-label { border: 3px double #000000; color: #FF0000; font-weight: 700; font-size: 11pt; padding: 4px 6px 2px; text-align: left; vertical-align: bottom; height: 30px; background: #FFFFFF; }
+  table.excel-grid tr.footer-fin td.fin-val { border: 3px double #000000; font-weight: 700; font-size: 11pt; padding: 4px 10px 2px; text-align: left; vertical-align: bottom; height: 30px; background: #FFFFFF; font-variant-numeric: tabular-nums; }
+
+  /* Diaconos */
+  .diac-scroll { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+  .diac-card { background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow-sm); }
+  .diac-table-wrap { overflow-x: auto; }
+  table.diac-grid { width: 100%; border-collapse: collapse; font-size: 12px; text-align: center; }
+  table.diac-grid .diac-banner { background: #0F172A; color: #fff; font-size: 13.5px; font-weight: 800; padding: 8px 12px; letter-spacing: 0.03em; }
+  table.diac-grid.excel-style { font-family: Arial, sans-serif; }
+  table.diac-grid.excel-style .diac-banner { background: #FFFFFF; color: #003366; font-family: Arial, sans-serif; font-size: 12pt; font-weight: 700; padding: 4px 8px; letter-spacing: 0; border: 1px solid #000000; }
+  table.diac-grid th { padding: 7px 5px; font-weight: 800; font-size: 11px; border: 1px solid #CBD5E1; background: #F1F5F9; color: #0F172A; white-space: nowrap; }
+  table.diac-grid.excel-style th { background: #FFFF00; color: #FF0000; font-family: Arial, sans-serif; font-size: 11.5pt; font-weight: 700; border: 1px solid #000000; padding: 4px 5px; }
+  table.diac-grid.excel-style th.th-meta { color: #000000; }
+  table.diac-grid td { padding: 5px; border: 1px solid #E2E8F0; white-space: nowrap; }
+  table.diac-grid.excel-style td { border: 1px solid #000000; background: #FFFFFF; padding: 3px 4px; }
+  table.diac-grid td.col-data, table.diac-grid td.col-culto { font-weight: 700; color: #DC2626; background: #FFFBFB; }
+  table.diac-grid.excel-style td.col-data, table.diac-grid.excel-style td.col-culto { font-family: Arial, sans-serif; font-size: 11.5pt; font-weight: 700; color: #FF0000; background: #FFFFFF; }
+  table.diac-grid td.pos-cell { cursor: pointer; font-weight: 700; font-size: 11px; }
+  table.diac-grid td.pos-cell:hover { background: #EFF6FF !important; }
+  table.diac-grid.excel-style td.pos-cell { font-family: Arial, sans-serif; font-size: 9pt; font-weight: 700; color: #002060; background: #FFFFFF; }
+  table.diac-grid.excel-style td.pos-cell.is-sub { color: #FF0000; background: #FFFFFF; }
+  table.diac-grid.excel-style td.pos-cell.is-tes { color: #002060; background: #FFFFFF; }
+  table.diac-grid td.pos-cell.swap-src { outline: 2.5px solid #2563EB; outline-offset: -2px; background: #DBEAFE !important; }
+  table.diac-grid td.pos-cell.has-conflict { background: #FEE2E2 !important; outline: 2px solid #DC2626; outline-offset: -2px; }
+  table.diac-grid tr.week-sep td { background: #E2E8F0; color: #64748B; font-size: 10px; font-weight: 700; padding: 2px 6px; letter-spacing: 0.06em; }
+  table.diac-grid.excel-style tr.week-sep td { background: #FFFFFF; color: #000000; font-family: Arial, sans-serif; font-size: 10pt; font-weight: 700; padding: 1px 4px; letter-spacing: 0; border: 1px solid #000000; }
+
+  .pos-pill { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; }
+  .p-tes { background: #DCFCE7; color: #166534; }
+  .p-sub { background: #FEE2E2; color: #B91C1C; border: 1px solid #FCA5A5; }
+  .p-atrio { background: #DBEAFE; color: #1E40AF; }
+  .p-estac { background: #E0E7FF; color: #3730A3; }
+  .p-esquina { background: #F3E8FF; color: #6B21A8; }
+  .p-saida { background: #FEF3C7; color: #92400E; }
+  .p-relogio { background: #CFFAFE; color: #155E75; }
+  .p-meio { background: #F1F5F9; color: #334155; }
+  .p-som { background: #FCE7F3; color: #9D174D; }
+  .p-patio { background: #ECFCCB; color: #3F6212; }
+  .p-direita { background: #FFEDD5; color: #9A3412; }
+
+  .audit-panel { padding: 11px 13px; }
+  .audit-title { font-size: 12px; font-weight: 800; color: var(--txt-title); margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+  table.audit-grid { width: 100%; border-collapse: collapse; font-size: 11px; text-align: center; }
+  table.audit-grid th { background: #F8FAFC; padding: 4px; border: 1px solid var(--border); color: var(--txt-muted); font-weight: 700; }
+  table.audit-grid td { padding: 4px; border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  .heat-0 { color: #CBD5E1; }
+  .heat-1 { background: #EFF6FF; color: #1D4ED8; font-weight: 700; }
+  .heat-2 { background: #DBEAFE; color: #1E3A8A; font-weight: 700; }
+  .heat-3 { background: #BFDBFE; color: #1E3A8A; font-weight: 800; }
+
+  /* Envelopes */
+  .env-wrap { display: flex; flex-direction: column; flex: 1; overflow: hidden; width: 100%; }
+  .env-subbar { background: #fff; border-bottom: 1px solid var(--border); padding: 7px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
+  .env-subtabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .env-view { display: none; flex: 1; overflow: hidden; flex-direction: column; }
+  .env-view.active { display: flex; }
+
+  .env-table-scroll { flex: 1; overflow: auto; padding: 0 14px 14px; }
+  table.web-grid { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  table.web-grid thead th { position: sticky; top: 0; z-index: 5; background: var(--grid-header); color: var(--txt-title); font-size: 11.5px; font-weight: 700; text-align: left; padding: 8px 9px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  table.web-grid tbody td { padding: 6px 9px; border-bottom: 1px solid #F1F5F9; font-size: 12px; vertical-align: middle; }
+  table.web-grid tbody tr:nth-child(even) { background: #F8FAFC; }
+  table.web-grid tbody tr:hover { background: #EFF6FF; }
+  table.web-grid tbody tr.row-selected { background: var(--grid-sel-bg) !important; color: var(--grid-sel-txt); box-shadow: inset 3px 0 0 var(--primary); }
+  .imp-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 58px; height: 23px; border-radius: 999px; font-size: 10.5px; font-weight: 700; cursor: pointer; border: 1px solid transparent; }
+  .imp-S { background: #DCFCE7; color: #166534; border-color: #86EFAC; }
+  .imp-N { background: #F1F5F9; color: #64748B; border-color: #CBD5E1; }
+  .imp-empty { background: #FEF3C7; color: #92400E; border-color: #FDE68A; }
+
+  /* Envelope Designer */
+  .designer-split { display: grid; grid-template-columns: 1fr 360px; gap: 14px; padding: 14px; flex: 1; overflow: auto; }
+  @media (max-width: 1080px) { .designer-split { grid-template-columns: 1fr; } }
+  .canvas-desk { background: #E2E8F0; background-image: radial-gradient(#CBD5E1 1px, transparent 1px); background-size: 16px 16px; border-radius: 12px; border: 1px solid #CBD5E1; padding: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 440px; }
+  .env-ruler-wrap { position: relative; padding: 20px 0 0 24px; }
+  .ruler-h { position: absolute; top: 0; left: 24px; right: 0; height: 19px; background: #F8FAFC; border: 1px solid #94A3B8; border-bottom: none; display: flex; font-size: 9px; color: #475569; font-family: var(--font-mono); }
+  .ruler-v { position: absolute; top: 20px; left: 0; bottom: 0; width: 22px; background: #F8FAFC; border: 1px solid #94A3B8; border-right: none; display: flex; flex-direction: column; font-size: 9px; color: #475569; font-family: var(--font-mono); }
+  .envelope-paper { width: 640px; height: 457px; background: #FFFFFF; border: 1px solid #94A3B8; box-shadow: 0 12px 32px rgba(15,23,42,0.18); position: relative; overflow: hidden; user-select: none; }
+  .env-guides { position: absolute; inset: 0; pointer-events: none; opacity: 0.55; }
+  .env-guides.hidden { display: none; }
+  .env-guide-line { position: absolute; border-bottom: 1px dashed #94A3B8; font-size: 9px; color: #94A3B8; font-weight: 700; letter-spacing: 0.05em; }
+  .env-field { position: absolute; cursor: grab; padding: 1px 4px; border: 1px dashed transparent; border-radius: 3px; white-space: nowrap; line-height: 1.15; color: #000; }
+  .env-field:hover { border-color: #2563EB; background: rgba(37,99,235,0.06); }
+  .env-field.active-field { border-color: #2563EB; background: rgba(37,99,235,0.11); }
+  .env-field:active { cursor: grabbing; }
+
+  .calib-panel { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+  .calib-section { border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; background: #F8FAFC; }
+  .calib-section-title { font-size: 10.5px; font-weight: 800; text-transform: uppercase; color: var(--txt-muted); letter-spacing: 0.04em; margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center; }
+  .calib-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .field-lbl { font-size: 11px; font-weight: 600; color: var(--txt-muted); display: block; margin-bottom: 3px; }
+
+  .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .kpi-card { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .kpi-head { display: flex; justify-content: space-between; align-items: center; font-size: 10px; font-weight: 700; color: var(--txt-muted); letter-spacing: 0.04em; }
+  .kpi-val { font-size: 20px; font-weight: 800; color: var(--txt-title); margin: 3px 0 2px; }
+  .kpi-sub { font-size: 11px; color: var(--txt-muted); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .dot-green { background: #10B981; } .dot-blue { background: #2563EB; } .dot-amber { background: #F59E0B; }
+
+  /* Modals, Busy Overlay & Toast */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.52); backdrop-filter: blur(2px); display: none; align-items: center; justify-content: center; z-index: 200; padding: 14px; }
+  .modal-backdrop.open { display: flex; }
+  .modal-box { background: #fff; border-radius: 13px; box-shadow: var(--shadow-lg); width: 100%; max-width: 780px; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); }
+  .modal-box.modal-sm { max-width: 500px; }
+  .modal-box.modal-lg { max-width: 950px; }
+  .modal-head { padding: 13px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+  .modal-head h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--txt-title); }
+  .modal-body { padding: 14px 16px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+  .modal-foot { padding: 11px 16px; border-top: 1px solid var(--border); background: #F8FAFC; display: flex; justify-content: flex-end; gap: 8px; }
+
+  .busy-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.42); backdrop-filter: blur(2px); display: none; align-items: center; justify-content: center; z-index: 400; }
+  .busy-overlay.open { display: flex; }
+  .busy-card { background: #fff; padding: 20px 26px; border-radius: 12px; box-shadow: var(--shadow-lg); display: flex; align-items: center; gap: 14px; font-weight: 700; color: #0F172A; }
+  .spinner { width: 22px; height: 22px; border: 3px solid #DBEAFE; border-top-color: #2563EB; border-radius: 50%; animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .toast-wrap { position: fixed; bottom: 18px; right: 18px; z-index: 500; display: flex; flex-direction: column; gap: 7px; }
+  .toast { background: #0F172A; color: #fff; padding: 9px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; box-shadow: var(--shadow-lg); }
+  .toast.toast-success { background: #065F46; }
+  .toast.toast-warn { background: #92400E; }
+  .toast.toast-error { background: #991B1B; }
+
+  /* Print Engine (Fidelidade 1:1 Excel Original) */
+  #print-stage { display: none; }
+  @media print {
+    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
+    .app-shell, .modal-backdrop, .toast-wrap, .busy-overlay { display: none !important; }
+    #print-stage { display: block !important; background: #FFFFFF !important; }
+    html, body { background: #FFFFFF !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; height: auto !important; }
+    .print-env-page { width: 177.9mm; height: 127mm; position: relative; overflow: hidden; page-break-after: always; break-after: page; background: #FFFFFF !important; }
+    .print-env-page:last-child { page-break-after: auto; break-after: auto; }
+    .print-env-field { position: absolute; white-space: nowrap; color: #000 !important; line-height: 1.15; }
+
+    /* Tabela de Passes - Replica fiel Tabela de Passes.xlsx (A1:AA28, A4 Landscape, bordas duplas #3F3F3F / #000000) */
+    .print-passes-page { width: 297mm; min-height: 209mm; box-sizing: border-box; margin: 0; padding: 3mm 4mm 3mm 3mm; background: #FFFFFF !important; font-family: Calibri, Arial, sans-serif; }
+    .print-passes-title { text-align: center; font-family: Calibri, Arial, sans-serif; font-size: 13.5pt; font-weight: 700; color: #FF0000; line-height: 17pt; margin: 0 0 11pt 0; }
+    table.xl-print-passes { width: 100%; border-collapse: collapse; table-layout: fixed; font-family: Calibri, Arial, sans-serif; }
+    table.xl-print-passes th, table.xl-print-passes td { box-sizing: border-box; overflow: hidden; white-space: nowrap; }
+    table.xl-print-passes th.xp-hdr {
+      border: 3px double #3F3F3F; background: #FFFFFF; color: #FF0000;
+      font-size: 10.5pt; font-weight: 700; text-align: center; vertical-align: bottom;
+      height: 15.5pt; padding: 0 1pt 1pt 1pt;
+    }
+    table.xl-print-passes th.xp-sp, table.xl-print-passes td.xp-sp {
+      border: 3px double #3F3F3F; background: #D9D9D9 !important; padding: 0;
+    }
+    table.xl-print-passes td.xp-cell {
+      border: 3px double #3F3F3F; background: #FFFFFF; color: #000000;
+      font-size: 10.5pt; font-weight: 700; text-align: center; vertical-align: bottom;
+      padding: 0 2pt 1pt 2pt;
+    }
+    table.xl-print-passes td.xp-name {
+      text-align: left; font-size: 11.5pt; font-weight: 700; color: #000000;
+      padding-left: 3pt; background: #FFFFFF !important;
+    }
+    table.xl-print-passes tr.xp-zebra td.xp-cell:not(.xp-name) { background: #D9D9D9 !important; }
+    table.xl-print-passes tr.xp-last-data td { border-bottom: 3px double #000000; }
+    table.xl-print-passes tr.xp-fin td.xp-fin-lbl {
+      border: 3px double #000000; background: #FFFFFF; color: #FF0000;
+      font-size: 10.5pt; font-weight: 700; text-align: left; vertical-align: bottom;
+      padding: 0 3pt 2pt 3pt;
+    }
+    table.xl-print-passes tr.xp-fin td.xp-fin-val {
+      border: 3px double #000000; background: #FFFFFF; color: #000000;
+      font-size: 11pt; font-weight: 700; text-align: left; vertical-align: bottom;
+      padding: 0 6pt 2pt 6pt;
+    }
+
+    /* Tabela Diaconos - Replica fiel TABELA DIACONOS OFICIAL.xls (A4 Landscape, margens 4mm/5mm, Arial) */
+    .print-diac-page { width: 297mm; min-height: 209mm; box-sizing: border-box; margin: 0; padding: 4mm 5mm 4mm 5mm; background: #FFFFFF !important; font-family: Arial, sans-serif; }
+    table.xl-print-diac { width: 100%; border-collapse: collapse; table-layout: fixed; font-family: Arial, sans-serif; }
+    table.xl-print-diac th, table.xl-print-diac td {
+      border: 1px solid #000000; text-align: center; vertical-align: middle;
+      white-space: nowrap; overflow: hidden; box-sizing: border-box;
+    }
+    table.xl-print-diac tr.xd-title-row th {
+      background: #FFFFFF !important; color: #003366 !important;
+      font-size: 11.5pt; font-weight: 700; height: 15.5pt; padding: 0 4pt;
+    }
+    table.xl-print-diac tr.xd-hdr-row th {
+      background: #FFFF00 !important; color: #FF0000 !important;
+      font-size: 11.2pt; font-weight: 700; height: 15.5pt; padding: 0 2pt;
+    }
+    table.xl-print-diac tr.xd-hdr-row th.xd-meta { color: #000000 !important; }
+    table.xl-print-diac tr.xd-data-row td {
+      background: #FFFFFF !important; height: 15.5pt; padding: 0 2pt;
+    }
+    table.xl-print-diac tr.xd-data-row td.xd-data,
+    table.xl-print-diac tr.xd-data-row td.xd-culto {
+      color: #FF0000 !important; font-size: 11.2pt; font-weight: 700;
+    }
+    table.xl-print-diac tr.xd-data-row td.xd-pos {
+      color: #002060 !important; font-size: 8.8pt; font-weight: 700;
+    }
+    table.xl-print-diac tr.xd-data-row td.xd-pos.xd-sub {
+      color: #FF0000 !important;
+    }
+    table.xl-print-diac tr.xd-sep-row td {
+      background: #FFFFFF !important; color: #000000 !important;
+      font-size: 9.5pt; font-weight: 700; height: 12pt; padding: 0; line-height: 11pt;
+    }
+  }
+</style>
+<style id="dynamic-page-style"></style>
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- TOP NAVIGATION BAR -->
+  <div class="doc-topbar">
+    <div class="doc-topbar-left">
+      <div class="doc-module-icon">📂</div>
+      <div>
+        <div class="doc-module-title">Documentos da Igreja</div>
+        <div class="doc-module-sub">
+          <span class="code-pill code-pill-btn" id="lbl-folder" onclick="openPathsModal()" title="Clique para configurar os locais das planilhas (Local ou Rede \\NAS...)">DOCUMENTOS_IGREJA\</span>
+          <span class="badge badge-indigo" id="lbl-net-badge" style="display:none">🌐 Rede</span>
+          <span class="badge badge-green" id="lbl-excel-status">Excel COM</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="submod-nav">
+      <button class="submod-btn active" id="snav-passes" onclick="switchDocSubmod('passes')">
+        🎫 Tabela de Passes <span class="submod-count" id="cnt-passes">0</span>
+      </button>
+      <button class="submod-btn" id="snav-diaconos" onclick="switchDocSubmod('diaconos')">
+        🛡️ Tabela Diáconos <span class="submod-count" id="cnt-diaconos">0</span>
+      </button>
+      <button class="submod-btn" id="snav-envelopes" onclick="switchDocSubmod('envelopes')">
+        ✉️ Envelopes <span class="submod-count" id="cnt-envelopes">0</span>
+      </button>
+    </div>
+
+    <div class="ws-toolbar-group">
+      <button class="btn btn-secondary btn-sm" id="btn-doc-paths" onclick="openPathsModal()" title="Configurar caminhos locais ou de rede (\\NAS-IGREJA-01\...) para cada planilha">⚙️ Locais / Rede</button>
+      <button class="btn btn-secondary btn-sm" onclick="apiOpenFolder()" title="Abrir a pasta da planilha ativa no Windows Explorer">📁 Abrir Pasta</button>
+      <button class="btn btn-secondary btn-sm" onclick="reimportFromExcel('all')" title="Recarregar planilhas a partir dos locais configurados">🔄 Reimportar Excel</button>
+    </div>
+  </div>
+
+  <!-- ==================== SUBMODULO 1: TABELA DE PASSES ==================== -->
+  <div class="submod-pane active" id="submod-passes">
+    <div class="split-layout">
+      <aside class="side-history">
+        <div class="side-head">
+          <div class="side-head-row">
+            <span class="side-title">Histórico de Passes</span>
+            <button class="btn btn-primary btn-xs" onclick="openNewPassesModal()">+ Nova Tabela</button>
+          </div>
+          <input class="input input-sm" id="passes-search" placeholder="Filtrar mês/ano..." oninput="renderPassesHistory()" />
+        </div>
+        <div class="side-list" id="passes-history-list"></div>
+      </aside>
+
+      <div class="workspace">
+        <div class="ws-toolbar">
+          <div class="ws-toolbar-group">
+            <span style="font-weight:800;color:#0F172A;font-size:13.5px" id="passes-active-label">—</span>
+            <span class="badge badge-green" id="passes-sync-badge">● Sincronizado</span>
+          </div>
+          <div class="ws-toolbar-group">
+            <button class="btn btn-secondary btn-sm" onclick="reimportFromExcel('passes')" title="Importar Tabela de Passes.xlsx do disco">📥 Ler do Excel</button>
+            <button class="btn btn-secondary btn-sm" onclick="printPassesSheet()">🖨️ Imprimir A4</button>
+            <button class="btn btn-success btn-sm" onclick="savePassesTable(true)">💾 Salvar e Atualizar Excel (.xlsx)</button>
+          </div>
+        </div>
+
+        <div class="excel-ribbon">
+          <button class="ribbon-btn" id="rb-bold" title="Negrito (Ctrl+B)" onclick="togglePassesStyle('bold')"><b>B</b></button>
+          <button class="ribbon-btn" id="rb-italic" title="Itálico (Ctrl+I)" onclick="togglePassesStyle('italic')"><i>I</i></button>
+          <select class="select select-sm" id="rb-fontsize" style="width:60px" onchange="setPassesStyle('fontSize', this.value)">
+            <option value="10">10</option><option value="11">11</option><option value="12" selected>12</option><option value="14">14</option>
+          </select>
+          <div class="ribbon-sep"></div>
+          <label class="ribbon-btn" title="Cor do Texto"><span style="font-weight:800;border-bottom:3px solid #DC2626;line-height:1">A</span>
+            <input type="color" id="rb-fg" value="#0F172A" style="width:17px;height:17px;border:none;padding:0;cursor:pointer" onchange="setPassesStyle('color', this.value)" />
+          </label>
+          <label class="ribbon-btn" title="Preenchimento"><span>🎨</span>
+            <input type="color" id="rb-bg" value="#FFFFFF" style="width:17px;height:17px;border:none;padding:0;cursor:pointer" onchange="setPassesStyle('bg', this.value)" />
+          </label>
+          <button class="ribbon-btn" title="Limpar cor de fundo" onclick="setPassesStyle('bg', '')">✕ Cor</button>
+          <div class="ribbon-sep"></div>
+          <button class="ribbon-btn" title="Esquerda" onclick="setPassesStyle('align','left')">◧</button>
+          <button class="ribbon-btn" title="Centro" onclick="setPassesStyle('align','center')">◫</button>
+          <button class="ribbon-btn" title="Direita" onclick="setPassesStyle('align','right')">◨</button>
+          <div class="ribbon-sep"></div>
+          <button class="ribbon-btn" title="Desfazer (Ctrl+Z)" onclick="passesUndo()">↶ Desfazer</button>
+          <button class="ribbon-btn" title="Refazer (Ctrl+Y)" onclick="passesRedo()">↷ Refazer</button>
+          <div class="ribbon-sep"></div>
+          <button class="ribbon-btn" onclick="passesAddRow()">+ Linha</button>
+          <button class="ribbon-btn" onclick="passesDelRow()">− Linha</button>
+          <button class="ribbon-btn" onclick="passesClearSelected()">🧹 Limpar</button>
+          <div class="ribbon-sep"></div>
+          <div style="display:flex;align-items:center;gap:6px;margin-left:auto;font-size:11.5px;color:#475569">
+            <span>Tarifa R$:</span>
+            <input class="input input-sm" id="passes-unit-price" type="number" step="0.10" value="4.50" style="width:64px;text-align:right" onchange="recalcPassesTotals()" />
+            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer">
+              <input type="checkbox" id="passes-auto-saida" checked onchange="recalcPassesTotals()" /> Auto-Saída
+            </label>
+          </div>
+        </div>
+
+        <div class="formula-bar">
+          <div class="cell-addr-box" id="xl-addr">A4</div>
+          <span class="fx-label">fx</span>
+          <input class="formula-input" id="xl-formula" placeholder="Valor ou fórmula (ex: =2+4 ou =SOMA(D4;G4))..." />
+          <span style="font-size:10.5px;color:#64748B">Setas · Tab · Enter · F2 · Ctrl+C/V · Ctrl+Z</span>
+        </div>
+
+        <div class="passes-kpi-bar">
+          <div class="mini-kpi"><div><div class="mini-kpi-lbl">Beneficiários</div><div class="mini-kpi-val" id="pkpi-nomes">0</div></div></div>
+          <div class="mini-kpi"><div><div class="mini-kpi-lbl">Total Passes</div><div class="mini-kpi-val" style="color:#2563EB" id="pkpi-total">0</div></div></div>
+          <div class="mini-kpi"><div><div class="mini-kpi-lbl">Entrada (R$)</div><div class="mini-kpi-val" style="color:#059669" id="pkpi-entrada">R$ 0,00</div></div></div>
+          <div class="mini-kpi"><div><div class="mini-kpi-lbl">Saída (R$)</div><div class="mini-kpi-val" style="color:#DC2626" id="pkpi-saida">R$ 0,00</div></div></div>
+          <div class="mini-kpi"><div><div class="mini-kpi-lbl">Saldo Atual</div><div class="mini-kpi-val" id="pkpi-saldo">R$ 0,00</div></div></div>
+        </div>
+
+        <div class="excel-scroll">
+          <div class="excel-sheet-paper">
+            <div class="excel-title-row">
+              <input class="excel-title-input" id="passes-sheet-title" oninput="onPassesTitleEdit(this.value)" />
+            </div>
+            <table class="excel-grid" id="passes-table"></table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SUBMODULO 2: TABELA DIACONOS ==================== -->
+  <div class="submod-pane" id="submod-diaconos">
+    <div class="split-layout">
+      <aside class="side-history">
+        <div class="side-head">
+          <div class="side-head-row">
+            <span class="side-title">Histórico de Escalas</span>
+            <button class="btn btn-primary btn-xs" onclick="openNewDiaconosModal()">✨ Nova Inteligente</button>
+          </div>
+          <div style="display:flex;gap:5px">
+            <input class="input input-sm" id="diac-search" placeholder="Buscar mês..." style="flex:1" oninput="renderDiaconosHistory()" />
+            <select class="select select-sm" id="diac-year-filter" style="width:74px" onchange="renderDiaconosHistory()"></select>
+          </div>
+        </div>
+        <div class="side-list" id="diac-history-list"></div>
+      </aside>
+
+      <div class="workspace">
+        <div class="ws-toolbar">
+          <div class="ws-toolbar-group">
+            <span style="font-weight:800;color:#0F172A;font-size:13.5px" id="diac-active-title">—</span>
+            <span class="badge badge-green" id="diac-conflict-badge">✓ Sem conflitos</span>
+          </div>
+          <div class="ws-toolbar-group">
+            <button class="btn btn-secondary btn-sm active-toggle" id="btn-diac-style" onclick="toggleDiacVisualStyle()">🎨 Oficial Excel</button>
+            <button class="btn btn-secondary btn-sm" id="btn-diac-swap" onclick="toggleDiacSwapMode()">⇄ Troca Rápida</button>
+            <button class="btn btn-secondary btn-sm" onclick="addDiacCultoRow()">+ Culto</button>
+            <button class="btn btn-secondary btn-sm" onclick="copyDiacWhatsApp()">📱 WhatsApp</button>
+            <button class="btn btn-secondary btn-sm" onclick="printDiacSheet()">🖨️ Imprimir</button>
+            <button class="btn btn-success btn-sm" onclick="saveDiacExcel()">💾 Salvar no Excel (.xls)</button>
+          </div>
+        </div>
+
+        <div class="diac-scroll">
+          <div class="diac-card">
+            <div class="diac-table-wrap"><table class="diac-grid excel-style" id="diac-table"></table></div>
+          </div>
+          <div class="diac-card audit-panel">
+            <div class="audit-title">
+              <span>📊 Auditoria de Equilíbrio &amp; Distribuição de Posições no Mês</span>
+              <span style="font-size:11px;font-weight:500;color:#64748B">Clique em qualquer célula para alterar ou ative <b>Troca Rápida</b> para permutar 2 posições em 2 cliques.</span>
+            </div>
+            <div style="overflow-x:auto"><table class="audit-grid" id="diac-audit-table"></table></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SUBMODULO 3: ENVELOPES ==================== -->
+  <div class="submod-pane" id="submod-envelopes">
+    <div class="env-wrap">
+      <div class="env-subbar">
+        <div class="env-subtabs">
+          <button class="btn btn-sm btn-primary" id="etab-lista" onclick="switchEnvView('lista')">📋 Cadastro &amp; Fila (0)</button>
+          <button class="btn btn-sm btn-secondary" id="etab-designer" onclick="switchEnvView('designer')">📐 Designer &amp; Calibração (17,79×12,70cm)</button>
+          <button class="btn btn-sm btn-secondary" id="etab-reconcilia" onclick="switchEnvView('reconcilia')">🔎 Reconciliar Planilhas <span class="badge badge-amber" id="env-diff-badge">0</span></button>
+        </div>
+        <div class="ws-toolbar-group">
+          <button class="btn btn-secondary btn-sm" onclick="openEnvMemberModal(null)">+ Novo Membro</button>
+          <button class="btn btn-secondary btn-sm" onclick="syncEnvelopesToExcel()">📥 Sincronizar Planilhas Excel</button>
+          <button class="btn btn-success btn-sm" onclick="openBatchPrintModal()">🖨️ Impressão Automatizada em Lote</button>
+        </div>
+      </div>
+
+      <!-- VIEW 1: LISTA -->
+      <div class="env-view active" id="env-view-lista">
+        <div class="passes-kpi-bar" style="padding:8px 14px">
+          <div class="mini-kpi" style="cursor:pointer" onclick="setEnvQuickFilter('all')"><div><div class="mini-kpi-lbl">Total Unificado</div><div class="mini-kpi-val" id="ekpi-total">0</div></div></div>
+          <div class="mini-kpi" style="cursor:pointer" onclick="setEnvQuickFilter('S')"><div><div class="mini-kpi-lbl">Imprimir (S)</div><div class="mini-kpi-val" style="color:#059669" id="ekpi-s">0</div></div></div>
+          <div class="mini-kpi" style="cursor:pointer" onclick="setEnvQuickFilter('N')"><div><div class="mini-kpi-lbl">Não Imprimir (N)</div><div class="mini-kpi-val" style="color:#64748B" id="ekpi-n">0</div></div></div>
+          <div class="mini-kpi" style="cursor:pointer" onclick="setEnvQuickFilter('empty')"><div><div class="mini-kpi-lbl">Pendentes (?)</div><div class="mini-kpi-val" style="color:#D97706" id="ekpi-empty">0</div></div></div>
+          <div class="mini-kpi" style="cursor:pointer" onclick="setEnvQuickFilter('printed')"><div><div class="mini-kpi-lbl">Já Impressos</div><div class="mini-kpi-val" style="color:#2563EB" id="ekpi-printed">0</div></div></div>
+          <div class="mini-kpi" style="cursor:pointer" onclick="switchEnvView('reconcilia')"><div><div class="mini-kpi-lbl">Divergências</div><div class="mini-kpi-val" style="color:#DC2626" id="ekpi-diffs">0</div></div></div>
+        </div>
+
+        <div class="ws-toolbar" style="background:var(--app-bg);border-bottom:none;padding:8px 14px">
+          <div class="ws-toolbar-group" style="flex:1">
+            <input class="input" id="env-search" placeholder="Pesquisar por nome, endereço, bairro ou telefone..." style="min-width:260px;flex:1;max-width:400px" oninput="envPage=1;renderEnvelopesTable()" />
+            <select class="select" id="env-filter-imp" onchange="envPage=1;renderEnvelopesTable()">
+              <option value="all">Status: Todos</option>
+              <option value="S">Imprimir = S (Sim)</option>
+              <option value="N">Imprimir = N (Não)</option>
+              <option value="empty">Pendente (Sem S/N)</option>
+              <option value="printed">Já Impressos</option>
+              <option value="unprinted_S">Fila p/ Imprimir (S não impressos)</option>
+              <option value="diff">Somente Divergências</option>
+              <option value="dup">Nomes Duplicados</option>
+            </select>
+            <select class="select" id="env-filter-bairro" style="max-width:190px" onchange="envPage=1;renderEnvelopesTable()"><option value="all">Todos os Bairros</option></select>
+            <select class="select" id="env-sort" onchange="renderEnvelopesTable()">
+              <option value="nome">Ordem: Nome (A-Z)</option>
+              <option value="bairro">Ordem: Bairro + Nome</option>
+            </select>
+          </div>
+          <div class="ws-toolbar-group">
+            <span style="font-size:11.5px;color:#64748B" id="env-sel-info">0 selecionados</span>
+            <button class="btn btn-secondary btn-xs" onclick="bulkSetImprimir('S')">Sel. = S</button>
+            <button class="btn btn-secondary btn-xs" onclick="bulkSetImprimir('N')">Sel. = N</button>
+            <button class="btn btn-ghost btn-xs" onclick="resetAllPrinted()" title="Limpar status de impressos p/ novo ano">↺ Zerar Impressos</button>
+          </div>
+        </div>
+
+        <div class="env-table-scroll">
+          <table class="web-grid">
+            <thead>
+              <tr>
+                <th style="width:32px;text-align:center"><input type="checkbox" id="env-chk-all" onchange="toggleSelectAllVisible(this.checked)" /></th>
+                <th style="width:24%">Nome</th>
+                <th style="width:25%">Endereço</th>
+                <th style="width:15%">Bairro</th>
+                <th style="width:14%">Telefone</th>
+                <th style="width:82px;text-align:center">Imprimir?</th>
+                <th style="width:98px">Status</th>
+                <th style="width:110px;text-align:right">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="env-tbody"></tbody>
+          </table>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:9px;padding:0 4px">
+            <span style="font-size:11.5px;color:#64748B" id="env-page-info"></span>
+            <div style="display:flex;gap:6px">
+              <button class="btn btn-secondary btn-xs" onclick="changeEnvPage(-1)">← Anterior</button>
+              <button class="btn btn-secondary btn-xs" onclick="changeEnvPage(1)">Próxima →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 2: DESIGNER & CALIBRACAO -->
+      <div class="env-view" id="env-view-designer">
+        <div class="designer-split">
+          <div class="canvas-desk">
+            <div style="display:flex;align-items:center;justify-content:space-between;width:100%;max-width:670px;gap:8px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:6px">
+                <span class="badge badge-blue">Formato Real: 17,79 cm × 12,70 cm (Paisagem)</span>
+                <label style="font-size:11.5px;font-weight:600;color:#334155;display:inline-flex;align-items:center;gap:4px;cursor:pointer">
+                  <input type="checkbox" id="chk-env-guides" checked onchange="renderEnvelopeCanvas()" /> Linhas-guia pré-impressas
+                </label>
+              </div>
+              <span style="font-size:11px;color:#475569">Arraste os campos para calibrar em mm</span>
+            </div>
+
+            <div class="env-ruler-wrap">
+              <div class="ruler-h" id="env-ruler-h"></div>
+              <div class="ruler-v" id="env-ruler-v"></div>
+              <div class="envelope-paper" id="envelope-canvas">
+                <div class="env-guides" id="env-guides">
+                  <div class="env-guide-line" style="left:12px;right:16px;top:72px">NOME DO MEMBRO</div>
+                  <div class="env-guide-line" style="left:12px;right:16px;top:114px">ENDEREÇO</div>
+                  <div class="env-guide-line" style="left:12px;width:300px;top:164px">BAIRRO</div>
+                  <div class="env-guide-line" style="left:335px;right:16px;top:183px">TELEFONE</div>
+                  <div class="env-guide-line" style="left:12px;width:220px;top:220px">ANO EXERCÍCIO</div>
+                  <div style="position:absolute;bottom:14px;left:16px;right:16px;border:1px dashed #CBD5E1;height:150px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#94A3B8;font-size:11px;font-weight:600">
+                    Área inferior do envelope pré-impresso (Tabela de Dízimos / Ofertas / Meses)
+                  </div>
+                </div>
+                <div id="env-fields-layer"></div>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:8px;width:100%;max-width:670px;justify-content:space-between;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:6px">
+                <button class="btn btn-secondary btn-sm" onclick="stepPreviewMember(-1)">← Anterior</button>
+                <select class="select select-sm" id="env-preview-select" style="width:260px" onchange="previewMemberIdx=parseInt(this.value,10);renderEnvelopeCanvas()"></select>
+                <button class="btn btn-secondary btn-sm" onclick="stepPreviewMember(1)">Próximo →</button>
+              </div>
+              <button class="btn btn-primary btn-sm" onclick="printSinglePreviewEnvelope()">🖨️ Imprimir Teste (1 Envelope)</button>
+            </div>
+          </div>
+
+          <aside class="calib-panel">
+            <div class="calib-section">
+              <div class="calib-section-title">
+                <span>Configuração Global &amp; Bandeja</span>
+                <button class="btn btn-ghost btn-xs" onclick="resetEnvLayout()">↺ Padrão Word</button>
+              </div>
+              <div class="calib-grid-2">
+                <div><label class="field-lbl">Ano de Referência</label><input class="input input-sm" id="cfg-env-ano" value="2026" style="width:100%" oninput="envLayout.anoText=this.value;renderEnvelopeCanvas();scheduleSaveLayout()" /></div>
+                <div style="display:flex;align-items:flex-end"><label style="font-size:11px;font-weight:600;display:flex;align-items:center;gap:5px;cursor:pointer;padding-bottom:6px"><input type="checkbox" id="cfg-env-autoshrink" checked onchange="envLayout.autoShrink=this.checked;renderEnvelopeCanvas();scheduleSaveLayout()" /> Auto-ajustar nome longo</label></div>
+                <div><label class="field-lbl">Compensação X (mm)</label><input class="input input-sm" type="number" step="0.5" id="cfg-off-x" value="0" style="width:100%" oninput="envLayout.offsetX=parseFloat(this.value)||0;renderEnvelopeCanvas();scheduleSaveLayout()" /></div>
+                <div><label class="field-lbl">Compensação Y (mm)</label><input class="input input-sm" type="number" step="0.5" id="cfg-off-y" value="0" style="width:100%" oninput="envLayout.offsetY=parseFloat(this.value)||0;renderEnvelopeCanvas();scheduleSaveLayout()" /></div>
+              </div>
+            </div>
+
+            <div class="calib-section">
+              <div class="calib-section-title"><span>Campo Selecionado</span></div>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:9px" id="calib-field-tabs"></div>
+              <div class="calib-grid-2">
+                <div><label class="field-lbl">Posição X (mm)</label><input class="input input-sm" type="number" step="0.5" id="cf-x" style="width:100%" oninput="updateSelectedFieldProp('x', parseFloat(this.value)||0)" /></div>
+                <div><label class="field-lbl">Posição Y (mm)</label><input class="input input-sm" type="number" step="0.5" id="cf-y" style="width:100%" oninput="updateSelectedFieldProp('y', parseFloat(this.value)||0)" /></div>
+                <div><label class="field-lbl">Fonte (pt)</label><input class="input input-sm" type="number" step="1" min="8" max="32" id="cf-size" style="width:100%" oninput="updateSelectedFieldProp('size', parseFloat(this.value)||12)" /></div>
+                <div><label class="field-lbl">Família</label>
+                  <select class="select select-sm" id="cf-font" style="width:100%" onchange="updateSelectedFieldProp('font', this.value)">
+                    <option value="Arial, sans-serif">Arial</option>
+                    <option value="'Times New Roman', serif">Times New Roman</option>
+                    <option value="'Inter', sans-serif">Inter</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display:flex;gap:14px;margin-top:8px">
+                <label style="font-size:11.5px;font-weight:600;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="cf-bold" onchange="updateSelectedFieldProp('bold', this.checked)" /> Negrito</label>
+                <label style="font-size:11.5px;font-weight:600;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="cf-visible" onchange="updateSelectedFieldProp('visible', this.checked)" /> Exibir</label>
+              </div>
+            </div>
+
+            <button class="btn btn-primary" style="width:100%" onclick="saveLayoutNow()">💾 Salvar Calibração no Banco</button>
+          </aside>
+        </div>
+      </div>
+
+      <!-- VIEW 3: RECONCILIACAO -->
+      <div class="env-view" id="env-view-reconcilia">
+        <div style="padding:14px;overflow-y:auto;flex:1">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap">
+            <div>
+              <div style="font-size:14.5px;font-weight:800;color:#0F172A">Auditoria &amp; Higienização: Envelopes 2026.xlsx × Base para imprimir.xlsx</div>
+              <div style="font-size:11.5px;color:#64748B">Resolva divergências entre as duas planilhas e depois clique em <b>Sincronizar Planilhas Excel</b> para manter ambas atualizadas.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-primary btn-sm" onclick="normalizeBairros()">✨ Padronizar Bairros</button>
+              <button class="btn btn-success btn-sm" onclick="applyAllBaseUpdates()">✓ Adotar Dados Mais Recentes da Base</button>
+            </div>
+          </div>
+          <div id="reconcilia-content"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: NOVA TABELA PASSES -->
+<div class="modal-backdrop" id="modal-new-passes">
+  <div class="modal-box modal-sm">
+    <div class="modal-head"><h3>🎫 Nova Tabela de Passes</h3><button class="btn btn-ghost btn-xs" onclick="closeModal('modal-new-passes')">✕</button></div>
+    <div class="modal-body">
+      <div class="calib-grid-2">
+        <div><label class="field-lbl">Mês de Referência</label>
+          <select class="select" id="np-mes" style="width:100%">
+            <option>JANEIRO</option><option>FEVEREIRO</option><option>MARÇO</option><option>ABRIL</option>
+            <option>MAIO</option><option>JUNHO</option><option>JULHO</option><option>AGOSTO</option>
+            <option>SETEMBRO</option><option>OUTUBRO</option><option>NOVEMBRO</option><option selected>DEZEMBRO</option>
+          </select>
+        </div>
+        <div><label class="field-lbl">Ano</label><input class="input" id="np-ano" type="number" value="2026" style="width:100%" /></div>
+      </div>
+      <div><label class="field-lbl">Modo de Criação</label>
+        <select class="select" id="np-mode" style="width:100%">
+          <option value="copy_names">Copiar nomes da tabela selecionada (zerar dias/quantidades)</option>
+          <option value="blank">Criar planilha em branco (22 linhas padrão)</option>
+          <option value="clone_all">Clonar tabela atual completa</option>
+        </select>
+      </div>
+      <div><label class="field-lbl">Entrada Inicial (R$)</label><input class="input" id="np-entrada" type="number" step="0.01" value="0.00" style="width:100%" /></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" onclick="closeModal('modal-new-passes')">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmNewPasses()">Criar Tabela</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: NOVA ESCALA DIACONOS -->
+<div class="modal-backdrop" id="modal-new-diac">
+  <div class="modal-box modal-lg">
+    <div class="modal-head"><h3>✨ Gerador de Nova Escala Inteligente de Diáconos</h3><button class="btn btn-ghost btn-xs" onclick="closeModal('modal-new-diac')">✕</button></div>
+    <div class="modal-body">
+      <div style="display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:10px">
+        <div><label class="field-lbl">Mês</label>
+          <select class="select" id="nd-mes" style="width:100%" onchange="refreshDiacPreview()">
+            <option value="0">JANEIRO</option><option value="1">FEVEREIRO</option><option value="2">MARÇO</option>
+            <option value="3">ABRIL</option><option value="4">MAIO</option><option value="5">JUNHO</option>
+            <option value="6">JULHO</option><option value="7">AGOSTO</option><option value="8">SETEMBRO</option>
+            <option value="9">OUTUBRO</option><option value="10">NOVEMBRO</option><option value="11" selected>DEZEMBRO</option>
+          </select>
+        </div>
+        <div><label class="field-lbl">Ano</label><input class="input" id="nd-ano" type="number" value="2026" style="width:100%" onchange="refreshDiacPreview()" /></div>
+        <div><label class="field-lbl">Modo de Rodízio</label>
+          <select class="select" id="nd-mode" style="width:100%" onchange="refreshDiacPreview()">
+            <option value="official">Ciclo Oficial da Igreja (6 padrões + Regras Tesouraria)</option>
+            <option value="balanced">Rodízio Livre Equilibrado (Todos × Todas Posições)</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#F8FAFC;border:1px solid var(--border);border-radius:8px;padding:9px 11px">
+        <span style="font-weight:700;font-size:12px;color:#0F172A">Cultos:</span>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px"><input type="checkbox" id="nd-dom-m" checked onchange="refreshDiacPreview()" /> D. Manhã</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px"><input type="checkbox" id="nd-dom-n" checked onchange="refreshDiacPreview()" /> D. Noite</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px"><input type="checkbox" id="nd-seg" checked onchange="refreshDiacPreview()" /> Segunda</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px"><input type="checkbox" id="nd-qua" onchange="refreshDiacPreview()" /> Quarta</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px"><input type="checkbox" id="nd-sex" checked onchange="refreshDiacPreview()" /> Sexta</label>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
+          <span style="font-size:11px;color:#475569">Passo:</span>
+          <button class="btn btn-secondary btn-xs" onclick="ndOffset=(ndOffset+5)%6;refreshDiacPreview()">◀</button>
+          <span class="badge badge-blue" id="nd-offset-lbl">Auto</span>
+          <button class="btn btn-secondary btn-xs" onclick="ndOffset=(ndOffset+1)%6;refreshDiacPreview()">▶</button>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:10px">
+        <div class="calib-section">
+          <div class="calib-section-title"><span>Equipe de Diáconos (Separados por vírgula)</span></div>
+          <input class="input" id="nd-deacons" style="width:100%" value="ALBERTO, GERALDO, LEONIDAS, ROMARIO, OSEIAS, WILTON, C. ROGÉRIO, ERISVALDO, LILSON, NILTON" oninput="refreshDiacPreview()" />
+        </div>
+        <div class="calib-section">
+          <div class="calib-section-title"><span>Regras de Substituição (Tesouraria)</span></div>
+          <div style="font-size:11px;line-height:1.5">
+            <label style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="nd-rule-nilton" checked onchange="refreshDiacPreview()" /> <b>NILTON</b> → <span style="color:#DC2626;font-weight:700">GILDO</span></label>
+            <label style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="nd-rule-rogerio" checked onchange="refreshDiacPreview()" /> <b>C. ROGÉRIO</b> → <span style="color:#DC2626;font-weight:700">ALBERTO</span></label>
+            <label style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="nd-rule-lilson" checked onchange="refreshDiacPreview()" /> <b>LILSON</b> ↔ troca c/ <b>GERALDO</b></label>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+          <span style="font-weight:800;font-size:12px;color:#0F172A">Pré-visualização (<span id="nd-preview-count">0</span> cultos)</span>
+          <label style="font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="nd-sync-excel" checked /> Já gravar automaticamente no Excel (TABELA DIACONOS OFICIAL.xls)
+          </label>
+        </div>
+        <div style="max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:8px">
+          <table class="diac-grid excel-style" id="nd-preview-table"></table>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" onclick="closeModal('modal-new-diac')">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmNewDiaconos()">✨ Criar Nova Escala</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: MEMBRO ENVELOPE -->
+<div class="modal-backdrop" id="modal-env-member">
+  <div class="modal-box modal-sm">
+    <div class="modal-head"><h3 id="em-title">✉️ Cadastro de Envelope</h3><button class="btn btn-ghost btn-xs" onclick="closeModal('modal-env-member')">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="em-id" />
+      <div><label class="field-lbl">Nome Completo / Casal *</label><input class="input" id="em-nome" style="width:100%" /></div>
+      <div><label class="field-lbl">Endereço</label><input class="input" id="em-end" style="width:100%" /></div>
+      <div class="calib-grid-2">
+        <div><label class="field-lbl">Bairro</label><input class="input" id="em-bairro" style="width:100%" /></div>
+        <div><label class="field-lbl">Telefone</label><input class="input" id="em-tel" style="width:100%" /></div>
+      </div>
+      <div><label class="field-lbl">Imprimir Envelope?</label>
+        <select class="select" id="em-imp" style="width:100%">
+          <option value="S">S — Sim (Incluir na fila de impressão)</option>
+          <option value="N">N — Não imprimir</option>
+          <option value="">Pendente / Revisar</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" onclick="closeModal('modal-env-member')">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveEnvMember()">💾 Salvar no Banco</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: IMPRESSAO LOTE -->
+<div class="modal-backdrop" id="modal-batch-print">
+  <div class="modal-box modal-sm">
+    <div class="modal-head"><h3>🖨️ Impressão Automatizada em Lote</h3><button class="btn btn-ghost btn-xs" onclick="closeModal('modal-batch-print')">✕</button></div>
+    <div class="modal-body">
+      <div><label class="field-lbl">Origem do Lote</label>
+        <select class="select" id="bp-scope" style="width:100%" onchange="updateBatchPrintSummary()">
+          <option value="flag_S">Todos marcados com Imprimir = S</option>
+          <option value="unprinted_S">Somente Imprimir = S ainda NÃO impressos</option>
+          <option value="selected">Somente registros marcados na checkbox</option>
+          <option value="bairro">Filtrar por Bairro específico (rota de entrega)</option>
+        </select>
+      </div>
+      <div id="bp-bairro-wrap" style="display:none"><label class="field-lbl">Bairro</label><select class="select" id="bp-bairro" style="width:100%" onchange="updateBatchPrintSummary()"></select></div>
+      <div class="calib-grid-2">
+        <div><label class="field-lbl">Ordenação</label><select class="select" id="bp-order" style="width:100%" onchange="updateBatchPrintSummary()"><option value="nome">Alfabética (Nome A–Z)</option><option value="bairro">Por Bairro + Nome</option></select></div>
+        <div><label class="field-lbl">Ano Impresso</label><input class="input" id="bp-ano" value="2026" style="width:100%" /></div>
+      </div>
+      <div class="calib-grid-2">
+        <div><label class="field-lbl">Do envelope nº</label><input class="input" id="bp-from" type="number" min="1" value="1" style="width:100%" oninput="updateBatchPrintSummary()" /></div>
+        <div><label class="field-lbl">Até o envelope nº</label><input class="input" id="bp-to" type="number" min="1" value="50" style="width:100%" oninput="updateBatchPrintSummary()" /></div>
+      </div>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer">
+        <input type="checkbox" id="bp-mark-printed" checked /> Marcar envelopes deste lote como "Impresso" no banco
+      </label>
+      <div id="bp-summary" style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:10px;font-size:12px;color:#1E3A8A"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-secondary" onclick="closeModal('modal-batch-print')">Cancelar</button>
+      <button class="btn btn-success" onclick="executeBatchPrint()">🖨️ Imprimir Lote (17,79 × 12,70 cm)</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: LOCAIS DOS ARQUIVOS & CAMINHOS DE REDE -->
+<div class="modal-backdrop" id="modal-paths">
+  <div class="modal-box modal-lg">
+    <div class="modal-head">
+      <h3>⚙️ Locais dos Arquivos &amp; Caminhos de Rede (UNC / Local)</h3>
+      <button class="btn btn-ghost btn-xs" onclick="closeModal('modal-paths')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:9px 12px;font-size:12px;color:#1E3A8A;line-height:1.45">
+        Informe caminhos locais ou de rede compartilhada — exemplo: <span class="code-pill">\\NAS-IGREJA-01\DOCUMENTOS\TABELA DIACONOS OFICIAL.xls</span>.<br>
+        Campos deixados em branco herdam automaticamente da <b>Pasta Base</b> (ou da pasta padrão local do sistema). As configurações ficam salvas no banco Firebird.
+      </div>
+
+      <div class="path-field-card">
+        <div class="path-field-head">
+          <span class="path-field-title">📁 Pasta Base Padrão (Opcional — raiz para planilhas não especificadas)</span>
+          <span id="pst-pastaBase" class="badge badge-slate">—</span>
+        </div>
+        <div class="path-input-row">
+          <input class="input" id="pth-pastaBase" placeholder="Ex: \\NAS-IGREJA-01\DOCUMENTOS\ (vazio = pasta local DOCUMENTOS_IGREJA\)" oninput="updatePathHints()" />
+          <button class="btn btn-secondary btn-sm" onclick="browsePathField('pastaBase')">📁 Procurar...</button>
+          <button class="btn btn-ghost btn-sm" onclick="openSpecificFolder('base')" title="Abrir esta pasta no Explorer">↗</button>
+        </div>
+        <div class="path-hint" id="phint-pastaBase"></div>
+      </div>
+
+      <div class="path-field-card">
+        <div class="path-field-head">
+          <span class="path-field-title">🎫 Tabela de Passes (.xlsx)</span>
+          <span id="pst-passes" class="badge badge-slate">—</span>
+        </div>
+        <div class="path-input-row">
+          <input class="input" id="pth-passes" placeholder="Ex: \\NAS-IGREJA-01\DOCUMENTOS\Tabela de Passes.xlsx" oninput="updatePathHints()" />
+          <button class="btn btn-secondary btn-sm" onclick="browsePathField('passes')">📄 Procurar...</button>
+          <button class="btn btn-ghost btn-sm" onclick="openSpecificFolder('passes')" title="Abrir pasta deste arquivo">↗</button>
+        </div>
+        <div class="path-hint" id="phint-passes"></div>
+      </div>
+
+      <div class="path-field-card">
+        <div class="path-field-head">
+          <span class="path-field-title">🛡️ Tabela Diáconos (.xls / .xlsx)</span>
+          <span id="pst-diaconos" class="badge badge-slate">—</span>
+        </div>
+        <div class="path-input-row">
+          <input class="input" id="pth-diaconos" placeholder="Ex: \\NAS-IGREJA-01\DOCUMENTOS\TABELA DIACONOS OFICIAL.xls" oninput="updatePathHints()" />
+          <button class="btn btn-secondary btn-sm" onclick="browsePathField('diaconos')">📄 Procurar...</button>
+          <button class="btn btn-ghost btn-sm" onclick="openSpecificFolder('diaconos')" title="Abrir pasta deste arquivo">↗</button>
+        </div>
+        <div class="path-hint" id="phint-diaconos"></div>
+      </div>
+
+      <div class="path-field-card">
+        <div class="path-field-head">
+          <span class="path-field-title">✉️ Envelopes — Planilha Matriz (Envelopes 2026.xlsx)</span>
+          <span id="pst-envMatriz" class="badge badge-slate">—</span>
+        </div>
+        <div class="path-input-row">
+          <input class="input" id="pth-envMatriz" placeholder="Ex: \\NAS-IGREJA-01\DOCUMENTOS\Envelopes 2026\Envelopes 2026.xlsx" oninput="updatePathHints()" />
+          <button class="btn btn-secondary btn-sm" onclick="browsePathField('envMatriz')">📄 Procurar...</button>
+          <button class="btn btn-ghost btn-sm" onclick="openSpecificFolder('envMatriz')" title="Abrir pasta deste arquivo">↗</button>
+        </div>
+        <div class="path-hint" id="phint-envMatriz"></div>
+      </div>
+
+      <div class="path-field-card">
+        <div class="path-field-head">
+          <span class="path-field-title">🖨️ Envelopes — Base para Imprimir (.xlsx)</span>
+          <span id="pst-envBase" class="badge badge-slate">—</span>
+        </div>
+        <div class="path-input-row">
+          <input class="input" id="pth-envBase" placeholder="Ex: \\NAS-IGREJA-01\DOCUMENTOS\Envelopes 2026\Envelopes 2026 - Base para imprimir.xlsx" oninput="updatePathHints()" />
+          <button class="btn btn-secondary btn-sm" onclick="browsePathField('envBase')">📄 Procurar...</button>
+          <button class="btn btn-ghost btn-sm" onclick="openSpecificFolder('envBase')" title="Abrir pasta deste arquivo">↗</button>
+        </div>
+        <div class="path-hint" id="phint-envBase"></div>
+      </div>
+
+      <div class="path-field-card">
+        <div class="path-field-head">
+          <span class="path-field-title">🛟 Pasta de Backups Automáticos (cópia de segurança antes de cada gravação)</span>
+          <span class="badge badge-blue">Recomendado: Local</span>
+        </div>
+        <div class="path-input-row">
+          <input class="input" id="pth-pastaBackups" placeholder="Vazio = pasta local DOCUMENTOS_IGREJA\BACKUPS\" oninput="updatePathHints()" />
+          <button class="btn btn-secondary btn-sm" onclick="browsePathField('pastaBackups')">📁 Procurar...</button>
+          <button class="btn btn-ghost btn-sm" onclick="openSpecificFolder('backups')" title="Abrir pasta de backups">↗</button>
+        </div>
+        <div class="path-hint" id="phint-pastaBackups"></div>
+      </div>
+
+      <label style="display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#0F172A;cursor:pointer;padding:2px 4px">
+        <input type="checkbox" id="pth-reimport-after" /> Reimportar automaticamente as planilhas a partir destes locais ao salvar
+      </label>
+    </div>
+    <div class="modal-foot" style="justify-content:space-between">
+      <div style="display:flex;gap:6px">
+        <button class="btn btn-secondary btn-sm" onclick="resetPathsToDefault()">↺ Restaurar Padrão Local</button>
+        <button class="btn btn-secondary btn-sm" onclick="testPathsLive()">🔍 Testar Acesso aos Caminhos</button>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-secondary" onclick="closeModal('modal-paths')">Cancelar</button>
+        <button class="btn btn-primary" onclick="savePathsConfig()">💾 Salvar Caminhos</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="print-stage"></div>
+<div class="busy-overlay" id="busy-overlay"><div class="busy-card"><div class="spinner"></div><span id="busy-text">Processando...</span></div></div>
+<div class="toast-wrap" id="toast-wrap"></div>
+
+<script>
+const DOC_TOKEN = "__DOC_SESSION_TOKEN__";
+
+function setBusy(on, text) {
+  document.getElementById('busy-text').textContent = text || 'Processando...';
+  document.getElementById('busy-overlay').classList.toggle('open', !!on);
+}
+
+function toast(msg, kind = 'info') {
+  const wrap = document.getElementById('toast-wrap');
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind === 'success' ? ' toast-success' : kind === 'warn' ? ' toast-warn' : kind === 'error' ? ' toast-error' : '');
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, 3600);
+}
+
+async function apiCall(path, method = 'GET', payload = null, busyMsg = null) {
+  if (busyMsg) setBusy(true, busyMsg);
+  try {
+    const opts = {
+      method,
+      headers: { 'X-Doc-Token': DOC_TOKEN }
+    };
+    if (payload !== null) {
+      opts.headers['Content-Type'] = 'application/json; charset=utf-8';
+      opts.body = JSON.stringify(payload);
+    }
+    const resp = await fetch(path, opts);
+    const data = await resp.json();
+    if (!resp.ok || (data && data.ok === false)) {
+      throw new Error((data && data.error) || ('Erro HTTP ' + resp.status));
+    }
+    return data;
+  } finally {
+    if (busyMsg) setBusy(false);
+  }
+}
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+function escapeHtml(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function fmtBRL(v) { return (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+
+let activeDocSubmod = 'passes';
+let docPathsData = null;
+
+function switchDocSubmod(sub) {
+  activeDocSubmod = sub;
+  document.querySelectorAll('.submod-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.submod-pane').forEach(p => p.classList.remove('active'));
+  const b = document.getElementById('snav-' + sub);
+  const p = document.getElementById('submod-' + sub);
+  if (b) b.classList.add('active');
+  if (p) p.classList.add('active');
+  updateTopbarPathBadge();
+  if (sub === 'envelopes' && document.getElementById('env-view-designer').classList.contains('active')) {
+    renderEnvelopeCanvas();
+  }
+}
+
+function updateTopbarPathBadge() {
+  const pill = document.getElementById('lbl-folder');
+  const net = document.getElementById('lbl-net-badge');
+  if (!docPathsData || !docPathsData.effective) return;
+  const eff = docPathsData.effective;
+  let shown = eff.pastaBase || '';
+  if (activeDocSubmod === 'passes') shown = eff.passes || shown;
+  else if (activeDocSubmod === 'diaconos') shown = eff.diaconos || shown;
+  else if (activeDocSubmod === 'envelopes') shown = eff.envMatriz || shown;
+  pill.textContent = shown;
+  pill.title = 'Arquivo ativo: ' + shown + '\nClique para configurar caminhos locais ou de rede (\\\\SERVIDOR\\...)';
+  const isUnc = shown.startsWith('\\\\');
+  net.style.display = isUnc ? 'inline-flex' : 'none';
+}
+
+async function apiOpenFolder() {
+  try { await apiCall('/api/open-folder', 'POST', { target: activeDocSubmod }); }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+function getPathsFormPayload() {
+  return {
+    pastaBase: document.getElementById('pth-pastaBase').value.trim(),
+    passes: document.getElementById('pth-passes').value.trim(),
+    diaconos: document.getElementById('pth-diaconos').value.trim(),
+    envMatriz: document.getElementById('pth-envMatriz').value.trim(),
+    envBase: document.getElementById('pth-envBase').value.trim(),
+    pastaBackups: document.getElementById('pth-pastaBackups').value.trim()
+  };
+}
+
+function renderPathsStatusBadges(pData) {
+  if (!pData) return;
+  const st = pData.status || {};
+  const isNet = pData.isNetwork || {};
+  const keys = ['pastaBase', 'passes', 'diaconos', 'envMatriz', 'envBase'];
+  keys.forEach(k => {
+    const el = document.getElementById('pst-' + k);
+    if (!el) return;
+    if (!(k in st)) { el.className = 'badge badge-slate'; el.textContent = 'Não testado'; return; }
+    const netTag = isNet[k] ? ' 🌐 Rede' : '';
+    if (st[k]) {
+      el.className = 'badge badge-green';
+      el.textContent = (k === 'pastaBase' ? '✓ Pasta acessível' : '✓ Arquivo encontrado') + netTag;
+    } else {
+      el.className = 'badge badge-red';
+      el.textContent = (k === 'pastaBase' ? '✗ Pasta não encontrada' : '✗ Arquivo não encontrado') + netTag;
+    }
+  });
+}
+
+function updatePathHints() {
+  const def = (docPathsData && docPathsData.defaults) || {};
+  const f = getPathsFormPayload();
+  const baseRaw = f.pastaBase || def.pastaBase || '';
+  const base = baseRaw ? (baseRaw.endsWith('\\') ? baseRaw : baseRaw + '\\') : '';
+  const eff = {
+    pastaBase: base,
+    passes: f.passes || (base + 'Tabela de Passes.xlsx'),
+    diaconos: f.diaconos || (base + 'TABELA DIACONOS OFICIAL.xls'),
+    envMatriz: f.envMatriz || (base + 'Envelopes 2026\\Envelopes 2026.xlsx'),
+    envBase: f.envBase || (base + 'Envelopes 2026\\Envelopes 2026 - Base para imprimir.xlsx'),
+    pastaBackups: f.pastaBackups || def.pastaBackups || ''
+  };
+  Object.keys(eff).forEach(k => {
+    const h = document.getElementById('phint-' + k);
+    if (!h) return;
+    const isCustom = !!f[k];
+    const netFlag = eff[k].startsWith('\\\\') ? ' [REDE UNC]' : '';
+    h.textContent = (isCustom ? 'Usando caminho definido: ' : 'Efetivo (padrão/herdado): ') + eff[k] + netFlag;
+  });
+}
+
+async function openPathsModal() {
+  openModal('modal-paths');
+  document.getElementById('pth-reimport-after').checked = false;
+  try {
+    const res = await apiCall('/api/paths', 'GET', null, 'Verificando caminhos locais e de rede...');
+    if (res.paths) {
+      docPathsData = res.paths;
+      const c = res.paths.configured || {};
+      document.getElementById('pth-pastaBase').value = c.pastaBase || '';
+      document.getElementById('pth-passes').value = c.passes || '';
+      document.getElementById('pth-diaconos').value = c.diaconos || '';
+      document.getElementById('pth-envMatriz').value = c.envMatriz || '';
+      document.getElementById('pth-envBase').value = c.envBase || '';
+      document.getElementById('pth-pastaBackups').value = c.pastaBackups || '';
+      updatePathHints();
+      renderPathsStatusBadges(res.paths);
+      updateTopbarPathBadge();
+    }
+  } catch (e) {
+    toast('Erro ao consultar caminhos: ' + e.message, 'error');
+  }
+}
+
+async function testPathsLive() {
+  try {
+    const res = await apiCall('/api/paths/test', 'POST', getPathsFormPayload(), 'Testando acesso aos caminhos informados...');
+    if (res.paths) {
+      docPathsData = { ...(docPathsData || {}), ...res.paths };
+      updatePathHints();
+      renderPathsStatusBadges(res.paths);
+      const st = res.paths.status || {};
+      const okCount = ['passes','diaconos','envMatriz','envBase'].filter(k => st[k]).length;
+      toast(`Teste concluído: ${okCount}/4 planilhas acessíveis.`, okCount === 4 ? 'success' : 'warn');
+    }
+  } catch (e) { toast('Erro ao testar caminhos: ' + e.message, 'error'); }
+}
+
+async function browsePathField(kind) {
+  const inp = document.getElementById('pth-' + kind);
+  const currentPath = inp ? inp.value.trim() : '';
+  try {
+    const res = await apiCall('/api/paths/browse', 'POST', { kind, currentPath }, 'Aguardando seleção na janela do Windows...');
+    if (!res.cancelled && res.path && inp) {
+      inp.value = res.path;
+      updatePathHints();
+      await testPathsLive();
+    }
+  } catch (e) { toast('Erro ao abrir seletor: ' + e.message, 'error'); }
+}
+
+async function openSpecificFolder(kind) {
+  const f = getPathsFormPayload();
+  let path = '';
+  if (kind === 'base') path = f.pastaBase;
+  else if (kind === 'passes') path = f.passes;
+  else if (kind === 'diaconos') path = f.diaconos;
+  else if (kind === 'envMatriz') path = f.envMatriz;
+  else if (kind === 'envBase') path = f.envBase;
+  else if (kind === 'backups') path = f.pastaBackups;
+  try {
+    await apiCall('/api/open-folder', 'POST', { target: kind, path });
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function resetPathsToDefault() {
+  ['pastaBase','passes','diaconos','envMatriz','envBase','pastaBackups'].forEach(k => {
+    document.getElementById('pth-' + k).value = '';
+  });
+  updatePathHints();
+  testPathsLive();
+}
+
+async function savePathsConfig() {
+  const payload = getPathsFormPayload();
+  const reimport = document.getElementById('pth-reimport-after').checked;
+  payload.reimport = reimport;
+  try {
+    const res = await apiCall('/api/paths/save', 'POST', payload,
+      reimport ? 'Salvando caminhos e reimportando planilhas...' : 'Salvando caminhos no banco...');
+    if (reimport && res.passes) {
+      applyBootstrapData(res);
+      toast('Caminhos salvos e planilhas reimportadas com sucesso!', 'success');
+    } else if (res.paths) {
+      docPathsData = res.paths;
+      updateTopbarPathBadge();
+      renderPathsStatusBadges(res.paths);
+      toast('Locais dos arquivos salvos com sucesso!', 'success');
+    }
+    closeModal('modal-paths');
+  } catch (e) { toast('Erro ao salvar caminhos: ' + e.message, 'error'); }
+}
+
+async function reimportFromExcel(target) {
+  const lbl = target === 'all' ? 'TODAS as planilhas configuradas' : target.toUpperCase();
+  if (!confirm(`Reimportar ${lbl} a partir dos arquivos Excel configurados?\n(Os dados do banco para este módulo serão atualizados com o conteúdo atual do Excel.)`)) return;
+  try {
+    const res = await apiCall('/api/reimport-excel', 'POST', { target }, 'Lendo planilhas Excel nos locais configurados...');
+    applyBootstrapData(res);
+    toast('Planilhas reimportadas com sucesso!', 'success');
+  } catch (e) {
+    toast('Erro ao reimportar: ' + e.message, 'error');
+  }
+}
+
+// ================================================================================
+// MODULE 1: TABELA DE PASSES
+// ================================================================================
+const PASSES_COLS = [
+  { key: 'nome', letter: 'A', label: 'Nomes', type: 'name', width: '210px' },
+  { key: 'sp0', letter: 'B', type: 'spacer' },
+  { key: 'd1', letter: 'C', label: 'Dia', type: 'dia', width: '42px' },
+  { key: 'q1', letter: 'D', label: 'Qnt.', type: 'qnt', width: '46px' },
+  { key: 'sp1', letter: 'E', type: 'spacer' },
+  { key: 'd2', letter: 'F', label: 'Dia', type: 'dia', width: '42px' },
+  { key: 'q2', letter: 'G', label: 'Qnt.', type: 'qnt', width: '46px' },
+  { key: 'sp2', letter: 'H', type: 'spacer' },
+  { key: 'd3', letter: 'I', label: 'Dia', type: 'dia', width: '42px' },
+  { key: 'q3', letter: 'J', label: 'Qnt.', type: 'qnt', width: '46px' },
+  { key: 'sp3', letter: 'K', type: 'spacer' },
+  { key: 'd4', letter: 'L', label: 'Dia', type: 'dia', width: '42px' },
+  { key: 'q4', letter: 'M', label: 'Qnt.', type: 'qnt', width: '46px' },
+  { key: 'sp4', letter: 'N', type: 'spacer' },
+  { key: 'd5', letter: 'O', label: 'Dia', type: 'dia', width: '42px' },
+  { key: 'q5', letter: 'P', label: 'Qnt.', type: 'qnt', width: '46px' },
+  { key: 'sp5', letter: 'Q', type: 'spacer' },
+  { key: 'd6', letter: 'R', label: 'Dia', type: 'dia', width: '42px' },
+  { key: 'q6', letter: 'S', label: 'Qnt.', type: 'qnt', width: '46px' },
+  { key: 'sp6', letter: 'T', type: 'spacer' },
+  { key: 'd7', letter: 'U', label: 'Dia', type: 'dia', width: '42px' },
+  { key: 'q7', letter: 'V', label: 'Qnt.', type: 'qnt', width: '46px' },
+  { key: 'sp7', letter: 'W', type: 'spacer' },
+  { key: 'd8', letter: 'X', label: 'Dia', type: 'dia', width: '42px' },
+  { key: 'q8', letter: 'Y', label: 'Qnt.', type: 'qnt', width: '46px' },
+  { key: 'sp8', letter: 'Z', type: 'spacer' },
+  { key: 'total', letter: 'AA', label: 'TOTAL', type: 'total', width: '62px' }
+];
+const QNT_KEYS = ['q1','q2','q3','q4','q5','q6','q7','q8'];
+const EDITABLE_COL_INDICES = PASSES_COLS.map((c,i) => (c.type !== 'spacer' && c.type !== 'total') ? i : -1).filter(i => i >= 0);
+
+let passesTables = [];
+let activePassesId = 0;
+let selCell = { r: 0, c: 0 };
+let passesUndoStack = [];
+let passesRedoStack = [];
+let passesClipboard = '';
+
+function makeEmptyPassesRows(count = 22) {
+  const rows = [];
+  for (let i = 0; i < count; i++) rows.push({ nome:'', d1:'', q1:'', d2:'', q2:'', d3:'', q3:'', d4:'', q4:'', d5:'', q5:'', d6:'', q6:'', d7:'', q7:'', d8:'', q8:'', styles:{} });
+  return rows;
+}
+function getActivePasses() { return passesTables.find(t => t.id === activePassesId) || passesTables[0]; }
+
+function evalFormulaVal(raw) {
+  if (raw === null || raw === undefined) return '';
+  const s = String(raw).trim();
+  if (!s.startsWith('=')) return s;
+  try {
+    let expr = s.slice(1).toUpperCase();
+    expr = expr.replace(/(SOMA|SUM)\(([^)]+)\)/g, (_, fn, args) => {
+      const nums = args.split(/[;,]/).map(tok => {
+        tok = tok.trim();
+        const m = tok.match(/^([A-Z]+)(\d+)$/);
+        if (m) {
+          const col = PASSES_COLS.find(c => c.letter === m[1]);
+          const rIdx = parseInt(m[2], 10) - 4;
+          const tbl = getActivePasses();
+          if (col && tbl && tbl.rows[rIdx]) return parseFloat(evalFormulaVal(tbl.rows[rIdx][col.key])) || 0;
+        }
+        return parseFloat(tok.replace(',', '.')) || 0;
+      });
+      return nums.reduce((a, b) => a + b, 0);
+    });
+    expr = expr.replace(/\b([A-Z]+)(\d+)\b/g, (full, colL, rowN) => {
+      const col = PASSES_COLS.find(c => c.letter === colL);
+      const rIdx = parseInt(rowN, 10) - 4;
+      const tbl = getActivePasses();
+      if (col && tbl && tbl.rows[rIdx]) return parseFloat(evalFormulaVal(tbl.rows[rIdx][col.key])) || 0;
+      return 0;
+    });
+    expr = expr.replace(/,/g, '.');
+    if (/^[0-9+\-*/().\s]+$/.test(expr)) {
+      const v = Function('"use strict";return (' + expr + ')')();
+      return Number.isFinite(v) ? String(Math.round(v * 100) / 100) : '#ERR';
+    }
+  } catch (e) { return '#ERR'; }
+  return s;
+}
+
+function calcPassesRowTotal(rowObj) {
+  let sum = 0;
+  for (const k of QNT_KEYS) {
+    const val = parseFloat(String(evalFormulaVal(rowObj[k])).replace(',', '.'));
+    if (!isNaN(val)) sum += val;
+  }
+  return sum;
+}
+
+function calcPassesStats(tbl) {
+  if (!tbl) return { nomes: 0, totalPasses: 0, entrada: 0, saida: 0, saldo: 0 };
+  let nomes = 0, totalPasses = 0;
+  for (const r of (tbl.rows || [])) {
+    if (String(r.nome || '').trim()) nomes++;
+    totalPasses += calcPassesRowTotal(r);
+  }
+  const entrada = parseFloat(tbl.entrada) || 0;
+  const saida = tbl.autoSaida ? totalPasses * (parseFloat(tbl.unitPrice) || 0) : (parseFloat(tbl.saida) || 0);
+  return { nomes, totalPasses, entrada, saida, saldo: entrada - saida };
+}
+
+function pushPassesUndo() {
+  const tbl = getActivePasses();
+  if (!tbl) return;
+  passesUndoStack.push(JSON.stringify({ title: tbl.title, entrada: tbl.entrada, saida: tbl.saida, rows: tbl.rows }));
+  if (passesUndoStack.length > 40) passesUndoStack.shift();
+  passesRedoStack = [];
+  tbl.synced = false;
+  updatePassesSyncBadge();
+}
+
+function passesUndo() {
+  if (!passesUndoStack.length) { toast('Nada para desfazer.'); return; }
+  const tbl = getActivePasses();
+  passesRedoStack.push(JSON.stringify({ title: tbl.title, entrada: tbl.entrada, saida: tbl.saida, rows: tbl.rows }));
+  const prev = JSON.parse(passesUndoStack.pop());
+  tbl.title = prev.title; tbl.entrada = prev.entrada; tbl.saida = prev.saida; tbl.rows = prev.rows;
+  renderPassesSheet();
+}
+
+function passesRedo() {
+  if (!passesRedoStack.length) { toast('Nada para refazer.'); return; }
+  const tbl = getActivePasses();
+  passesUndoStack.push(JSON.stringify({ title: tbl.title, entrada: tbl.entrada, saida: tbl.saida, rows: tbl.rows }));
+  const nxt = JSON.parse(passesRedoStack.pop());
+  tbl.title = nxt.title; tbl.entrada = nxt.entrada; tbl.saida = nxt.saida; tbl.rows = nxt.rows;
+  renderPassesSheet();
+}
+
+function updatePassesSyncBadge() {
+  const tbl = getActivePasses();
+  const el = document.getElementById('passes-sync-badge');
+  if (!tbl) return;
+  if (tbl.synced) { el.className = 'badge badge-green'; el.textContent = '● Sincronizado com Tabela de Passes.xlsx'; }
+  else { el.className = 'badge badge-amber'; el.textContent = '● Alterações pendentes (clique em Salvar)'; }
+}
+
+function renderPassesHistory() {
+  const q = (document.getElementById('passes-search').value || '').toLowerCase();
+  const list = document.getElementById('passes-history-list');
+  document.getElementById('cnt-passes').textContent = passesTables.length;
+
+  list.innerHTML = passesTables.filter(t => (t.label || '').toLowerCase().includes(q)).map(t => {
+    const st = calcPassesStats(t);
+    return `<div class="hist-item ${t.id === activePassesId ? 'active' : ''}" onclick="selectPassesTable(${t.id})">
+      <div class="hist-item-title">
+        <span>${escapeHtml(t.label)}</span>
+        <div style="display:flex;align-items:center;gap:4px">
+          <span class="badge ${t.synced ? 'badge-green' : 'badge-amber'}" style="font-size:9.5px">${t.synced ? 'XLSX' : 'Pendente'}</span>
+          ${passesTables.length > 1 ? `<button class="btn btn-ghost btn-xs" style="height:19px;padding:0 4px" title="Excluir do histórico" onclick="event.stopPropagation();deletePassesTable(${t.id})">🗑️</button>` : ''}
+        </div>
+      </div>
+      <div class="hist-item-meta">
+        <span>${st.totalPasses} passes • ${st.nomes} nomes</span>
+        <span style="font-weight:700;color:${st.saldo >= 0 ? '#059669' : '#DC2626'}">${fmtBRL(st.saldo)}</span>
+      </div>
+      <div class="hist-item-meta" style="font-size:10px"><span>Atualizado: ${escapeHtml(t.updatedAt || '—')}</span></div>
+    </div>`;
+  }).join('');
+}
+
+function selectPassesTable(id) {
+  activePassesId = id; passesUndoStack = []; passesRedoStack = []; selCell = { r: 0, c: 0 };
+  renderPassesHistory(); renderPassesSheet();
+}
+
+function renderPassesSheet() {
+  const tbl = getActivePasses();
+  if (!tbl) { document.getElementById('passes-table').innerHTML = ''; return; }
+  if (!tbl.rows || !tbl.rows.length) tbl.rows = makeEmptyPassesRows(22);
+
+  document.getElementById('passes-active-label').textContent = tbl.label;
+  document.getElementById('passes-sheet-title').value = tbl.title;
+  document.getElementById('passes-unit-price').value = (Number(tbl.unitPrice) || 4.5).toFixed(2);
+  document.getElementById('passes-auto-saida').checked = !!tbl.autoSaida;
+  updatePassesSyncBadge();
+
+  let html = '<colgroup><col style="width:28px">';
+  for (const col of PASSES_COLS) html += `<col style="width:${col.type === 'spacer' ? '13px' : col.width}">`;
+  html += '</colgroup><thead><tr><th class="col-letter"></th>';
+  for (const col of PASSES_COLS) html += `<th class="col-letter">${col.letter}</th>`;
+  html += '</tr><tr><th class="row-num">3</th>';
+  for (const col of PASSES_COLS) html += col.type === 'spacer' ? '<th class="spacer-col"></th>' : `<th class="hdr-cell">${col.label}</th>`;
+  html += '</tr></thead><tbody>';
+
+  tbl.rows.forEach((rowObj, rIdx) => {
+    const zebra = (rIdx % 2 === 1) ? 'zebra-odd' : '';
+    html += `<tr class="${zebra}"><th class="row-num">${rIdx + 4}</th>`;
+    PASSES_COLS.forEach((col, cIdx) => {
+      if (col.type === 'spacer') { html += '<td class="spacer-col"></td>'; return; }
+      const isSel = (selCell.r === rIdx && selCell.c === cIdx);
+      if (col.type === 'total') {
+        const tot = calcPassesRowTotal(rowObj);
+        html += `<td class="xl-cell col-total ${isSel ? 'selected' : ''}" data-r="${rIdx}" data-c="${cIdx}" onclick="selectPassesCell(${rIdx},${cIdx})">${tot > 0 ? tot : ''}</td>`;
+        return;
+      }
+      const st = (rowObj.styles && rowObj.styles[col.key]) || {};
+      let inlineStyle = '';
+      if (st.bold) inlineStyle += 'font-weight:800;';
+      if (st.italic) inlineStyle += 'font-style:italic;';
+      if (st.fontSize) inlineStyle += `font-size:${st.fontSize}px;`;
+      if (st.color) inlineStyle += `color:${st.color};`;
+      if (st.bg) inlineStyle += `background:${st.bg} !important;`;
+      if (st.align) inlineStyle += `text-align:${st.align};`;
+      const displayVal = evalFormulaVal(rowObj[col.key]);
+      const cls = col.type === 'name' ? 'col-name' : (col.type === 'dia' ? 'col-dia' : 'col-qnt');
+      html += `<td class="xl-cell ${cls} ${isSel ? 'selected' : ''}" style="${inlineStyle}" data-r="${rIdx}" data-c="${cIdx}" onclick="selectPassesCell(${rIdx},${cIdx})" ondblclick="startEditPassesCell(${rIdx},${cIdx})">${escapeHtml(displayVal)}</td>`;
+    });
+    html += '</tr>';
+  });
+
+  const st = calcPassesStats(tbl);
+  const footRowBase = tbl.rows.length + 4;
+  html += `<tr class="footer-fin"><th class="row-num">${footRowBase}</th><td class="fin-label">ENTRADA - R$</td>
+    <td class="fin-val" colspan="${PASSES_COLS.length - 1}">
+      <input type="number" step="0.01" value="${(Number(tbl.entrada)||0).toFixed(2)}" style="border:none;font-weight:800;font-size:12.5px;color:#059669;width:160px;outline:none;background:transparent" onchange="setPassesFin('entrada', this.value)" />
+    </td></tr>
+    <tr class="footer-fin"><th class="row-num">${footRowBase+1}</th><td class="fin-label">SAÍDA - R$</td>
+    <td class="fin-val" colspan="${PASSES_COLS.length - 1}">
+      ${tbl.autoSaida
+        ? `<span style="color:#DC2626">${fmtBRL(st.saida)}</span> <span style="font-size:11px;font-weight:500;color:#64748B;margin-left:8px">(= ${st.totalPasses} passes × ${fmtBRL(tbl.unitPrice)})</span>`
+        : `<input type="number" step="0.01" value="${(Number(tbl.saida)||0).toFixed(2)}" style="border:none;font-weight:800;font-size:12.5px;color:#DC2626;width:160px;outline:none;background:transparent" onchange="setPassesFin('saida', this.value)" />`}
+    </td></tr>
+    <tr class="footer-fin"><th class="row-num">${footRowBase+2}</th><td class="fin-label">SALDO - R$</td>
+    <td class="fin-val" colspan="${PASSES_COLS.length - 1}" style="color:${st.saldo >= 0 ? '#059669' : '#DC2626'}">${fmtBRL(st.saldo)}</td></tr></tbody>`;
+
+  document.getElementById('passes-table').innerHTML = html;
+  updatePassesFormulaBar();
+  updatePassesKpis();
+}
+
+function updatePassesKpis() {
+  const st = calcPassesStats(getActivePasses());
+  document.getElementById('pkpi-nomes').textContent = st.nomes;
+  document.getElementById('pkpi-total').textContent = st.totalPasses;
+  document.getElementById('pkpi-entrada').textContent = fmtBRL(st.entrada);
+  document.getElementById('pkpi-saida').textContent = fmtBRL(st.saida);
+  const salEl = document.getElementById('pkpi-saldo');
+  salEl.textContent = fmtBRL(st.saldo);
+  salEl.style.color = st.saldo >= 0 ? '#059669' : '#DC2626';
+}
+
+function recalcPassesTotals() {
+  const tbl = getActivePasses(); if (!tbl) return;
+  tbl.unitPrice = parseFloat(document.getElementById('passes-unit-price').value) || 0;
+  tbl.autoSaida = document.getElementById('passes-auto-saida').checked;
+  tbl.synced = false;
+  renderPassesSheet(); renderPassesHistory();
+}
+
+function setPassesFin(field, val) {
+  pushPassesUndo();
+  getActivePasses()[field] = parseFloat(val) || 0;
+  renderPassesSheet(); renderPassesHistory();
+}
+
+function onPassesTitleEdit(v) {
+  const tbl = getActivePasses(); if (!tbl) return;
+  tbl.title = v; tbl.synced = false; updatePassesSyncBadge();
+}
+
+function selectPassesCell(r, c) {
+  if (PASSES_COLS[c].type === 'spacer') return;
+  selCell = { r, c };
+  document.querySelectorAll('#passes-table td.xl-cell.selected').forEach(el => el.classList.remove('selected'));
+  const td = document.querySelector(`#passes-table td.xl-cell[data-r="${r}"][data-c="${c}"]`);
+  if (td) td.classList.add('selected');
+  updatePassesFormulaBar();
+}
+
+function updatePassesFormulaBar() {
+  const tbl = getActivePasses(); if (!tbl) return;
+  const col = PASSES_COLS[selCell.c];
+  const rowObj = tbl.rows[selCell.r];
+  if (!col || !rowObj) return;
+  document.getElementById('xl-addr').textContent = col.letter + (selCell.r + 4);
+  const fInp = document.getElementById('xl-formula');
+  if (col.type === 'total') {
+    fInp.value = `=SOMA(D${selCell.r+4};G${selCell.r+4};J${selCell.r+4};M${selCell.r+4};P${selCell.r+4};S${selCell.r+4};V${selCell.r+4};Y${selCell.r+4})`;
+    fInp.readOnly = true;
+  } else {
+    fInp.readOnly = false;
+    fInp.value = rowObj[col.key] || '';
+  }
+  const st = (rowObj.styles && rowObj.styles[col.key]) || {};
+  document.getElementById('rb-bold').classList.toggle('active', !!st.bold);
+  document.getElementById('rb-italic').classList.toggle('active', !!st.italic);
+}
+
+document.getElementById('xl-formula').addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    const tbl = getActivePasses();
+    const col = PASSES_COLS[selCell.c];
+    if (tbl && col && col.type !== 'total' && col.type !== 'spacer') {
+      pushPassesUndo();
+      tbl.rows[selCell.r][col.key] = e.target.value;
+      renderPassesSheet(); renderPassesHistory();
+    }
+  }
+});
+
+function startEditPassesCell(r, c, initialChar = null) {
+  const col = PASSES_COLS[c];
+  if (!col || col.type === 'spacer' || col.type === 'total') return;
+  selectPassesCell(r, c);
+  const td = document.querySelector(`#passes-table td.xl-cell[data-r="${r}"][data-c="${c}"]`);
+  if (!td || td.querySelector('input')) return;
+  const tbl = getActivePasses();
+  const orig = tbl.rows[r][col.key] || '';
+  const inp = document.createElement('input');
+  inp.className = 'inline-edit';
+  inp.value = initialChar !== null ? initialChar : orig;
+  td.appendChild(inp);
+  inp.focus();
+  if (initialChar === null) inp.select();
+
+  const commit = (moveDir) => {
+    const val = inp.value;
+    if (val !== orig) { pushPassesUndo(); tbl.rows[r][col.key] = val; }
+    if (moveDir === 'down') selCell.r = Math.min(tbl.rows.length - 1, r + 1);
+    else if (moveDir === 'right') {
+      const idx = EDITABLE_COL_INDICES.indexOf(c);
+      if (idx >= 0 && idx < EDITABLE_COL_INDICES.length - 1) selCell.c = EDITABLE_COL_INDICES[idx + 1];
+    }
+    renderPassesSheet(); renderPassesHistory();
+  };
+  let done = false;
+  inp.addEventListener('blur', () => { if (!done) { done = true; commit(null); } });
+  inp.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') { ev.preventDefault(); done = true; commit('down'); }
+    else if (ev.key === 'Tab') { ev.preventDefault(); done = true; commit('right'); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); done = true; renderPassesSheet(); }
+  });
+}
+
+document.addEventListener('keydown', e => {
+  if (!document.getElementById('submod-passes').classList.contains('active')) return;
+  if (document.querySelector('.modal-backdrop.open')) return;
+  const tag = document.activeElement.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  const tbl = getActivePasses(); if (!tbl) return;
+
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); passesUndo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); passesRedo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); togglePassesStyle('bold'); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i') { e.preventDefault(); togglePassesStyle('italic'); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); savePassesTable(true); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+    const col = PASSES_COLS[selCell.c];
+    passesClipboard = col.type === 'total' ? String(calcPassesRowTotal(tbl.rows[selCell.r])) : (tbl.rows[selCell.r][col.key] || '');
+    toast('Copiado: ' + (passesClipboard || '(vazia)')); return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+    const col = PASSES_COLS[selCell.c];
+    if (col && col.type !== 'total' && col.type !== 'spacer') {
+      pushPassesUndo(); tbl.rows[selCell.r][col.key] = passesClipboard;
+      renderPassesSheet(); renderPassesHistory();
+    }
+    return;
+  }
+  if (e.key === 'ArrowDown') { e.preventDefault(); selectPassesCell(Math.min(tbl.rows.length - 1, selCell.r + 1), selCell.c); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); selectPassesCell(Math.max(0, selCell.r - 1), selCell.c); }
+  else if (e.key === 'ArrowRight' || e.key === 'Tab') {
+    e.preventDefault(); let nc = selCell.c + 1;
+    while (nc < PASSES_COLS.length && PASSES_COLS[nc].type === 'spacer') nc++;
+    if (nc < PASSES_COLS.length) selectPassesCell(selCell.r, nc);
+  }
+  else if (e.key === 'ArrowLeft') {
+    e.preventDefault(); let nc = selCell.c - 1;
+    while (nc >= 0 && PASSES_COLS[nc].type === 'spacer') nc--;
+    if (nc >= 0) selectPassesCell(selCell.r, nc);
+  }
+  else if (e.key === 'F2' || e.key === 'Enter') { e.preventDefault(); startEditPassesCell(selCell.r, selCell.c); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); passesClearSelected(); }
+  else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); startEditPassesCell(selCell.r, selCell.c, e.key); }
+});
+
+function togglePassesStyle(prop) {
+  const tbl = getActivePasses(); const col = PASSES_COLS[selCell.c];
+  if (!tbl || !col || col.type === 'spacer' || col.type === 'total') return;
+  pushPassesUndo();
+  const r = tbl.rows[selCell.r]; r.styles = r.styles || {}; r.styles[col.key] = r.styles[col.key] || {};
+  r.styles[col.key][prop] = !r.styles[col.key][prop];
+  renderPassesSheet();
+}
+function setPassesStyle(prop, val) {
+  const tbl = getActivePasses(); const col = PASSES_COLS[selCell.c];
+  if (!tbl || !col || col.type === 'spacer' || col.type === 'total') return;
+  pushPassesUndo();
+  const r = tbl.rows[selCell.r]; r.styles = r.styles || {}; r.styles[col.key] = r.styles[col.key] || {};
+  r.styles[col.key][prop] = val;
+  renderPassesSheet();
+}
+function passesClearSelected() {
+  const tbl = getActivePasses(); const col = PASSES_COLS[selCell.c];
+  if (!tbl || !col || col.type === 'spacer' || col.type === 'total') return;
+  pushPassesUndo(); tbl.rows[selCell.r][col.key] = '';
+  renderPassesSheet(); renderPassesHistory();
+}
+function passesAddRow() { pushPassesUndo(); getActivePasses().rows.push(makeEmptyPassesRows(1)[0]); renderPassesSheet(); }
+function passesDelRow() {
+  const tbl = getActivePasses();
+  if (!tbl || tbl.rows.length <= 5) { toast('Mínimo de 5 linhas.', 'warn'); return; }
+  pushPassesUndo(); tbl.rows.splice(selCell.r, 1);
+  selCell.r = Math.max(0, Math.min(selCell.r, tbl.rows.length - 1));
+  renderPassesSheet(); renderPassesHistory();
+}
+
+async function savePassesTable(syncExcel = true) {
+  const tbl = getActivePasses(); if (!tbl) return;
+  const st = calcPassesStats(tbl);
+  try {
+    const res = await apiCall('/api/passes/save', 'POST', {
+      id: tbl.id, title: tbl.title, entrada: st.entrada, saida: st.saida,
+      unitPrice: tbl.unitPrice, autoSaida: tbl.autoSaida, rows: tbl.rows, syncExcel
+    }, syncExcel ? 'Salvando no banco e atualizando Tabela de Passes.xlsx...' : 'Salvando...');
+    tbl.synced = !!res.synced;
+    tbl.updatedAt = res.updatedAt || tbl.updatedAt;
+    updatePassesSyncBadge();
+    renderPassesHistory();
+    if (res.synced) toast('Salvo no banco e atualizado em Tabela de Passes.xlsx!', 'success');
+    else if (res.excelError) toast('Salvo no banco, mas erro no Excel: ' + res.excelError, 'warn');
+    else toast('Salvo no banco Firebird!', 'success');
+  } catch (e) {
+    toast('Erro ao salvar: ' + e.message, 'error');
+  }
+}
+
+function openNewPassesModal() { openModal('modal-new-passes'); }
+async function confirmNewPasses() {
+  const mes = document.getElementById('np-mes').value;
+  const ano = parseInt(document.getElementById('np-ano').value, 10) || 2026;
+  const mode = document.getElementById('np-mode').value;
+  const entrada = parseFloat(document.getElementById('np-entrada').value) || 0;
+  const cur = getActivePasses();
+  let rows = makeEmptyPassesRows(22);
+  if (cur && mode === 'copy_names') cur.rows.forEach((r, i) => { if (rows[i]) rows[i].nome = r.nome; });
+  else if (cur && mode === 'clone_all') rows = JSON.parse(JSON.stringify(cur.rows));
+  const title = `Relação de Passes Mês: ${mes} - ${ano}`;
+  const unitPrice = cur ? cur.unitPrice : 4.50;
+  try {
+    const res = await apiCall('/api/passes/new', 'POST', { mes, ano, title, entrada, saida: 0, unitPrice, autoSaida: true, rows }, 'Criando nova tabela...');
+    const novo = { id: res.id, mes, ano, label: `${mes} - ${ano}`, title, updatedAt: res.updatedAt, synced: false, entrada, saida: 0, autoSaida: true, unitPrice, rows };
+    passesTables.unshift(novo);
+    activePassesId = novo.id;
+    closeModal('modal-new-passes');
+    renderPassesHistory(); renderPassesSheet();
+    toast(`Tabela ${novo.label} criada!`, 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deletePassesTable(id) {
+  if (!confirm('Remover esta tabela de passes do histórico do banco?')) return;
+  try {
+    await apiCall('/api/passes/delete', 'POST', { id }, 'Removendo...');
+    passesTables = passesTables.filter(t => t.id !== id);
+    if (activePassesId === id && passesTables.length) activePassesId = passesTables[0].id;
+    renderPassesHistory(); renderPassesSheet();
+    toast('Tabela removida do histórico.');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+// Larguras exatas em pontos da planilha original Tabela de Passes.xlsx (A..AA = 825.75pt)
+const PASSES_EXCEL_WIDTHS_PT = [
+  184.5, 18, 24.75, 29.25, 15.75, 26.25, 31.5, 17.25, 27, 31.5,
+  18, 27, 31.5, 18, 27.75, 28.5, 16.5, 26.25, 31.5, 18,
+  23.25, 31.5, 19.5, 31.5, 34.5, 18, 39
+];
+
+function buildPassesPrintHtml(tbl) {
+  const rows = (tbl.rows && tbl.rows.length) ? tbl.rows : makeEmptyPassesRows(22);
+  const totalW = PASSES_EXCEL_WIDTHS_PT.reduce((a, b) => a + b, 0);
+  const rowH = rows.length <= 22 ? 18.2 : Math.max(12.5, Math.floor((400 / rows.length) * 10) / 10);
+
+  let html = `<div class="print-passes-page">`;
+  html += `<div class="print-passes-title">${escapeHtml(tbl.title || '')}</div>`;
+  html += `<table class="xl-print-passes"><colgroup>`;
+  PASSES_EXCEL_WIDTHS_PT.forEach(w => {
+    html += `<col style="width:${((w / totalW) * 100).toFixed(4)}%">`;
+  });
+  html += `</colgroup><thead><tr>`;
+  PASSES_COLS.forEach(col => {
+    if (col.type === 'spacer') html += `<th class="xp-sp"></th>`;
+    else html += `<th class="xp-hdr">${escapeHtml(col.label)}</th>`;
+  });
+  html += `</tr></thead><tbody>`;
+
+  rows.forEach((rowObj, rIdx) => {
+    const isZebra = (rIdx % 2 === 1);
+    const isLast = (rIdx === rows.length - 1);
+    html += `<tr class="${isZebra ? 'xp-zebra' : ''} ${isLast ? 'xp-last-data' : ''}" style="height:${rowH}pt">`;
+    PASSES_COLS.forEach(col => {
+      if (col.type === 'spacer') { html += `<td class="xp-sp"></td>`; return; }
+      if (col.type === 'total') {
+        const tot = calcPassesRowTotal(rowObj);
+        html += `<td class="xp-cell">${tot > 0 ? tot : ''}</td>`;
+        return;
+      }
+      const st = (rowObj.styles && rowObj.styles[col.key]) || {};
+      let inlineStyle = '';
+      if (st.bold === false) inlineStyle += 'font-weight:400;';
+      else if (st.bold) inlineStyle += 'font-weight:700;';
+      if (st.italic) inlineStyle += 'font-style:italic;';
+      if (st.fontSize) inlineStyle += `font-size:${Math.round(st.fontSize * 0.85)}pt;`;
+      if (st.color) inlineStyle += `color:${st.color};`;
+      if (st.bg) inlineStyle += `background:${st.bg} !important;`;
+      if (st.align) inlineStyle += `text-align:${st.align};`;
+      const displayVal = evalFormulaVal(rowObj[col.key]);
+      const cls = col.type === 'name' ? 'xp-cell xp-name' : 'xp-cell';
+      html += `<td class="${cls}" style="${inlineStyle}">${escapeHtml(displayVal)}</td>`;
+    });
+    html += `</tr>`;
+  });
+
+  const st = calcPassesStats(tbl);
+  const showFin = (st.entrada > 0 || st.saida > 0 || st.totalPasses > 0);
+  const fmtFin = (v) => showFin ? fmtBRL(v) : '';
+  html += `<tr class="xp-fin" style="height:21pt"><td class="xp-fin-lbl">ENTRADA - R$</td><td class="xp-fin-val" colspan="${PASSES_COLS.length - 1}">${escapeHtml(fmtFin(st.entrada))}</td></tr>`;
+  html += `<tr class="xp-fin" style="height:21.5pt"><td class="xp-fin-lbl">SAÍDA - R$</td><td class="xp-fin-val" colspan="${PASSES_COLS.length - 1}">${escapeHtml(fmtFin(st.saida))}</td></tr>`;
+  html += `<tr class="xp-fin" style="height:23.5pt"><td class="xp-fin-lbl">SALDO - R$</td><td class="xp-fin-val" colspan="${PASSES_COLS.length - 1}">${escapeHtml(fmtFin(st.saldo))}</td></tr>`;
+  html += `</tbody></table></div>`;
+  return html;
+}
+
+function printPassesSheet() {
+  const tbl = getActivePasses(); if (!tbl) return;
+  document.getElementById('dynamic-page-style').textContent = '@page { size: 297mm 210mm; margin: 0; }';
+  document.getElementById('print-stage').innerHTML = buildPassesPrintHtml(tbl);
+  window.print();
+}
+
+// ================================================================================
+// MODULE 2: TABELA DIACONOS
+// ================================================================================
+const BASE_POSITIONS = ['TESOURARIA','ATRIO','ESTAC.','ESQUINA','SAIDA','RELOGIO','MEIO','SOM','PATIO','DIREITA'];
+const OFFICIAL_SHIFTS = [5, 0, 1, 2, 3, 4];
+
+let diacScales = [];
+let activeDiacId = 0;
+let diacExcelStyle = true;
+let diacSwapMode = false;
+let diacSwapSource = null;
+let ndOffset = 0;
+
+function getActiveDiac() { return diacScales.find(s => s.id === activeDiacId) || diacScales[0]; }
+
+function buildOfficialPatternRow(shiftIdx, deacons, rules) {
+  const n = deacons.length;
+  const posList = BASE_POSITIONS.slice(0, n);
+  while (posList.length < n) posList.push('APOIO ' + (posList.length + 1));
+  const row = deacons.map((_, i) => posList[(shiftIdx + i) % n]);
+  const tesIdx = row.indexOf('TESOURARIA');
+  if (tesIdx >= 0) {
+    const dName = deacons[tesIdx].toUpperCase();
+    if (rules.niltonGildo && dName.includes('NILTON')) row[tesIdx] = 'GILDO';
+    else if (rules.rogerioAlberto && dName.includes('ROG')) row[tesIdx] = 'ALBERTO';
+    else if (rules.lilsonGeraldo && dName.includes('LILSON')) {
+      const gIdx = deacons.findIndex(x => x.toUpperCase().includes('GERALDO'));
+      if (gIdx >= 0) { const tmp = row[gIdx]; row[gIdx] = 'TESOURARIA'; row[tesIdx] = tmp; }
+    }
+  }
+  return row;
+}
+
+function detectLastShiftIndex(scale) {
+  if (!scale || !scale.rows) return 0;
+  const cultoRows = scale.rows.filter(r => !r.sep && r.vals && r.vals.length);
+  if (!cultoRows.length) return 0;
+  const lastFirst = (cultoRows[cultoRows.length - 1].vals[0] || '').toUpperCase();
+  const map = { 'RELOGIO': 0, 'TESOURARIA': 1, 'ATRIO': 2, 'ESTAC.': 3, 'ESQUINA': 4, 'SAIDA': 5 };
+  return (lastFirst in map) ? map[lastFirst] : 0;
+}
+
+function generateSmartSchedule(monthIdx, year, deacons, mode, daysCfg, rules, extraOffset) {
+  const rows = [];
+  const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+  const lastPat = detectLastShiftIndex(diacScales[0]);
+  let step = (lastPat + 1 + extraOffset) % (mode === 'official' ? 6 : Math.max(1, deacons.length));
+  const pad = n => String(n).padStart(2, '0');
+  let addedAny = false;
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dt = new Date(year, monthIdx, d);
+    const dow = dt.getDay();
+    const dateStr = `${pad(d)}/${pad(monthIdx + 1)}/${year}`;
+    const addCulto = (cultoName) => {
+      const shift = mode === 'official' ? OFFICIAL_SHIFTS[step % 6] : (step % deacons.length);
+      const vals = mode === 'official'
+        ? buildOfficialPatternRow(shift, deacons, rules)
+        : deacons.map((_, i) => BASE_POSITIONS[(shift + i) % BASE_POSITIONS.length]);
+      rows.push({ data: dateStr, culto: cultoName, vals });
+      step++; addedAny = true;
+    };
+    if (dow === 0) {
+      if (addedAny) rows.push({ sep: true });
+      if (daysCfg.domM) addCulto('D. Manhã');
+      if (daysCfg.domN) addCulto('D. Noite');
+    } else if (dow === 1 && daysCfg.seg) addCulto('Segunda');
+    else if (dow === 3 && daysCfg.qua) addCulto('Quarta');
+    else if (dow === 5 && daysCfg.sex) addCulto('Sexta');
+  }
+  return rows;
+}
+
+function populateDiacYearFilter() {
+  const years = new Set();
+  diacScales.forEach(s => { if (s.ano && s.ano > 2000) years.add(String(s.ano)); });
+  const sel = document.getElementById('diac-year-filter');
+  const prev = sel.value;
+  const sorted = Array.from(years).sort((a,b) => b.localeCompare(a));
+  sel.innerHTML = '<option value="all">Todos</option>' + sorted.map(y => `<option value="${y}">${y}</option>`).join('');
+  if (sorted.includes(prev)) sel.value = prev;
+}
+
+function renderDiaconosHistory() {
+  const q = (document.getElementById('diac-search').value || '').toLowerCase();
+  const yr = document.getElementById('diac-year-filter').value;
+  const list = document.getElementById('diac-history-list');
+  document.getElementById('cnt-diaconos').textContent = diacScales.length;
+
+  const filtered = diacScales.filter(s => {
+    if (q && !(s.title || '').toLowerCase().includes(q)) return false;
+    if (yr !== 'all' && String(s.ano) !== yr && !(s.title || '').includes(yr)) return false;
+    return true;
+  });
+
+  list.innerHTML = filtered.map(s => {
+    const cultos = (s.rows || []).filter(r => !r.sep).length;
+    const shortTit = (s.title || '').replace(/^ESCALA DI[ÁA]CONOS\s*-?\s*/i, '') || s.title;
+    return `<div class="hist-item ${s.id === activeDiacId ? 'active' : ''}" onclick="selectDiacScale(${s.id})">
+      <div class="hist-item-title">
+        <span>${escapeHtml(shortTit)}</span>
+        <div style="display:flex;align-items:center;gap:4px">
+          <span class="badge ${s.source === 'Gerada' ? 'badge-indigo' : 'badge-slate'}" style="font-size:9.5px">${escapeHtml(s.source || 'XLS')}</span>
+          ${s.source === 'Gerada' ? `<button class="btn btn-ghost btn-xs" style="height:19px;padding:0 4px" onclick="event.stopPropagation();deleteDiacScale(${s.id})">🗑️</button>` : ''}
+        </div>
+      </div>
+      <div class="hist-item-meta">
+        <span>${cultos} cultos • ${(s.deacons||[]).length} diáconos</span>
+        <span style="color:${s.synced ? '#059669' : '#D97706'};font-weight:700">${s.synced ? '✓ XLS' : '● Salvar'}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function selectDiacScale(id) { activeDiacId = id; diacSwapSource = null; renderDiaconosHistory(); renderDiacTable(); }
+
+function getPosPillClass(v) {
+  const u = (v || '').toUpperCase();
+  if (u === 'TESOURARIA') return 'p-tes';
+  if (u === 'ATRIO') return 'p-atrio';
+  if (u === 'ESTAC.') return 'p-estac';
+  if (u === 'ESQUINA') return 'p-esquina';
+  if (u === 'SAIDA') return 'p-saida';
+  if (u === 'RELOGIO') return 'p-relogio';
+  if (u === 'MEIO') return 'p-meio';
+  if (u === 'SOM') return 'p-som';
+  if (u === 'PATIO') return 'p-patio';
+  if (u === 'DIREITA') return 'p-direita';
+  return 'p-sub';
+}
+
+const DIAC_MONTHS_SHORT = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const DIAC_EXCEL_WIDTHS_PT = [48.75, 60, 79.5, 75.75, 77.25, 81, 75.75, 72, 86.25, 79.5, 61.5, 63.75];
+
+function formatDiacDateExcel(dateStr) {
+  const s = String(dateStr || '').trim();
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?$/);
+  if (m) {
+    const d = String(parseInt(m[1], 10)).padStart(2, '0');
+    const mi = parseInt(m[2], 10) - 1;
+    if (mi >= 0 && mi < 12) return `${d}/${DIAC_MONTHS_SHORT[mi]}`;
+  }
+  return s;
+}
+
+function renderDiacTable() {
+  const scale = getActiveDiac();
+  if (!scale) { document.getElementById('diac-table').innerHTML = ''; return; }
+  document.getElementById('diac-active-title').textContent = scale.title;
+  const tbl = document.getElementById('diac-table');
+  tbl.className = 'diac-grid' + (diacExcelStyle ? ' excel-style' : '');
+
+  let conflicts = 0;
+  let html = `<thead><tr><th colspan="${scale.deacons.length + 2}" class="diac-banner">${escapeHtml(scale.title)}</th></tr>
+    <tr><th class="th-meta">DATA</th><th class="th-meta">CULTOS</th>${scale.deacons.map(d => `<th>${escapeHtml(d)}</th>`).join('')}</tr></thead><tbody>`;
+
+  let weekNum = 1;
+  scale.rows.forEach((row, rIdx) => {
+    if (row.sep) {
+      weekNum++;
+      if (diacExcelStyle) {
+        html += `<tr class="week-sep">${Array(scale.deacons.length + 2).fill('<td>-</td>').join('')}</tr>`;
+      } else {
+        html += `<tr class="week-sep"><td colspan="${scale.deacons.length + 2}">— SEMANA ${weekNum} —</td></tr>`;
+      }
+      return;
+    }
+    const counts = {};
+    (row.vals || []).forEach(v => { if (v) counts[v] = (counts[v] || 0) + 1; });
+    const dispDate = diacExcelStyle ? formatDiacDateExcel(row.data) : row.data;
+    html += `<tr><td class="col-data">${escapeHtml(dispDate)}</td><td class="col-culto">${escapeHtml(row.culto)}</td>`;
+    (row.vals || []).forEach((v, cIdx) => {
+      const isSub = v && !BASE_POSITIONS.includes(v.toUpperCase());
+      const isTes = v && v.toUpperCase() === 'TESOURARIA';
+      const isConflict = v && counts[v] > 1;
+      if (isConflict) conflicts++;
+      const isSwapSrc = diacSwapSource && diacSwapSource.r === rIdx && diacSwapSource.c === cIdx;
+      const content = diacExcelStyle ? escapeHtml(v) : `<span class="pos-pill ${getPosPillClass(v)}">${escapeHtml(v || '—')}</span>`;
+      html += `<td class="pos-cell ${isSub?'is-sub':''} ${isTes?'is-tes':''} ${isConflict?'has-conflict':''} ${isSwapSrc?'swap-src':''}" onclick="onDiacCellClick(${rIdx},${cIdx})">${content}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody>';
+  tbl.innerHTML = html;
+
+  const badge = document.getElementById('diac-conflict-badge');
+  if (conflicts > 0) { badge.className = 'badge badge-red'; badge.textContent = `⚠ ${Math.ceil(conflicts / 2)} conflito(s)`; }
+  else { badge.className = 'badge badge-green'; badge.textContent = '✓ Sem conflitos'; }
+  renderDiacAudit(scale);
+}
+
+function renderDiacAudit(scale) {
+  const positions = [...BASE_POSITIONS, 'SUBSTITUIÇÃO'];
+  const counts = {};
+  scale.deacons.forEach(d => { counts[d] = {}; positions.forEach(p => counts[d][p] = 0); });
+  scale.rows.forEach(row => {
+    if (row.sep) return;
+    (row.vals || []).forEach((v, i) => {
+      const d = scale.deacons[i]; if (!d || !v) return;
+      const key = BASE_POSITIONS.includes(v.toUpperCase()) ? v.toUpperCase() : 'SUBSTITUIÇÃO';
+      counts[d][key] = (counts[d][key] || 0) + 1;
+    });
+  });
+  let html = `<thead><tr><th style="text-align:left">Posição</th>${scale.deacons.map(d => `<th>${escapeHtml(d)}</th>`).join('')}</tr></thead><tbody>`;
+  positions.forEach(p => {
+    html += `<tr><td style="text-align:left;font-weight:700;color:${p==='SUBSTITUIÇÃO'?'#DC2626':'#334155'}">${p}</td>`;
+    scale.deacons.forEach(d => {
+      const n = counts[d][p] || 0;
+      const cls = n === 0 ? 'heat-0' : n === 1 ? 'heat-1' : n === 2 ? 'heat-2' : 'heat-3';
+      html += `<td class="${cls}">${n}</td>`;
+    });
+    html += '</tr>';
+  });
+  document.getElementById('diac-audit-table').innerHTML = html + '</tbody>';
+}
+
+function toggleDiacVisualStyle() {
+  diacExcelStyle = !diacExcelStyle;
+  const btn = document.getElementById('btn-diac-style');
+  btn.textContent = diacExcelStyle ? '🎨 Oficial Excel' : '🎨 Modern SaaS';
+  btn.classList.toggle('active-toggle', diacExcelStyle);
+  renderDiacTable();
+}
+
+function toggleDiacSwapMode() {
+  diacSwapMode = !diacSwapMode; diacSwapSource = null;
+  const btn = document.getElementById('btn-diac-swap');
+  btn.classList.toggle('active-toggle', diacSwapMode);
+  btn.textContent = diacSwapMode ? '⇄ Troca: ATIVA' : '⇄ Troca Rápida';
+  renderDiacTable();
+  if (diacSwapMode) toast('Clique em 2 células para permutar as posições.');
+}
+
+function onDiacCellClick(rIdx, cIdx) {
+  const scale = getActiveDiac(); if (!scale) return;
+  if (diacSwapMode) {
+    if (!diacSwapSource) { diacSwapSource = { r: rIdx, c: cIdx }; renderDiacTable(); }
+    else {
+      const a = scale.rows[diacSwapSource.r].vals[diacSwapSource.c];
+      const b = scale.rows[rIdx].vals[cIdx];
+      scale.rows[diacSwapSource.r].vals[diacSwapSource.c] = b;
+      scale.rows[rIdx].vals[cIdx] = a;
+      scale.synced = false; diacSwapSource = null;
+      renderDiacTable(); renderDiaconosHistory();
+      toast(`Trocado: ${a} ⇄ ${b}`, 'success');
+    }
+    return;
+  }
+  const curVal = scale.rows[rIdx].vals[cIdx];
+  const nextVal = prompt(`Alterar posição de ${scale.deacons[cIdx]} (${scale.rows[rIdx].data} - ${scale.rows[rIdx].culto}):\nOpções: ${[...BASE_POSITIONS,'GILDO','ALBERTO'].join(', ')}`, curVal);
+  if (nextVal !== null && nextVal.trim() !== '') {
+    scale.rows[rIdx].vals[cIdx] = nextVal.trim().toUpperCase();
+    scale.synced = false; renderDiacTable(); renderDiaconosHistory();
+  }
+}
+
+function addDiacCultoRow() {
+  const scale = getActiveDiac(); if (!scale) return;
+  const data = prompt('Data do culto (ex: 31/12/2026):', '31/12/2026'); if (!data) return;
+  const culto = prompt('Nome do culto:', 'Culto Especial') || 'Especial';
+  const nextShift = OFFICIAL_SHIFTS[(detectLastShiftIndex(scale) + 1) % 6];
+  const vals = buildOfficialPatternRow(nextShift, scale.deacons, { niltonGildo: true, rogerioAlberto: true, lilsonGeraldo: true });
+  scale.rows.push({ data, culto, vals });
+  scale.synced = false; renderDiacTable(); renderDiaconosHistory();
+}
+
+function openNewDiaconosModal() {
+  ndOffset = 0;
+  const latest = diacScales[0];
+  if (latest && latest.deacons && latest.deacons.length) {
+    document.getElementById('nd-deacons').value = latest.deacons.join(', ');
+  }
+  openModal('modal-new-diac');
+  refreshDiacPreview();
+}
+
+function getNewDiacParams() {
+  const mesIdx = parseInt(document.getElementById('nd-mes').value, 10);
+  const mesNome = document.getElementById('nd-mes').options[mesIdx].text;
+  const ano = parseInt(document.getElementById('nd-ano').value, 10) || 2026;
+  const mode = document.getElementById('nd-mode').value;
+  const deacons = document.getElementById('nd-deacons').value.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+  const daysCfg = { domM: document.getElementById('nd-dom-m').checked, domN: document.getElementById('nd-dom-n').checked, seg: document.getElementById('nd-seg').checked, qua: document.getElementById('nd-qua').checked, sex: document.getElementById('nd-sex').checked };
+  const rules = { niltonGildo: document.getElementById('nd-rule-nilton').checked, rogerioAlberto: document.getElementById('nd-rule-rogerio').checked, lilsonGeraldo: document.getElementById('nd-rule-lilson').checked };
+  const syncExcel = document.getElementById('nd-sync-excel').checked;
+  return { mesIdx, mesNome, ano, mode, deacons, daysCfg, rules, syncExcel };
+}
+
+function refreshDiacPreview() {
+  const p = getNewDiacParams();
+  document.getElementById('nd-offset-lbl').textContent = ndOffset === 0 ? 'Auto' : `+${ndOffset}`;
+  const rows = generateSmartSchedule(p.mesIdx, p.ano, p.deacons, p.mode, p.daysCfg, p.rules, ndOffset);
+  document.getElementById('nd-preview-count').textContent = rows.filter(r => !r.sep).length;
+  let html = `<thead><tr><th class="th-meta">DATA</th><th class="th-meta">CULTOS</th>${p.deacons.map(d => `<th>${escapeHtml(d)}</th>`).join('')}</tr></thead><tbody>`;
+  rows.forEach(r => {
+    if (r.sep) { html += `<tr class="week-sep">${Array(p.deacons.length + 2).fill('<td>-</td>').join('')}</tr>`; return; }
+    html += `<tr><td class="col-data">${escapeHtml(formatDiacDateExcel(r.data))}</td><td class="col-culto">${escapeHtml(r.culto)}</td>` +
+      r.vals.map(v => `<td class="pos-cell ${!BASE_POSITIONS.includes(v)?'is-sub':''}">${escapeHtml(v)}</td>`).join('') + '</tr>';
+  });
+  document.getElementById('nd-preview-table').innerHTML = html + '</tbody>';
+}
+
+async function confirmNewDiaconos() {
+  const p = getNewDiacParams();
+  if (p.deacons.length < 2) { toast('Informe ao menos 2 diáconos.', 'warn'); return; }
+  const rows = generateSmartSchedule(p.mesIdx, p.ano, p.deacons, p.mode, p.daysCfg, p.rules, ndOffset);
+  const title = `ESCALA DIÁCONOS - ${p.mesNome} ${p.ano}`;
+  try {
+    const res = await apiCall('/api/diaconos/new', 'POST', {
+      title, mes: p.mesNome, ano: p.ano, deacons: p.deacons, rows, syncExcel: p.syncExcel
+    }, p.syncExcel ? 'Gerando escala e gravando em TABELA DIACONOS OFICIAL.xls...' : 'Salvando escala no banco...');
+    const nova = { id: res.id, title, mes: p.mesNome, ano: p.ano, deacons: p.deacons, rows, source: 'Gerada', linhaExcel: res.linhaExcel || 0, synced: !!res.synced };
+    diacScales.unshift(nova);
+    activeDiacId = nova.id;
+    closeModal('modal-new-diac');
+    populateDiacYearFilter(); renderDiaconosHistory(); renderDiacTable();
+    if (res.synced) toast(`${title} criada e gravada no Excel!`, 'success');
+    else if (res.excelError) toast('Criada no banco, aviso Excel: ' + res.excelError, 'warn');
+    else toast(`${title} criada no banco!`, 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function saveDiacExcel() {
+  const scale = getActiveDiac(); if (!scale) return;
+  try {
+    const res = await apiCall('/api/diaconos/save', 'POST', {
+      id: scale.id, title: scale.title, linhaExcel: scale.linhaExcel || 0,
+      deacons: scale.deacons, rows: scale.rows, syncExcel: true
+    }, 'Salvando escala e atualizando TABELA DIACONOS OFICIAL.xls...');
+    scale.synced = !!res.synced;
+    scale.linhaExcel = res.linhaExcel || scale.linhaExcel;
+    renderDiaconosHistory();
+    if (res.synced) toast(`"${scale.title}" sincronizada com TABELA DIACONOS OFICIAL.xls!`, 'success');
+    else toast('Salva no banco, mas aviso no Excel: ' + (res.excelError || 'erro'), 'warn');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deleteDiacScale(id) {
+  if (!confirm('Excluir esta escala gerada do banco?')) return;
+  try {
+    await apiCall('/api/diaconos/delete', 'POST', { id }, 'Removendo...');
+    diacScales = diacScales.filter(s => s.id !== id);
+    if (activeDiacId === id && diacScales.length) activeDiacId = diacScales[0].id;
+    populateDiacYearFilter(); renderDiaconosHistory(); renderDiacTable();
+    toast('Escala removida.');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function copyDiacWhatsApp() {
+  const scale = getActiveDiac(); if (!scale) return;
+  let txt = `*${scale.title}*\n\n`;
+  scale.rows.forEach(r => {
+    if (r.sep) { txt += `━━━━━━━━━━━━━━\n`; return; }
+    txt += `📅 *${r.data} (${r.culto})*\n`;
+    scale.deacons.forEach((d, i) => { txt += `• ${d}: ${r.vals[i]}\n`; });
+    txt += '\n';
+  });
+  navigator.clipboard?.writeText(txt).then(() => toast('Escala copiada para WhatsApp!', 'success')).catch(() => toast('Não foi possível copiar.', 'warn'));
+}
+
+function buildDiacPrintHtml(scale) {
+  const deacons = scale.deacons || [];
+  const totalCols = deacons.length + 2;
+  let colWidthsPct = [];
+  if (deacons.length === 10) {
+    const sum = DIAC_EXCEL_WIDTHS_PT.reduce((a, b) => a + b, 0);
+    colWidthsPct = DIAC_EXCEL_WIDTHS_PT.map(w => ((w / sum) * 100).toFixed(4) + '%');
+  } else {
+    const rem = (100 - 12.63) / Math.max(1, deacons.length);
+    colWidthsPct = ['5.66%', '6.97%', ...deacons.map(() => rem.toFixed(4) + '%')];
+  }
+
+  let html = `<div class="print-diac-page"><table class="xl-print-diac"><colgroup>`;
+  colWidthsPct.forEach(w => { html += `<col style="width:${w}">`; });
+  html += `</colgroup><thead>`;
+  html += `<tr class="xd-title-row"><th colspan="${totalCols}">${escapeHtml(scale.title || '')}</th></tr>`;
+  html += `<tr class="xd-hdr-row"><th class="xd-meta">DATA</th><th class="xd-meta">CULTOS</th>${deacons.map(d => `<th>${escapeHtml(d)}</th>`).join('')}</tr>`;
+  html += `</thead><tbody>`;
+
+  (scale.rows || []).forEach(row => {
+    if (row.sep) {
+      html += `<tr class="xd-sep-row">${Array(totalCols).fill('<td>-</td>').join('')}</tr>`;
+      return;
+    }
+    html += `<tr class="xd-data-row"><td class="xd-data">${escapeHtml(formatDiacDateExcel(row.data))}</td><td class="xd-culto">${escapeHtml(row.culto || '')}</td>`;
+    deacons.forEach((_, cIdx) => {
+      const v = (row.vals && row.vals[cIdx]) || '';
+      const isSub = v && !BASE_POSITIONS.includes(v.toUpperCase());
+      html += `<td class="xd-pos ${isSub ? 'xd-sub' : ''}">${escapeHtml(v)}</td>`;
+    });
+    html += `</tr>`;
+  });
+
+  html += `</tbody></table></div>`;
+  return html;
+}
+
+function printDiacSheet() {
+  const scale = getActiveDiac(); if (!scale) return;
+  document.getElementById('dynamic-page-style').textContent = '@page { size: 297mm 210mm; margin: 0; }';
+  document.getElementById('print-stage').innerHTML = buildDiacPrintHtml(scale);
+  window.print();
+}
+
+// ================================================================================
+// MODULE 3: ENVELOPES
+// ================================================================================
+let envelopes = [];
+let envSelectedIds = new Set();
+let envPage = 1;
+const ENV_PAGE_SIZE = 45;
+let previewMemberIdx = 0;
+
+const DEFAULT_ENV_LAYOUT = {
+  widthMm: 177.9, heightMm: 127.0, offsetX: 0, offsetY: 0, anoText: '2026', autoShrink: true,
+  fields: {
+    nome:   { label: 'Nome',     x: 34,  y: 12, size: 22, font: 'Arial, sans-serif', bold: true,  visible: true },
+    end:    { label: 'Endereço', x: 42,  y: 25, size: 14, font: 'Arial, sans-serif', bold: false, visible: true },
+    bairro: { label: 'Bairro',   x: 38,  y: 38, size: 14, font: 'Arial, sans-serif', bold: false, visible: true },
+    tel:    { label: 'Telefone', x: 102, y: 44, size: 11, font: 'Arial, sans-serif', bold: false, visible: true },
+    ano:    { label: 'Ano',      x: 35,  y: 52, size: 22, font: "'Times New Roman', serif", bold: false, visible: true }
+  }
+};
+let envLayout = JSON.parse(JSON.stringify(DEFAULT_ENV_LAYOUT));
+let selectedFieldKey = 'nome';
+let layoutSaveTimer = null;
+const PX_PER_MM = 640 / 177.9;
+
+function getDuplicateNamesSet() {
+  const counts = {};
+  envelopes.forEach(e => { const k = (e.nome || '').trim().toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
+  return new Set(Object.keys(counts).filter(k => counts[k] > 1));
+}
+
+function getFilteredEnvelopes() {
+  const q = (document.getElementById('env-search').value || '').trim().toLowerCase();
+  const fImp = document.getElementById('env-filter-imp').value;
+  const fBairro = document.getElementById('env-filter-bairro').value;
+  const sortMode = document.getElementById('env-sort').value;
+  const dups = getDuplicateNamesSet();
+
+  let arr = envelopes.filter(e => {
+    if (q && !((e.nome||'').toLowerCase().includes(q) || (e.end||'').toLowerCase().includes(q) || (e.bairro||'').toLowerCase().includes(q) || (e.tel||'').toLowerCase().includes(q))) return false;
+    if (fImp === 'S' && e.imp !== 'S') return false;
+    if (fImp === 'N' && e.imp !== 'N') return false;
+    if (fImp === 'empty' && e.imp !== '') return false;
+    if (fImp === 'printed' && !e.printed) return false;
+    if (fImp === 'unprinted_S' && !(e.imp === 'S' && !e.printed)) return false;
+    if (fImp === 'diff' && !e.diff) return false;
+    if (fImp === 'dup' && !dups.has((e.nome||'').trim().toLowerCase())) return false;
+    if (fBairro !== 'all' && e.bairro !== fBairro) return false;
+    return true;
+  });
+  arr.sort((a, b) => {
+    if (sortMode === 'bairro') {
+      const bc = (a.bairro || 'ZZZ').localeCompare(b.bairro || 'ZZZ', 'pt-BR');
+      if (bc !== 0) return bc;
+    }
+    return (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
+  });
+  return arr;
+}
+
+function getPreviewMembersList() {
+  const sList = envelopes.filter(e => e.imp === 'S');
+  return sList.length ? sList : envelopes;
+}
+
+function updateEnvelopeKpisAndBairros() {
+  const total = envelopes.length;
+  const cntS = envelopes.filter(e => e.imp === 'S').length;
+  const cntN = envelopes.filter(e => e.imp === 'N').length;
+  const cntE = envelopes.filter(e => e.imp === '').length;
+  const cntP = envelopes.filter(e => e.printed).length;
+  const cntD = envelopes.filter(e => e.diff).length;
+
+  document.getElementById('cnt-envelopes').textContent = total;
+  document.getElementById('ekpi-total').textContent = total;
+  document.getElementById('ekpi-s').textContent = cntS;
+  document.getElementById('ekpi-n').textContent = cntN;
+  document.getElementById('ekpi-empty').textContent = cntE;
+  document.getElementById('ekpi-printed').textContent = cntP;
+  document.getElementById('ekpi-diffs').textContent = cntD;
+  document.getElementById('env-diff-badge').textContent = cntD;
+  document.getElementById('etab-lista').textContent = `📋 Cadastro & Fila (${total})`;
+
+  const bCounts = {};
+  envelopes.forEach(e => { if (e.bairro) bCounts[e.bairro] = (bCounts[e.bairro] || 0) + 1; });
+  const sortedB = Object.keys(bCounts).sort((a,b) => a.localeCompare(b, 'pt-BR'));
+  const curVal = document.getElementById('env-filter-bairro').value;
+  document.getElementById('env-filter-bairro').innerHTML = `<option value="all">Todos os Bairros (${sortedB.length})</option>` + sortedB.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)} (${bCounts[b]})</option>`).join('');
+  if (sortedB.includes(curVal)) document.getElementById('env-filter-bairro').value = curVal;
+  document.getElementById('bp-bairro').innerHTML = sortedB.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)} (${bCounts[b]})</option>`).join('');
+
+  const pSel = document.getElementById('env-preview-select');
+  const prevMembers = getPreviewMembersList();
+  pSel.innerHTML = prevMembers.map((m, i) => `<option value="${i}">${escapeHtml(m.nome)} (${escapeHtml(m.bairro || 'S/B')})</option>`).join('');
+  if (previewMemberIdx >= prevMembers.length) previewMemberIdx = 0;
+  pSel.value = String(previewMemberIdx);
+}
+
+function setEnvQuickFilter(val) { document.getElementById('env-filter-imp').value = val; envPage = 1; renderEnvelopesTable(); }
+
+function renderEnvelopesTable() {
+  const arr = getFilteredEnvelopes();
+  const dups = getDuplicateNamesSet();
+  const maxPage = Math.max(1, Math.ceil(arr.length / ENV_PAGE_SIZE));
+  if (envPage > maxPage) envPage = maxPage;
+  const start = (envPage - 1) * ENV_PAGE_SIZE;
+  const slice = arr.slice(start, start + ENV_PAGE_SIZE);
+
+  document.getElementById('env-sel-info').textContent = `${envSelectedIds.size} sel.`;
+  document.getElementById('env-page-info').textContent = `Exibindo ${arr.length ? start + 1 : 0}–${Math.min(start + ENV_PAGE_SIZE, arr.length)} de ${arr.length} (Pág. ${envPage}/${maxPage})`;
+
+  document.getElementById('env-tbody').innerHTML = slice.map(e => {
+    const sel = envSelectedIds.has(e.id);
+    const isDup = dups.has((e.nome||'').trim().toLowerCase());
+    let badge = '<span class="badge badge-green">OK</span>';
+    if (e.diff && e.diff.onlyInBase) badge = '<span class="badge badge-indigo">Só Base</span>';
+    else if (e.diff && e.diff.missingInBase) badge = '<span class="badge badge-amber">Fora Base</span>';
+    else if (e.diff) badge = '<span class="badge badge-red">Diff Base</span>';
+    if (isDup) badge += ' <span class="badge badge-violet">Dup</span>';
+    if (e.printed) badge = `<span class="badge badge-blue" title="${escapeHtml(e.printedAt)}">✓ Impresso</span>`;
+    const impCls = e.imp === 'S' ? 'imp-S' : e.imp === 'N' ? 'imp-N' : 'imp-empty';
+    const impTxt = e.imp === 'S' ? '✓ SIM (S)' : e.imp === 'N' ? 'NÃO (N)' : '? PEND.';
+    return `<tr class="${sel ? 'row-selected' : ''}">
+      <td style="text-align:center"><input type="checkbox" ${sel ? 'checked' : ''} onchange="toggleEnvRowSelect(${e.id}, this.checked)" /></td>
+      <td style="font-weight:600;color:#0F172A">${escapeHtml(e.nome)}</td>
+      <td>${escapeHtml(e.end || '—')}</td>
+      <td>${escapeHtml(e.bairro || '—')}</td>
+      <td style="font-size:11.5px">${escapeHtml(e.tel || '—')}</td>
+      <td style="text-align:center"><button class="imp-toggle ${impCls}" onclick="cycleImprimir(${e.id})">${impTxt}</button></td>
+      <td>${badge}</td>
+      <td style="text-align:right;white-space:nowrap">
+        <button class="btn btn-ghost btn-xs" title="Ver Envelope" onclick="previewSpecificMember(${e.id})">📐</button>
+        <button class="btn btn-ghost btn-xs" title="Editar" onclick="openEnvMemberModal(${e.id})">✏️</button>
+        <button class="btn btn-ghost btn-xs" title="Excluir" onclick="deleteEnvMember(${e.id})">🗑️</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function changeEnvPage(delta) {
+  const maxPage = Math.max(1, Math.ceil(getFilteredEnvelopes().length / ENV_PAGE_SIZE));
+  envPage = Math.max(1, Math.min(maxPage, envPage + delta));
+  renderEnvelopesTable();
+}
+function toggleEnvRowSelect(id, checked) { if (checked) envSelectedIds.add(id); else envSelectedIds.delete(id); renderEnvelopesTable(); }
+function toggleSelectAllVisible(checked) {
+  const arr = getFilteredEnvelopes(); const start = (envPage - 1) * ENV_PAGE_SIZE;
+  arr.slice(start, start + ENV_PAGE_SIZE).forEach(e => { if (checked) envSelectedIds.add(e.id); else envSelectedIds.delete(e.id); });
+  renderEnvelopesTable();
+}
+
+async function cycleImprimir(id) {
+  const rec = envelopes.find(e => e.id === id); if (!rec) return;
+  const next = rec.imp === 'S' ? 'N' : 'S';
+  try {
+    const res = await apiCall('/api/envelopes/bulk', 'POST', { action: 'set_imp', ids: [id], value: next });
+    envelopes = res.envelopes;
+    updateEnvelopeKpisAndBairros(); renderEnvelopesTable();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function bulkSetImprimir(val) {
+  if (!envSelectedIds.size) { toast('Marque ao menos um registro.', 'warn'); return; }
+  try {
+    const res = await apiCall('/api/envelopes/bulk', 'POST', { action: 'set_imp', ids: Array.from(envSelectedIds), value: val }, 'Atualizando registros...');
+    envelopes = res.envelopes;
+    updateEnvelopeKpisAndBairros(); renderEnvelopesTable();
+    toast(`${res.affected} registros atualizados para Imprimir = ${val}.`, 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function resetAllPrinted() {
+  if (!confirm('Limpar a marcação de "Impresso" de todos os envelopes (útil ao iniciar um novo ano)?')) return;
+  try {
+    const res = await apiCall('/api/envelopes/bulk', 'POST', { action: 'reset_printed' }, 'Limpando status...');
+    envelopes = res.envelopes;
+    updateEnvelopeKpisAndBairros(); renderEnvelopesTable();
+    toast('Status de impressão zerado!', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function switchEnvView(view) {
+  ['lista','designer','reconcilia'].forEach(v => {
+    document.getElementById('env-view-' + v).classList.toggle('active', v === view);
+    document.getElementById('etab-' + v).className = 'btn btn-sm ' + (v === view ? 'btn-primary' : 'btn-secondary');
+  });
+  if (view === 'designer') { renderCalibControls(); renderEnvelopeCanvas(); }
+  if (view === 'reconcilia') { renderReconciliaView(); }
+}
+
+function openEnvMemberModal(id) {
+  const rec = id ? envelopes.find(e => e.id === id) : null;
+  document.getElementById('em-title').textContent = rec ? '✏️ Editar Cadastro de Envelope' : '✉️ Novo Cadastro de Envelope';
+  document.getElementById('em-id').value = rec ? rec.id : '';
+  document.getElementById('em-nome').value = rec ? rec.nome : '';
+  document.getElementById('em-end').value = rec ? rec.end : '';
+  document.getElementById('em-bairro').value = rec ? rec.bairro : '';
+  document.getElementById('em-tel').value = rec ? rec.tel : '';
+  document.getElementById('em-imp').value = rec ? rec.imp : 'S';
+  openModal('modal-env-member');
+}
+
+async function saveEnvMember() {
+  const id = parseInt(document.getElementById('em-id').value, 10) || 0;
+  const nome = document.getElementById('em-nome').value.trim();
+  if (!nome) { toast('Informe o nome do membro.', 'warn'); return; }
+  const payload = { id, nome, end: document.getElementById('em-end').value.trim(), bairro: document.getElementById('em-bairro').value.trim(), tel: document.getElementById('em-tel').value.trim(), imp: document.getElementById('em-imp').value };
+  try {
+    const res = await apiCall('/api/envelopes/save', 'POST', payload, 'Salvando no banco...');
+    if (id > 0) {
+      const rec = envelopes.find(e => e.id === id);
+      if (rec) Object.assign(rec, payload);
+      toast('Cadastro atualizado!', 'success');
+    } else {
+      envelopes.unshift({ ...payload, id: res.id, src: 'novo', diff: null, printed: false, printedAt: '' });
+      toast('Novo cadastro salvo!', 'success');
+    }
+    closeModal('modal-env-member');
+    updateEnvelopeKpisAndBairros(); renderEnvelopesTable();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deleteEnvMember(id) {
+  const rec = envelopes.find(e => e.id === id); if (!rec) return;
+  if (!confirm(`Excluir "${rec.nome}" da lista de envelopes?`)) return;
+  try {
+    await apiCall('/api/envelopes/delete', 'POST', { id }, 'Excluindo...');
+    envelopes = envelopes.filter(e => e.id !== id);
+    envSelectedIds.delete(id);
+    updateEnvelopeKpisAndBairros(); renderEnvelopesTable();
+    toast('Cadastro excluído.');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function previewSpecificMember(id) {
+  const list = getPreviewMembersList();
+  let idx = list.findIndex(m => m.id === id);
+  if (idx < 0) idx = 0;
+  previewMemberIdx = idx;
+  document.getElementById('env-preview-select').value = String(previewMemberIdx);
+  switchEnvView('designer');
+}
+
+function initEnvelopeRulers() {
+  let h = '', v = '';
+  for (let cm = 0; cm <= 17; cm++) h += `<div style="width:${(10*PX_PER_MM).toFixed(1)}px;border-left:1px solid #94A3B8;padding-left:2px;flex-shrink:0">${cm}</div>`;
+  for (let cm = 0; cm <= 12; cm++) v += `<div style="height:${(10*PX_PER_MM).toFixed(1)}px;border-top:1px solid #94A3B8;padding-left:2px;flex-shrink:0">${cm}</div>`;
+  document.getElementById('env-ruler-h').innerHTML = h;
+  document.getElementById('env-ruler-v').innerHTML = v;
+}
+
+function renderCalibControls() {
+  document.getElementById('cfg-env-ano').value = envLayout.anoText;
+  document.getElementById('cfg-env-autoshrink').checked = !!envLayout.autoShrink;
+  document.getElementById('cfg-off-x').value = envLayout.offsetX;
+  document.getElementById('cfg-off-y').value = envLayout.offsetY;
+  document.getElementById('calib-field-tabs').innerHTML = Object.entries(envLayout.fields).map(([k, f]) =>
+    `<button class="btn btn-xs ${k === selectedFieldKey ? 'btn-primary' : 'btn-secondary'}" onclick="selectedFieldKey='${k}';renderCalibControls();renderEnvelopeCanvas()">${f.label}</button>`
+  ).join('');
+  const f = envLayout.fields[selectedFieldKey];
+  document.getElementById('cf-x').value = f.x;
+  document.getElementById('cf-y').value = f.y;
+  document.getElementById('cf-size').value = f.size;
+  document.getElementById('cf-font').value = f.font;
+  document.getElementById('cf-bold').checked = !!f.bold;
+  document.getElementById('cf-visible').checked = !!f.visible;
+}
+
+function updateSelectedFieldProp(prop, val) {
+  envLayout.fields[selectedFieldKey][prop] = val;
+  renderEnvelopeCanvas();
+  scheduleSaveLayout();
+}
+
+function scheduleSaveLayout() {
+  clearTimeout(layoutSaveTimer);
+  layoutSaveTimer = setTimeout(() => { apiCall('/api/envelopes/layout', 'POST', envLayout).catch(() => {}); }, 800);
+}
+
+async function saveLayoutNow() {
+  try {
+    await apiCall('/api/envelopes/layout', 'POST', envLayout, 'Salvando calibração...');
+    toast('Calibração milimétrica salva no banco!', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function resetEnvLayout() {
+  envLayout = JSON.parse(JSON.stringify(DEFAULT_ENV_LAYOUT));
+  renderCalibControls(); renderEnvelopeCanvas(); saveLayoutNow();
+}
+
+function computeEffectiveFontSize(fieldKey, text, basePt) {
+  if (fieldKey === 'nome' && envLayout.autoShrink && text.length > 30) {
+    return Math.max(14, basePt - Math.ceil((text.length - 30) * 0.45));
+  }
+  return basePt;
+}
+
+function renderEnvelopeCanvas() {
+  document.getElementById('env-guides').classList.toggle('hidden', !document.getElementById('chk-env-guides').checked);
+  const list = getPreviewMembersList();
+  const m = list[previewMemberIdx] || { nome: 'Jonas Rosa Santos e Esposa', end: 'Av. Vinicius de Moraes nº31', bairro: 'Liberdade', tel: '98856-9893' };
+  const values = { nome: m.nome, end: m.end, bairro: m.bairro, tel: m.tel, ano: envLayout.anoText };
+  const layer = document.getElementById('env-fields-layer');
+  layer.innerHTML = '';
+
+  Object.entries(envLayout.fields).forEach(([k, f]) => {
+    if (!f.visible) return;
+    const text = values[k] || '';
+    const pt = computeEffectiveFontSize(k, text, f.size);
+    const pxFont = pt * 0.352778 * PX_PER_MM;
+    const div = document.createElement('div');
+    div.className = 'env-field' + (k === selectedFieldKey ? ' active-field' : '');
+    div.style.left = ((f.x + envLayout.offsetX) * PX_PER_MM) + 'px';
+    div.style.top = ((f.y + envLayout.offsetY) * PX_PER_MM) + 'px';
+    div.style.fontFamily = f.font;
+    div.style.fontSize = pxFont + 'px';
+    div.style.fontWeight = f.bold ? '700' : '400';
+    div.textContent = text;
+
+    div.addEventListener('mousedown', ev => {
+      ev.preventDefault();
+      selectedFieldKey = k; renderCalibControls();
+      const startX = ev.clientX, startY = ev.clientY, origX = f.x, origY = f.y;
+      const onMove = mv => {
+        f.x = Math.round((origX + (mv.clientX - startX) / PX_PER_MM) * 2) / 2;
+        f.y = Math.round((origY + (mv.clientY - startY) / PX_PER_MM) * 2) / 2;
+        div.style.left = ((f.x + envLayout.offsetX) * PX_PER_MM) + 'px';
+        div.style.top = ((f.y + envLayout.offsetY) * PX_PER_MM) + 'px';
+        document.getElementById('cf-x').value = f.x;
+        document.getElementById('cf-y').value = f.y;
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        scheduleSaveLayout();
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+    layer.appendChild(div);
+  });
+}
+
+function stepPreviewMember(delta) {
+  const list = getPreviewMembersList(); if (!list.length) return;
+  previewMemberIdx = (previewMemberIdx + delta + list.length) % list.length;
+  document.getElementById('env-preview-select').value = String(previewMemberIdx);
+  renderEnvelopeCanvas();
+}
+
+function renderReconciliaView() {
+  const onlyBase = envelopes.filter(e => e.diff && e.diff.onlyInBase);
+  const missingBase = envelopes.filter(e => e.diff && e.diff.missingInBase);
+  const modified = envelopes.filter(e => e.diff && !e.diff.onlyInBase && !e.diff.missingInBase);
+  const santaSemAcento = envelopes.filter(e => e.bairro === 'Santa Monica').length;
+
+  let html = `<div class="kpi-row">
+    <div class="kpi-card"><div class="kpi-head"><span>SÓ NA BASE</span><span class="dot dot-blue"></span></div><div class="kpi-val">${onlyBase.length}</div><div class="kpi-sub">Já unificados no banco</div></div>
+    <div class="kpi-card"><div class="kpi-head"><span>ENDEREÇO/TEL DIVERGENTE</span><span class="dot dot-amber"></span></div><div class="kpi-val">${modified.length}</div><div class="kpi-sub">Entre 2026.xlsx e Base</div></div>
+    <div class="kpi-card"><div class="kpi-head"><span>"S" FORA DA BASE</span><span class="dot dot-amber"></span></div><div class="kpi-val">${missingBase.length}</div><div class="kpi-sub">Marcados S em 2026</div></div>
+    <div class="kpi-card"><div class="kpi-head"><span>"SANTA MONICA" S/ ACENTO</span><span class="dot dot-green"></span></div><div class="kpi-val">${santaSemAcento}</div><div class="kpi-sub">Padronizar em 1 clique</div></div>
+  </div>`;
+
+  if (!modified.length) {
+    html += `<div class="card" style="padding:18px;text-align:center;color:#059669;font-weight:700">✓ Todas as divergências de endereço/telefone estão resolvidas!</div>`;
+  } else {
+    html += `<div class="card" style="overflow:hidden"><table class="web-grid"><thead><tr><th>Nome</th><th>Envelopes 2026.xlsx</th><th>Base para imprimir.xlsx</th><th style="text-align:right">Ação</th></tr></thead><tbody>`;
+    modified.forEach(e => {
+      const bEnd = e.diff.end !== undefined ? e.diff.end : e.end;
+      const bBai = e.diff.bairro !== undefined ? e.diff.bairro : e.bairro;
+      const bTel = e.diff.tel !== undefined ? e.diff.tel : e.tel;
+      html += `<tr><td style="font-weight:700">${escapeHtml(e.nome)}</td>
+        <td style="font-size:11.5px">${escapeHtml(e.end)} • <b>${escapeHtml(e.bairro)}</b> • ${escapeHtml(e.tel)}</td>
+        <td style="font-size:11.5px;color:#1D4ED8">${escapeHtml(bEnd)} • <b>${escapeHtml(bBai)}</b> • ${escapeHtml(bTel)}</td>
+        <td style="text-align:right;white-space:nowrap">
+          <button class="btn btn-secondary btn-xs" onclick="resolveDiff(${e.id},'2026')">Manter 2026</button>
+          <button class="btn btn-primary btn-xs" onclick="resolveDiff(${e.id},'base')">Usar Base ✓</button>
+        </td></tr>`;
+    });
+    html += '</tbody></table></div>';
+  }
+  document.getElementById('reconcilia-content').innerHTML = html;
+}
+
+async function resolveDiff(id, choice) {
+  try {
+    const res = await apiCall('/api/envelopes/bulk', 'POST', { action: 'resolve_diff', id, choice });
+    envelopes = res.envelopes;
+    updateEnvelopeKpisAndBairros(); renderEnvelopesTable(); renderReconciliaView();
+    toast('Divergência resolvida no banco!', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function applyAllBaseUpdates() {
+  try {
+    const res = await apiCall('/api/envelopes/bulk', 'POST', { action: 'apply_all_base' }, 'Aplicando dados mais recentes da Base...');
+    envelopes = res.envelopes;
+    updateEnvelopeKpisAndBairros(); renderEnvelopesTable(); renderReconciliaView();
+    toast(`${res.affected} cadastros atualizados com a Base!`, 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function normalizeBairros() {
+  try {
+    const res = await apiCall('/api/envelopes/bulk', 'POST', { action: 'normalize_bairros' }, 'Padronizando bairros...');
+    envelopes = res.envelopes;
+    updateEnvelopeKpisAndBairros(); renderEnvelopesTable(); renderReconciliaView();
+    toast(`${res.affected} nomes de bairros padronizados!`, 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function syncEnvelopesToExcel() {
+  try {
+    const res = await apiCall('/api/envelopes/sync-excel', 'POST', {}, 'Atualizando Envelopes 2026.xlsx e Base para imprimir.xlsx...');
+    toast(`Planilhas Excel atualizadas! (${res.qtdTotal} total / ${res.qtdBase} na Base de impressão)`, 'success');
+  } catch (e) { toast('Erro ao sincronizar Excel: ' + e.message, 'error'); }
+}
+
+function openBatchPrintModal() {
+  document.getElementById('bp-ano').value = envLayout.anoText;
+  openModal('modal-batch-print');
+  updateBatchPrintSummary();
+}
+
+function getBatchPrintList() {
+  const scope = document.getElementById('bp-scope').value;
+  const order = document.getElementById('bp-order').value;
+  const bairro = document.getElementById('bp-bairro').value;
+  document.getElementById('bp-bairro-wrap').style.display = scope === 'bairro' ? 'block' : 'none';
+  let list = envelopes.filter(e => {
+    if (scope === 'flag_S') return e.imp === 'S';
+    if (scope === 'unprinted_S') return e.imp === 'S' && !e.printed;
+    if (scope === 'selected') return envSelectedIds.has(e.id);
+    if (scope === 'bairro') return e.bairro === bairro && e.imp === 'S';
+    return false;
+  });
+  list.sort((a, b) => {
+    if (order === 'bairro') {
+      const bc = (a.bairro || 'ZZZ').localeCompare(b.bairro || 'ZZZ', 'pt-BR');
+      if (bc !== 0) return bc;
+    }
+    return (a.nome || '').localeCompare(b.nome || '', 'pt-BR');
+  });
+  return list;
+}
+
+function updateBatchPrintSummary() {
+  const full = getBatchPrintList();
+  const from = Math.max(1, parseInt(document.getElementById('bp-from').value, 10) || 1);
+  const to = Math.max(from, parseInt(document.getElementById('bp-to').value, 10) || full.length);
+  const sliced = full.slice(from - 1, to);
+  document.getElementById('bp-summary').innerHTML =
+    `<b>Disponíveis no filtro:</b> ${full.length} envelopes<br>` +
+    `<b>Lote a imprimir agora:</b> ${sliced.length} envelopes (nº ${from} até ${Math.min(to, full.length)})<br>` +
+    `<b>Papel:</b> 17,79 cm × 12,70 cm (Paisagem, 1 envelope por folha)`;
+}
+
+function buildPrintableEnvelopesHtml(members, anoOverride) {
+  return members.map(m => {
+    const vals = { nome: m.nome, end: m.end, bairro: m.bairro, tel: m.tel, ano: anoOverride || envLayout.anoText };
+    let inner = '';
+    Object.entries(envLayout.fields).forEach(([k, f]) => {
+      if (!f.visible) return;
+      const txt = vals[k] || '';
+      const pt = computeEffectiveFontSize(k, txt, f.size);
+      inner += `<div class="print-env-field" style="left:${(f.x+envLayout.offsetX).toFixed(1)}mm;top:${(f.y+envLayout.offsetY).toFixed(1)}mm;font-family:${f.font};font-size:${pt}pt;font-weight:${f.bold?700:400}">${escapeHtml(txt)}</div>`;
+    });
+    return `<div class="print-env-page">${inner}</div>`;
+  }).join('');
+}
+
+async function executeBatchPrint() {
+  const full = getBatchPrintList();
+  const from = Math.max(1, parseInt(document.getElementById('bp-from').value, 10) || 1);
+  const to = Math.max(from, parseInt(document.getElementById('bp-to').value, 10) || full.length);
+  const batch = full.slice(from - 1, to);
+  if (!batch.length) { toast('Nenhum envelope no intervalo.', 'warn'); return; }
+  const ano = document.getElementById('bp-ano').value || envLayout.anoText;
+
+  if (document.getElementById('bp-mark-printed').checked) {
+    try {
+      const res = await apiCall('/api/envelopes/bulk', 'POST', { action: 'mark_printed', ids: batch.map(e => e.id) });
+      envelopes = res.envelopes;
+      updateEnvelopeKpisAndBairros(); renderEnvelopesTable();
+    } catch (e) {}
+  }
+  closeModal('modal-batch-print');
+  document.getElementById('dynamic-page-style').textContent = '@page { size: 177.9mm 127mm; margin: 0; }';
+  document.getElementById('print-stage').innerHTML = buildPrintableEnvelopesHtml(batch, ano);
+  window.print();
+}
+
+function printSinglePreviewEnvelope() {
+  const m = getPreviewMembersList()[previewMemberIdx]; if (!m) return;
+  document.getElementById('dynamic-page-style').textContent = '@page { size: 177.9mm 127mm; margin: 0; }';
+  document.getElementById('print-stage').innerHTML = buildPrintableEnvelopesHtml([m], envLayout.anoText);
+  window.print();
+}
+
+// ================================================================================
+// BOOTSTRAP FROM DELPHI + FIREBIRD + EXCEL
+// ================================================================================
+function applyBootstrapData(res) {
+  if (res.paths) {
+    docPathsData = res.paths;
+    updateTopbarPathBadge();
+  } else if (res.folderPath) {
+    document.getElementById('lbl-folder').textContent = res.folderPath;
+  }
+  const exEl = document.getElementById('lbl-excel-status');
+  if (res.excelAvailable) {
+    exEl.className = 'badge badge-green';
+    exEl.textContent = '● Excel ' + (res.excelVersion || 'COM') + ' Conectado';
+  } else {
+    exEl.className = 'badge badge-amber';
+    exEl.textContent = '⚠ Excel COM não detectado';
+  }
+
+  passesTables = res.passes || [];
+  if (!activePassesId || !passesTables.some(t => t.id === activePassesId)) {
+    activePassesId = passesTables.length ? passesTables[0].id : 0;
+  }
+
+  diacScales = res.diaconos || [];
+  if (!activeDiacId || !diacScales.some(s => s.id === activeDiacId)) {
+    activeDiacId = diacScales.length ? diacScales[0].id : 0;
+  }
+
+  envelopes = res.envelopes || [];
+  if (res.layout && res.layout.fields) {
+    envLayout = res.layout;
+  }
+
+  renderPassesHistory();
+  renderPassesSheet();
+  populateDiacYearFilter();
+  renderDiaconosHistory();
+  renderDiacTable();
+  updateEnvelopeKpisAndBairros();
+  renderEnvelopesTable();
+}
+
+async function initApp() {
+  initEnvelopeRulers();
+  const params = new URLSearchParams(window.location.search);
+  const sub = params.get('sub');
+  if (sub && ['passes','diaconos','envelopes'].includes(sub)) switchDocSubmod(sub);
+
+  try {
+    const res = await apiCall('/api/bootstrap', 'GET', null, 'Carregando Documentos da Igreja (Firebird & Excel)...');
+    applyBootstrapData(res);
+  } catch (e) {
+    toast('Erro ao carregar módulo: ' + e.message, 'error');
+  }
+}
+
+initApp();
+</script>
+</body>
+</html>
