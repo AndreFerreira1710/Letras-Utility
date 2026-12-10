@@ -326,6 +326,7 @@ type
     procedure SetKeyboardEnabled(AEnabled: Boolean);
     procedure SetZoomPct(AZoomPct: Integer);
     procedure InjectCustomCSS(const ACss: string);
+    function ExecuteScript(const AJavascript: string): Boolean;
     function MeasureViewportWidthPx: Integer;
     procedure CloseBrowser;
 
@@ -1409,6 +1410,11 @@ begin
   if (FWebView = nil) or (Trim(AJavascript) = '') then Exit;
   WScript := AJavascript;
   Result := Succeeded(FWebView.ExecuteScript(PWideChar(WScript), nil));
+end;
+
+function TVMixWebBrowserHost.ExecuteScript(const AJavascript: string): Boolean;
+begin
+  Result := ExecJs(AJavascript);
 end;
 
 type

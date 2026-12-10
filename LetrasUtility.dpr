@@ -24,6 +24,7 @@ uses
   uFormDestaques in 'uFormDestaques.pas' {FormDestaques},
   uVSCodeThemeConfig in 'uVSCodeThemeConfig.pas',
   uVSCodeEditorWidgets in 'uVSCodeEditorWidgets.pas',
+  uDestaquesCadService in 'uDestaquesCadService.pas',
   uFormCadDestaque in 'uFormCadDestaque.pas' {FormCadDestaque},
   uFormSnippetsCultos in 'uFormSnippetsCultos.pas' {FormSnippetsCultos},
   uFormConfiguracoes in 'uFormConfiguracoes.pas' {FormConfiguracoes},

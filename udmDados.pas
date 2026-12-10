@@ -811,10 +811,10 @@ begin
   Texto := TStringList.Create;
   try
     Texto.Add('================================================================================');
-    Texto.Add('  IGREJA EVANG�LICA TABERN�CULO CRIST�O - UBERL�NDIA/MG');
+    Texto.Add('  IGREJA EVANG'#201'LICA TABERN'#193'CULO CRIST'#195'O - UBERL'#194'NDIA/MG');
     Texto.Add('  LETRAS UTILITY - DESTAQUES DO CULTO');
     Texto.Add('================================================================================');
-    Texto.Add('T�tulo: ' + ATitulo);
+    Texto.Add('T'#237'tulo: ' + ATitulo);
     Texto.Add('Data de Registro: ' + FormatDateTime('dd/mm/yyyy hh:nn:ss', Now));
     Texto.Add('Pregador / Obreiro: ' + APregador);
     Texto.Add('Operador de Letras: ' + G_NomeOperador + ' (' + G_UsuarioLogado + ')');
@@ -1009,7 +1009,7 @@ begin
             Linha := Linhas[I];
             LinhaTrim := Trim(Linha);
 
-            if (Pos('Título:', LinhaTrim) = 1) or (Pos('Titulo:', LinhaTrim) = 1) or (Pos('Ttulo:', LinhaTrim) = 1) then
+            if (Pos('T'#237'tulo:', LinhaTrim) = 1) or (Pos('Titulo:', LinhaTrim) = 1) or (Pos('Ttulo:', LinhaTrim) = 1) then
               TitExtraido := Trim(Copy(LinhaTrim, Pos(':', LinhaTrim) + 1, MaxInt))
             else if Pos('Data de Registro:', LinhaTrim) = 1 then
               DataTxtExtraida := Trim(Copy(LinhaTrim, Pos(':', LinhaTrim) + 1, MaxInt))

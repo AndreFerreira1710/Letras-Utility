@@ -1,0 +1,4482 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Letras Utility — Protótipo DestaquesCad Web (Fidelidade VS Code)</title>
+<style>
+  /* ============================================================================
+     LETRAS UTILITY — PROTÓTIPO INTERATIVO DESTAQUESCAD WEB (VS CODE WORKBENCH)
+     4 Opções de Layout + 5 Temas Oficiais (uVSCodeThemeConfig.pas)
+     100% Offline / Standalone (compatível com Edge WebView2)
+     ============================================================================ */
+
+  :root {
+    /* Paleta Letras Utility Chrome (para a moldura simulada do sistema) */
+    --lu-bg: #F8FAFC;
+    --lu-card: #FFFFFF;
+    --lu-border: #E2E8F0;
+    --lu-primary: #2563EB;
+    --lu-txt: #0F172A;
+    --lu-muted: #64748B;
+
+    /* Tokens Dinâmicos do Workbench VS Code (Padrão: Dracula Official) */
+    --vsc-editor-bg: #282A36;
+    --vsc-editor-fg: #F8F8F2;
+    --vsc-line-hl: #44475A;
+    --vsc-selection: rgba(68, 71, 90, 0.85);
+    --vsc-find-match: rgba(255, 184, 108, 0.30);
+    --vsc-find-active: rgba(255, 184, 108, 0.62);
+    --vsc-multi-bg: rgba(255, 121, 198, 0.25);
+    --vsc-multi-border: #FF79C6;
+    --vsc-gutter-fg: #6272A4;
+    --vsc-gutter-active: #F8F8F2;
+    --vsc-indent-guide: rgba(98, 114, 164, 0.28);
+    --vsc-whitespace: rgba(98, 114, 164, 0.45);
+    --vsc-ruler: rgba(98, 114, 164, 0.35);
+
+    --vsc-activity-bg: #343746;
+    --vsc-activity-fg: #F8F8F2;
+    --vsc-activity-inactive: #6272A4;
+    --vsc-activity-border: #FF79C6;
+    --vsc-badge-bg: #FF79C6;
+    --vsc-badge-fg: #282A36;
+
+    --vsc-sidebar-bg: #21222C;
+    --vsc-sidebar-fg: #F8F8F2;
+    --vsc-sidebar-border: #191A21;
+    --vsc-sidebar-sec: #282A36;
+
+    --vsc-title-bg: #21222C;
+    --vsc-title-fg: #F8F8F2;
+    --vsc-title-border: #191A21;
+
+    --vsc-tabs-bg: #191A21;
+    --vsc-tab-active-bg: #282A36;
+    --vsc-tab-active-fg: #F8F8F2;
+    --vsc-tab-active-top: #FF79C6;
+    --vsc-tab-inactive-bg: #21222C;
+    --vsc-tab-inactive-fg: #6272A4;
+    --vsc-tab-border: #191A21;
+
+    --vsc-breadcrumb-bg: #282A36;
+    --vsc-breadcrumb-fg: #6272A4;
+    --vsc-breadcrumb-focus: #F8F8F2;
+
+    --vsc-status-bg: #191A21;
+    --vsc-status-fg: #F8F8F2;
+    --vsc-status-border: #191A21;
+    --vsc-status-remote-bg: #BD93F9;
+    --vsc-status-remote-fg: #282A36;
+
+    --vsc-widget-bg: #21222C;
+    --vsc-widget-border: #44475A;
+    --vsc-input-bg: #282A36;
+    --vsc-input-fg: #F8F8F2;
+    --vsc-input-border: #44475A;
+    --vsc-btn-bg: #44475A;
+    --vsc-btn-fg: #F8F8F2;
+    --vsc-hover-bg: rgba(255, 255, 255, 0.07);
+    --vsc-list-active: rgba(189, 147, 249, 0.18);
+
+    --vsc-accent-primary: #BD93F9;
+    --vsc-accent-secondary: #FF79C6;
+    --vsc-accent-green: #50FA7B;
+    --vsc-accent-orange: #FFB86C;
+    --vsc-accent-cyan: #8BE9FD;
+    --vsc-accent-yellow: #F1FA8C;
+    --vsc-accent-red: #FF5555;
+
+    --vsc-minimap-bg: #282A36;
+    --vsc-minimap-slider: rgba(68, 71, 90, 0.55);
+    --vsc-scrollbar-thumb: rgba(121, 121, 121, 0.35);
+    --vsc-scrollbar-hover: rgba(150, 150, 150, 0.55);
+    --vsc-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+    --font-ui: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
+    --font-code: 'Cascadia Code', 'Consolas', 'JetBrains Mono', 'Courier New', monospace;
+    --editor-font-size: 14px;
+    --editor-line-height: 22px;
+    --sidebar-width: 274px;
+    --auxbar-width: 298px;
+    --panel-height: 178px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    overflow: hidden;
+    background: #0F172A;
+    color: var(--vsc-editor-fg);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  /* Scrollbars finos estilo VS Code */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--vsc-scrollbar-thumb); border-radius: 0; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--vsc-scrollbar-hover); }
+  ::-webkit-scrollbar-corner { background: transparent; }
+
+  .page-root {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100vw;
+    overflow: hidden;
+  }
+
+  /* ============================================================================
+     1. BARRA SUPERIOR DO PROTÓTIPO (SELETOR DE LAYOUTS E TEMAS)
+     ============================================================================ */
+  .proto-bar {
+    background: linear-gradient(90deg, #0B1120 0%, #111827 55%, #0F172A 100%);
+    border-bottom: 1px solid #1E293B;
+    color: #E2E8F0;
+    padding: 7px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    z-index: 200;
+  }
+  .proto-bar.hidden { display: none; }
+  .proto-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .proto-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(99, 102, 241, 0.16);
+    border: 1px solid rgba(129, 140, 248, 0.4);
+    color: #A5B4FC;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .proto-tag .pulse {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: #34D399;
+    box-shadow: 0 0 8px #34D399;
+  }
+  .layout-switcher {
+    display: inline-flex;
+    background: #020617;
+    border: 1px solid #1E293B;
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .layout-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: #94A3B8;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.14s ease;
+    white-space: nowrap;
+  }
+  .layout-btn:hover { color: #F8FAFC; background: rgba(255,255,255,0.06); }
+  .layout-btn.active {
+    background: #2563EB;
+    color: #FFFFFF;
+    border-color: #3B82F6;
+    box-shadow: 0 1px 6px rgba(37, 99, 235, 0.45);
+  }
+  .layout-btn .opt-key {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255,255,255,0.12);
+  }
+  .layout-btn.active .opt-key { background: rgba(255,255,255,0.25); }
+
+  .proto-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .theme-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #020617;
+    border: 1px solid #1E293B;
+    border-radius: 8px;
+    padding: 3px 6px;
+  }
+  .theme-dot-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 7px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #94A3B8;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .theme-dot-btn:hover { color: #F8FAFC; background: rgba(255,255,255,0.06); }
+  .theme-dot-btn.active {
+    color: #F8FAFC;
+    background: rgba(255,255,255,0.12);
+    border-color: rgba(255,255,255,0.22);
+  }
+  .theme-swatch {
+    width: 10px; height: 10px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.35);
+    display: inline-block;
+  }
+  .proto-action-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid #334155;
+    background: #1E293B;
+    color: #E2E8F0;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.14s;
+  }
+  .proto-action-btn:hover { background: #334155; color: #fff; }
+  .proto-action-btn.on { background: rgba(16, 185, 129, 0.18); border-color: #10B981; color: #6EE7B7; }
+
+  /* Botão flutuante para restaurar barra do protótipo quando ocultada */
+  .proto-restore-fab {
+    position: fixed;
+    bottom: 30px;
+    right: 16px;
+    z-index: 999;
+    background: #2563EB;
+    color: #fff;
+    border: 1px solid #60A5FA;
+    border-radius: 999px;
+    padding: 6px 13px;
+    font-size: 11.5px;
+    font-weight: 700;
+    font-family: var(--font-ui);
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    display: none;
+    align-items: center;
+    gap: 6px;
+  }
+  .proto-restore-fab.show { display: inline-flex; }
+
+  /* Faixa informativa discreta do layout selecionado */
+  .layout-desc-strip {
+    background: #172033;
+    border-bottom: 1px solid #1E293B;
+    color: #CBD5E1;
+    padding: 4px 14px;
+    font-size: 11.5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .layout-desc-strip.hidden { display: none; }
+  .layout-desc-strip strong { color: #F8FAFC; }
+  .layout-desc-pills { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .desc-chip {
+    font-size: 10.5px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.07);
+    color: #93C5FD;
+    border: 1px solid rgba(147,197,253,0.2);
+  }
+
+  /* ============================================================================
+     2. MOLDURA SIMULADA DO LETRAS UTILITY (HEADER + TWEBTABBAR)
+     ============================================================================ */
+  .lu-frame {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--lu-bg);
+  }
+  .lu-header {
+    height: 46px;
+    background: var(--lu-card);
+    border-bottom: 1px solid var(--lu-border);
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .lu-frame.no-chrome .lu-header,
+  .lu-frame.no-chrome .lu-tabbar { display: none; }
+
+  .lu-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .lu-logo {
+    width: 28px; height: 28px;
+    border-radius: 7px;
+    background: linear-gradient(135deg, #2563EB, #4F46E5);
+    color: #fff;
+    font-weight: 800;
+    font-size: 12px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .lu-title { font-size: 14px; font-weight: 800; color: var(--lu-txt); letter-spacing: -0.02em; }
+  .lu-sub { font-size: 11px; color: var(--lu-muted); margin-left: 4px; }
+  .lu-operator { font-size: 11.5px; color: var(--lu-muted); display: flex; align-items: center; gap: 8px; }
+  .lu-operator b { color: #1E3A8A; }
+
+  .lu-tabbar {
+    height: 33px;
+    background: #E2E8F0;
+    border-bottom: 1px solid #CBD5E1;
+    padding: 4px 10px 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .lu-tab {
+    height: 29px;
+    padding: 0 12px;
+    border-radius: 7px 7px 0 0;
+    background: #F1F5F9;
+    color: #64748B;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid transparent;
+    border-bottom: none;
+    cursor: default;
+  }
+  .lu-tab.active {
+    background: var(--vsc-title-bg);
+    color: var(--vsc-title-fg);
+    border-color: var(--vsc-title-border);
+    box-shadow: inset 0 2px 0 var(--vsc-tab-active-top);
+  }
+  .lu-tab .dot-dirty {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--vsc-accent-orange);
+    display: none;
+  }
+  .lu-tab.dirty .dot-dirty { display: inline-block; }
+
+  /* ============================================================================
+     3. VS CODE WORKBENCH (HOST WEBVIEW2 100% FIEL)
+     ============================================================================ */
+  .vsc-workbench {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--vsc-title-bg);
+    color: var(--vsc-editor-fg);
+    position: relative;
+    min-height: 0;
+  }
+
+  /* ---- 3.1 TITLE BAR (35px) ---- */
+  .vsc-titlebar {
+    height: 36px;
+    background: var(--vsc-title-bg);
+    border-bottom: 1px solid var(--vsc-title-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .vsc-title-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .vsc-brand-icon {
+    width: 18px; height: 18px;
+    color: var(--vsc-accent-primary);
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .vsc-menubar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .vsc-menu-item {
+    padding: 3px 7px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--vsc-title-fg);
+    opacity: 0.85;
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+  }
+  .vsc-menu-item:hover { opacity: 1; background: var(--vsc-hover-bg); }
+
+  /* Command Center Pill (Centro da Title Bar, idêntico ao VS Code moderno) */
+  .vsc-command-center {
+    flex: 1 1 360px;
+    max-width: 470px;
+    min-width: 170px;
+    height: 24px;
+    background: var(--vsc-input-bg);
+    border: 1px solid var(--vsc-input-border);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 0 10px;
+    color: var(--vsc-title-fg);
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color 0.14s, background 0.14s;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .vsc-command-center:hover {
+    border-color: var(--vsc-accent-primary);
+    background: var(--vsc-editor-bg);
+  }
+  .vsc-command-center .cc-title {
+    overflow: hidden; text-overflow: ellipsis; opacity: 0.92;
+  }
+  .vsc-command-center .cc-kbd {
+    font-size: 10.5px;
+    opacity: 0.65;
+    font-family: var(--font-code);
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--vsc-hover-bg);
+  }
+
+  .vsc-title-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .vsc-layout-toggles {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding-right: 6px;
+    margin-right: 2px;
+    border-right: 1px solid var(--vsc-input-border);
+  }
+  .vsc-icon-btn {
+    width: 26px; height: 24px;
+    border-radius: 4px;
+    border: none;
+    background: transparent;
+    color: var(--vsc-title-fg);
+    opacity: 0.78;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.12s;
+  }
+  .vsc-icon-btn:hover { opacity: 1; background: var(--vsc-hover-bg); }
+  .vsc-icon-btn.active { opacity: 1; color: var(--vsc-accent-primary); background: var(--vsc-hover-bg); }
+
+  .vsc-top-btn {
+    height: 25px;
+    padding: 0 10px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.14s;
+    white-space: nowrap;
+  }
+  .vsc-top-btn.ovl3 {
+    background: rgba(245, 158, 11, 0.16);
+    color: var(--vsc-accent-orange);
+    border-color: rgba(245, 158, 11, 0.42);
+  }
+  .vsc-top-btn.ovl3:hover { background: rgba(245, 158, 11, 0.28); }
+  .vsc-top-btn.ovl3.live {
+    background: #DC2626;
+    color: #fff;
+    border-color: #F87171;
+    box-shadow: 0 0 12px rgba(220, 38, 38, 0.55);
+  }
+  .vsc-top-btn.save {
+    background: rgba(16, 185, 129, 0.18);
+    color: var(--vsc-accent-green);
+    border-color: rgba(16, 185, 129, 0.42);
+  }
+  .vsc-top-btn.save:hover { background: rgba(16, 185, 129, 0.30); }
+  .vsc-top-btn.close-tab {
+    background: var(--vsc-btn-bg);
+    color: var(--vsc-btn-fg);
+    border-color: var(--vsc-input-border);
+  }
+  .vsc-top-btn.close-tab:hover { filter: brightness(1.15); }
+
+  /* ---- 3.2 BODY (ACTIVITY BAR + PRIMARY SIDEBAR + CENTER + AUXILIARY BAR) ---- */
+  .vsc-body {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    min-height: 0;
+    position: relative;
+    background: var(--vsc-title-bg);
+  }
+
+  /* Layout B: Modern 2026 Floating Cards */
+  .vsc-workbench[data-layout="modern2026"] .vsc-body {
+    padding: 7px;
+    gap: 7px;
+    background: var(--vsc-tabs-bg);
+  }
+  .vsc-workbench[data-layout="modern2026"] .vsc-activitybar,
+  .vsc-workbench[data-layout="modern2026"] .vsc-sidebar,
+  .vsc-workbench[data-layout="modern2026"] .vsc-center-col,
+  .vsc-workbench[data-layout="modern2026"] .vsc-auxbar {
+    border-radius: 9px;
+    border: 1px solid var(--vsc-input-border);
+    overflow: hidden;
+  }
+  .vsc-workbench[data-layout="modern2026"] .vsc-sash { width: 4px; background: transparent; margin: 0 -5px; }
+
+  /* Layout D: Zen / Palco */
+  .vsc-workbench[data-layout="zen"] .vsc-activitybar { width: 40px; }
+  .vsc-workbench[data-layout="zen"] .vsc-editor-canvas.zen-centered {
+    max-width: 920px;
+    margin: 0 auto;
+    border-left: 1px dashed var(--vsc-indent-guide);
+    border-right: 1px dashed var(--vsc-indent-guide);
+  }
+
+  /* ---- ACTIVITY BAR ---- */
+  .vsc-activitybar {
+    width: 48px;
+    background: var(--vsc-activity-bg);
+    border-right: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+    flex-shrink: 0;
+  }
+  .vsc-activitybar.hidden { display: none; }
+  .act-group {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    align-items: center;
+  }
+  .act-item {
+    width: 100%;
+    height: 46px;
+    border: none;
+    background: transparent;
+    color: var(--vsc-activity-inactive);
+    cursor: pointer;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.12s, background 0.12s;
+  }
+  .act-item:hover { color: var(--vsc-activity-fg); background: var(--vsc-hover-bg); }
+  .act-item.active { color: var(--vsc-activity-fg); }
+  .act-item.active::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 4px; bottom: 4px;
+    width: 2.5px;
+    background: var(--vsc-activity-border);
+    border-radius: 0 2px 2px 0;
+  }
+  .act-badge {
+    position: absolute;
+    right: 6px;
+    bottom: 7px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--vsc-badge-bg);
+    color: var(--vsc-badge-fg);
+    font-size: 9.5px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+  }
+
+  /* ---- PRIMARY SIDE BAR ---- */
+  .vsc-sidebar {
+    width: var(--sidebar-width);
+    min-width: 200px;
+    max-width: 460px;
+    background: var(--vsc-sidebar-bg);
+    color: var(--vsc-sidebar-fg);
+    border-right: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .vsc-sidebar.hidden { display: none; }
+
+  .vsc-sash {
+    width: 4px;
+    cursor: col-resize;
+    background: transparent;
+    flex-shrink: 0;
+    z-index: 20;
+    margin-left: -2px;
+    margin-right: -2px;
+    transition: background 0.15s;
+  }
+  .vsc-sash:hover, .vsc-sash.dragging { background: var(--vsc-accent-primary); }
+  .vsc-sash.hidden { display: none; }
+
+  .side-header {
+    height: 35px;
+    padding: 0 8px 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--vsc-sidebar-fg);
+    opacity: 0.9;
+    flex-shrink: 0;
+  }
+  .side-view {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+    overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
+  }
+  .side-view.active { display: flex; }
+
+  /* VS Code Collapsible Accordions */
+  .vsc-section {
+    border-top: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    flex-direction: column;
+  }
+  .vsc-section:first-child { border-top: none; }
+  .vsc-section-hdr {
+    height: 24px;
+    padding: 0 8px;
+    background: var(--vsc-sidebar-sec);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--vsc-sidebar-fg);
+  }
+  .vsc-section-hdr:hover { filter: brightness(1.08); }
+  .vsc-section-hdr-left { display: flex; align-items: center; gap: 5px; }
+  .vsc-section-hdr svg.chev { transition: transform 0.14s; }
+  .vsc-section.collapsed svg.chev { transform: rotate(-90deg); }
+  .vsc-section.collapsed .vsc-section-body { display: none; }
+  .vsc-section-body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+  .vsc-section-body.tight { padding: 4px 0 6px; gap: 0; }
+
+  /* Inputs nativos VS Code */
+  .vsc-field { display: flex; flex-direction: column; gap: 3px; }
+  .vsc-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--vsc-sidebar-fg);
+    opacity: 0.78;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .vsc-input, .vsc-select, .vsc-textarea {
+    width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    background: var(--vsc-input-bg);
+    color: var(--vsc-input-fg);
+    border: 1px solid var(--vsc-input-border);
+    border-radius: 3px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.12s;
+  }
+  .vsc-input:focus, .vsc-select:focus, .vsc-textarea:focus {
+    border-color: var(--vsc-accent-primary);
+  }
+  .vsc-textarea { height: auto; padding: 6px 8px; resize: vertical; font-family: var(--font-code); font-size: 12px; }
+
+  .vsc-btn {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 3px;
+    border: 1px solid var(--vsc-input-border);
+    background: var(--vsc-btn-bg);
+    color: var(--vsc-btn-fg);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: filter 0.12s;
+  }
+  .vsc-btn:hover { filter: brightness(1.14); }
+  .vsc-btn.primary {
+    background: var(--vsc-accent-primary);
+    color: var(--vsc-status-remote-fg);
+    border-color: transparent;
+  }
+  .vsc-btn.full { width: 100%; }
+
+  /* Tree / List items (Explorer, Search, Snippets, Outline) */
+  .vsc-tree-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px;
+    padding: 4px 10px 4px 14px;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--vsc-sidebar-fg);
+    border-left: 2px solid transparent;
+    transition: background 0.1s;
+    min-height: 24px;
+  }
+  .vsc-tree-item:hover { background: var(--vsc-hover-bg); }
+  .vsc-tree-item.active {
+    background: var(--vsc-list-active);
+    border-left-color: var(--vsc-accent-primary);
+    font-weight: 600;
+  }
+  .tree-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+  }
+  .tree-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tree-sub {
+    font-size: 10.5px;
+    opacity: 0.62;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tree-pill {
+    font-family: var(--font-code);
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--vsc-hover-bg);
+    color: var(--vsc-accent-cyan);
+    flex-shrink: 0;
+  }
+  .tree-line-num {
+    font-family: var(--font-code);
+    font-size: 10.5px;
+    color: var(--vsc-gutter-fg);
+    flex-shrink: 0;
+  }
+
+  /* Snippets card in sidebar */
+  .snip-item {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+  .snip-item:hover { background: var(--vsc-hover-bg); }
+  .snip-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .snip-title { font-weight: 600; font-size: 12px; color: var(--vsc-sidebar-fg); }
+  .snip-pref {
+    font-family: var(--font-code);
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: rgba(189, 147, 249, 0.18);
+    color: var(--vsc-accent-primary);
+    font-weight: 700;
+  }
+  .snip-preview {
+    font-family: var(--font-code);
+    font-size: 10.5px;
+    opacity: 0.62;
+    margin-top: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Settings checkboxes */
+  .vsc-check-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11.5px;
+    cursor: pointer;
+    padding: 2px 0;
+  }
+  .vsc-check-row input { accent-color: var(--vsc-accent-primary); cursor: pointer; }
+  .vsc-setting-group-title {
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--vsc-accent-primary);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    margin-top: 8px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+  }
+  .vsc-setting-group-title:first-child { margin-top: 0; }
+
+  /* ---- 3.3 CENTER COLUMN (COMPACT META + EDITOR GROUP + BOTTOM PANEL) ---- */
+  .vsc-center-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-width: 0;
+    background: var(--vsc-editor-bg);
+  }
+
+  /* Compact Metadata Strip (Usado em Opção B: Modern 2026 e Opção D: Zen/Palco) */
+  .vsc-meta-ribbon {
+    display: none;
+    background: var(--vsc-sidebar-bg);
+    border-bottom: 1px solid var(--vsc-tab-border);
+    padding: 6px 12px;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .vsc-workbench[data-layout="modern2026"] .vsc-meta-ribbon,
+  .vsc-workbench[data-layout="zen"] .vsc-meta-ribbon {
+    display: flex;
+  }
+  .meta-ribbon-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .meta-ribbon-field.grow-title { flex: 1.3 1 200px; }
+  .meta-ribbon-field.grow-preacher { flex: 1.1 1 170px; }
+  .meta-ribbon-field.grow-snip { flex: 0.9 1 170px; }
+  .meta-ribbon-lbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--vsc-accent-cyan);
+    white-space: nowrap;
+  }
+  .zen-format-pills {
+    display: none;
+    align-items: center;
+    gap: 3px;
+    padding-left: 8px;
+    border-left: 1px solid var(--vsc-input-border);
+  }
+  .vsc-workbench[data-layout="zen"] .zen-format-pills { display: inline-flex; }
+  .fmt-pill {
+    height: 24px;
+    min-width: 26px;
+    padding: 0 6px;
+    border-radius: 4px;
+    border: 1px solid var(--vsc-input-border);
+    background: var(--vsc-input-bg);
+    color: var(--vsc-editor-fg);
+    font-family: var(--font-code);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .fmt-pill:hover { border-color: var(--vsc-accent-primary); color: var(--vsc-accent-primary); }
+
+  /* ---- EDITOR TABS BAR (35px) ---- */
+  .vsc-tabsbar {
+    height: 35px;
+    background: var(--vsc-tabs-bg);
+    border-bottom: 1px solid var(--vsc-tab-border);
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .vsc-tabs-list {
+    display: flex;
+    align-items: stretch;
+    overflow-x: auto;
+    min-width: 0;
+  }
+  .vsc-tab {
+    padding: 0 12px;
+    background: var(--vsc-tab-inactive-bg);
+    color: var(--vsc-tab-inactive-fg);
+    border-right: 1px solid var(--vsc-tab-border);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    cursor: pointer;
+    position: relative;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .vsc-tab:hover { color: var(--vsc-tab-active-fg); }
+  .vsc-tab.active {
+    background: var(--vsc-tab-active-bg);
+    color: var(--vsc-tab-active-fg);
+    font-weight: 600;
+  }
+  .vsc-tab.active::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--vsc-tab-active-top);
+  }
+  .tab-file-badge {
+    font-family: var(--font-code);
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .tab-file-badge.txt { background: rgba(139, 233, 253, 0.18); color: var(--vsc-accent-cyan); }
+  .tab-file-badge.json { background: rgba(241, 250, 140, 0.18); color: var(--vsc-accent-orange); }
+  .tab-dirty-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--vsc-accent-orange);
+    display: none;
+  }
+  .vsc-tab.dirty .tab-dirty-dot { display: inline-block; }
+
+  .vsc-tab-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 8px;
+    flex-shrink: 0;
+  }
+  .tab-act-btn {
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 4px;
+    border: none;
+    background: transparent;
+    color: var(--vsc-tab-inactive-fg);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .tab-act-btn:hover { background: var(--vsc-hover-bg); color: var(--vsc-tab-active-fg); }
+  .tab-act-btn.on { color: var(--vsc-accent-primary); }
+
+  /* ---- BREADCRUMBS (22px) ---- */
+  .vsc-breadcrumbs {
+    height: 23px;
+    background: var(--vsc-breadcrumb-bg);
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--vsc-breadcrumb-fg);
+    flex-shrink: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .vsc-breadcrumbs.hidden { display: none; }
+  .bc-seg {
+    cursor: pointer;
+    padding: 1px 4px;
+    border-radius: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bc-seg:hover { background: var(--vsc-hover-bg); color: var(--vsc-breadcrumb-focus); }
+  .bc-seg.current { color: var(--vsc-breadcrumb-focus); font-weight: 600; }
+  .bc-sep { opacity: 0.45; font-size: 10px; }
+
+  /* ---- EDITOR MAIN HOST ---- */
+  .vsc-editor-area {
+    flex: 1;
+    display: flex;
+    position: relative;
+    overflow: hidden;
+    min-height: 0;
+    background: var(--vsc-editor-bg);
+  }
+  .vsc-editor-pane {
+    flex: 1;
+    display: flex;
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+  }
+  .vsc-editor-pane.hidden { display: none; }
+
+  /* Scroller unificado (Gutter + Code Canvas sincronizados pixel a pixel) */
+  .vsc-editor-scroller {
+    flex: 1;
+    overflow: auto;
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    min-width: 0;
+    background: var(--vsc-editor-bg);
+  }
+  .vsc-gutter {
+    width: 54px;
+    min-height: 100%;
+    padding: 10px 0 60px;
+    background: var(--vsc-editor-bg);
+    border-right: 1px solid var(--vsc-sidebar-border);
+    flex-shrink: 0;
+    position: sticky;
+    left: 0;
+    z-index: 6;
+    font-family: var(--font-code);
+    font-size: var(--editor-font-size);
+    line-height: var(--editor-line-height);
+    text-align: right;
+    color: var(--vsc-gutter-fg);
+    user-select: none;
+  }
+  .vsc-gutter.hidden { display: none; }
+  .gutter-row {
+    padding-right: 12px;
+    padding-left: 4px;
+    cursor: pointer;
+    position: relative;
+    box-sizing: border-box;
+  }
+  .gutter-row.active {
+    color: var(--vsc-gutter-active);
+    font-weight: 700;
+  }
+  .gutter-row.section-mark::after {
+    content: '';
+    position: absolute;
+    right: 3px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--vsc-accent-primary);
+  }
+
+  .vsc-editor-canvas {
+    flex: 1;
+    position: relative;
+    min-height: 100%;
+    min-width: 0;
+  }
+  .vsc-ruler-line {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 1px;
+    background: var(--vsc-ruler);
+    pointer-events: none;
+    z-index: 1;
+    display: none;
+  }
+  .vsc-active-line-bar {
+    position: absolute;
+    left: 0; right: 0;
+    background: var(--vsc-line-hl);
+    opacity: 0.42;
+    pointer-events: none;
+    z-index: 1;
+    border-top: 1px solid rgba(255,255,255,0.03);
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+  }
+  .vsc-active-line-bar.hidden { display: none; }
+
+  .vsc-code-backdrop,
+  .vsc-code-input {
+    margin: 0;
+    padding: 10px 18px 60px 14px;
+    font-family: var(--font-code);
+    font-size: var(--editor-font-size);
+    line-height: var(--editor-line-height);
+    tab-size: 2;
+    -moz-tab-size: 2;
+    letter-spacing: 0;
+    word-spacing: 0;
+    font-variant-ligatures: none;
+    border: none;
+    outline: none;
+    box-sizing: border-box;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+  }
+  .vsc-editor-canvas.nowrap .vsc-code-backdrop,
+  .vsc-editor-canvas.nowrap .vsc-code-input {
+    white-space: pre;
+    word-wrap: normal;
+    overflow-wrap: normal;
+  }
+  .vsc-code-backdrop {
+    position: relative;
+    z-index: 2;
+    pointer-events: none;
+    color: var(--vsc-editor-fg);
+    min-height: 100%;
+    width: 100%;
+  }
+  .vsc-code-backdrop .code-line {
+    min-height: var(--editor-line-height);
+  }
+  .vsc-code-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 3;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--vsc-accent-secondary);
+    resize: none;
+    overflow: hidden;
+    user-select: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .vsc-code-input::selection {
+    background: var(--vsc-selection);
+    color: transparent;
+  }
+
+  /* Syntax Highlight Tokens (Zero-width-shift faux-bold para alinhamento exato do caret em qualquer fonte) */
+  .tok-section { color: var(--vsc-accent-primary); text-shadow: 0.45px 0 0 currentColor; }
+  .tok-divider { color: var(--vsc-accent-secondary); text-shadow: 0.45px 0 0 currentColor; }
+  .tok-interval { color: var(--vsc-accent-orange); text-shadow: 0.45px 0 0 currentColor; }
+  .tok-quote { color: var(--vsc-accent-cyan); font-style: italic; }
+  .tok-bullet { color: var(--vsc-accent-secondary); text-shadow: 0.45px 0 0 currentColor; }
+  .tok-speaker { color: var(--vsc-accent-green); text-shadow: 0.35px 0 0 currentColor; }
+  .tok-bible { color: var(--vsc-accent-cyan); text-decoration: underline dotted rgba(139,233,253,0.4); }
+  .tok-time { color: var(--vsc-accent-orange); }
+  .tok-bold { color: var(--vsc-accent-yellow); text-shadow: 0.5px 0 0 currentColor; }
+  .tok-italic { color: var(--vsc-accent-cyan); font-style: italic; }
+  .tok-placeholder {
+    background: rgba(255, 184, 108, 0.16);
+    color: var(--vsc-accent-orange);
+    border-radius: 2px;
+  }
+  .tok-ws { color: var(--vsc-whitespace); }
+  .tok-find { background: var(--vsc-find-match); border-radius: 2px; }
+  .tok-find-cur { background: var(--vsc-find-active); outline: 1px solid var(--vsc-accent-orange); border-radius: 2px; }
+  .tok-multi { background: var(--vsc-multi-bg); outline: 1px solid var(--vsc-multi-border); border-radius: 2px; }
+
+  /* Minimap */
+  .vsc-minimap {
+    width: 84px;
+    background: var(--vsc-minimap-bg);
+    border-left: 1px solid var(--vsc-sidebar-border);
+    position: relative;
+    flex-shrink: 0;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .vsc-minimap.hidden { display: none; }
+  .vsc-minimap canvas { width: 100%; height: 100%; display: block; }
+  .vsc-minimap-slider {
+    position: absolute;
+    left: 0; right: 0;
+    top: 0; height: 60px;
+    background: var(--vsc-minimap-slider);
+    border-top: 1px solid var(--vsc-accent-primary);
+    border-bottom: 1px solid var(--vsc-accent-primary);
+    opacity: 0.72;
+    pointer-events: none;
+    transition: opacity 0.15s;
+  }
+  .vsc-minimap.autohide .vsc-minimap-slider { opacity: 0.16; }
+  .vsc-minimap.autohide:hover .vsc-minimap-slider { opacity: 0.78; }
+
+  /* ---- TAB 2: settings.json ---- */
+  .vsc-json-pane {
+    flex: 1;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--vsc-editor-bg);
+  }
+  .vsc-json-pane.active { display: flex; }
+  .json-toolbar {
+    height: 36px;
+    padding: 0 12px;
+    background: var(--vsc-widget-bg);
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .json-editor {
+    flex: 1;
+    width: 100%;
+    border: none;
+    outline: none;
+    resize: none;
+    padding: 14px 18px;
+    background: var(--vsc-editor-bg);
+    color: var(--vsc-editor-fg);
+    font-family: var(--font-code);
+    font-size: 13px;
+    line-height: 1.55;
+    user-select: text;
+  }
+
+  /* ---- FLOATING INLINE FIND / REPLACE WIDGET ---- */
+  .vsc-find-widget {
+    position: absolute;
+    top: 8px;
+    right: 96px;
+    width: 392px;
+    background: var(--vsc-widget-bg);
+    border: 1px solid var(--vsc-widget-border);
+    border-top: 2px solid var(--vsc-accent-primary);
+    border-radius: 4px;
+    box-shadow: var(--vsc-shadow);
+    z-index: 40;
+    padding: 6px;
+    display: none;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .vsc-find-widget.open { display: flex; }
+  .find-row { display: flex; align-items: center; gap: 4px; }
+  .find-row.hidden { display: none; }
+  .find-input-wrap {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .find-input-wrap input { padding-right: 54px; height: 25px; }
+  .find-toggles {
+    position: absolute;
+    right: 3px;
+    display: flex;
+    gap: 2px;
+  }
+  .find-opt-btn {
+    width: 21px; height: 19px;
+    border-radius: 3px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--vsc-gutter-fg);
+    font-family: var(--font-code);
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .find-opt-btn:hover { background: var(--vsc-hover-bg); color: var(--vsc-editor-fg); }
+  .find-opt-btn.active {
+    background: rgba(189, 147, 249, 0.25);
+    border-color: var(--vsc-accent-primary);
+    color: var(--vsc-editor-fg);
+  }
+  .find-count {
+    font-size: 11px;
+    font-family: var(--font-code);
+    color: var(--vsc-gutter-fg);
+    min-width: 52px;
+    text-align: center;
+  }
+
+  /* ---- FLOATING INTELLISENSE / AUTOCOMPLETE POPUP ---- */
+  .vsc-suggest-popup {
+    position: fixed;
+    width: 340px;
+    max-height: 230px;
+    background: var(--vsc-widget-bg);
+    border: 1px solid var(--vsc-widget-border);
+    border-radius: 5px;
+    box-shadow: var(--vsc-shadow);
+    z-index: 120;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .vsc-suggest-popup.open { display: flex; }
+  .vsc-suggest-popup[data-style="light"] {
+    background: #FFFFFF; color: #1E293B; border-color: #CBD5E1;
+  }
+  .vsc-suggest-popup[data-style="emerald"] {
+    background: #06281E; color: #ECFDF5; border-color: #10B981;
+  }
+  .vsc-suggest-popup[data-style="pill"] {
+    border-radius: 12px; border-width: 1.5px; border-color: var(--vsc-accent-primary);
+  }
+  .suggest-list { overflow-y: auto; padding: 3px 0; }
+  .suggest-item {
+    padding: 4px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .suggest-item.selected { background: var(--vsc-list-active); }
+  .suggest-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .suggest-kind {
+    width: 16px; height: 16px; border-radius: 3px;
+    font-family: var(--font-code); font-size: 9.5px; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .suggest-kind.snip { background: rgba(255,121,198,0.22); color: var(--vsc-accent-secondary); }
+  .suggest-kind.word { background: rgba(139,233,253,0.22); color: var(--vsc-accent-cyan); }
+  .suggest-detail { font-size: 10.5px; opacity: 0.65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 145px; }
+  .suggest-foot {
+    padding: 3px 9px;
+    font-size: 10px;
+    opacity: 0.68;
+    border-top: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* ---- BOTTOM PANEL (PRÉVIA TXT / LOWER-THIRD / LOG / ATALHOS) ---- */
+  .vsc-panel-sash {
+    height: 4px;
+    cursor: row-resize;
+    background: transparent;
+    flex-shrink: 0;
+    margin-top: -2px;
+    margin-bottom: -2px;
+    z-index: 20;
+  }
+  .vsc-panel-sash:hover { background: var(--vsc-accent-primary); }
+  .vsc-panel-sash.hidden { display: none; }
+
+  .vsc-bottom-panel {
+    height: var(--panel-height);
+    min-height: 110px;
+    max-height: 360px;
+    background: var(--vsc-sidebar-bg);
+    border-top: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .vsc-bottom-panel.hidden { display: none; }
+  .panel-header {
+    height: 30px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .panel-tabs { display: flex; align-items: center; gap: 14px; height: 100%; }
+  .panel-tab {
+    height: 100%;
+    border: none;
+    background: transparent;
+    color: var(--vsc-tab-inactive-fg);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    padding: 0 2px;
+  }
+  .panel-tab:hover { color: var(--vsc-sidebar-fg); }
+  .panel-tab.active {
+    color: var(--vsc-sidebar-fg);
+    border-bottom-color: var(--vsc-accent-primary);
+  }
+  .panel-body {
+    flex: 1;
+    overflow: auto;
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+  .panel-pane { display: none; height: 100%; }
+  .panel-pane.active { display: block; }
+  .txt-preview-pre {
+    margin: 0;
+    font-family: var(--font-code);
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--vsc-editor-fg);
+    opacity: 0.9;
+    white-space: pre;
+    user-select: text;
+  }
+  .log-list { display: flex; flex-direction: column; gap: 4px; font-family: var(--font-code); font-size: 11.5px; }
+  .log-row { display: flex; gap: 10px; }
+  .log-time { color: var(--vsc-gutter-fg); }
+  .log-ok { color: var(--vsc-accent-green); }
+  .log-info { color: var(--vsc-accent-cyan); }
+  .log-warn { color: var(--vsc-accent-orange); }
+
+  /* ---- 3.4 RIGHT SECONDARY SIDE BAR (AUXILIARY BAR — OPÇÃO C STUDIO BROADCAST) ---- */
+  .vsc-auxbar {
+    width: var(--auxbar-width);
+    min-width: 240px;
+    max-width: 420px;
+    background: var(--vsc-sidebar-bg);
+    border-left: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow-y: auto;
+  }
+  .vsc-auxbar.hidden { display: none; }
+
+  /* Lower-Third 16:9 Live Preview Stage */
+  .lt-stage {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: 6px;
+    background: radial-gradient(circle at 30% 25%, #1E293B 0%, #090D16 70%);
+    border: 1px solid var(--vsc-input-border);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: flex-end;
+    padding: 10px;
+  }
+  .lt-stage-badge {
+    position: absolute;
+    top: 7px; right: 7px;
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.8);
+    color: #94A3B8;
+    border: 1px solid rgba(148,163,184,0.3);
+    letter-spacing: 0.05em;
+  }
+  .lt-stage.live .lt-stage-badge {
+    background: #DC2626;
+    color: #fff;
+    border-color: #FCA5A5;
+    box-shadow: 0 0 10px rgba(220,38,38,0.65);
+  }
+  .lt-graphic {
+    width: 92%;
+    background: linear-gradient(90deg, rgba(15,23,42,0.92) 0%, rgba(30,41,59,0.78) 100%);
+    border-left: 4px solid #F59E0B;
+    border-radius: 0 6px 6px 0;
+    padding: 7px 11px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+    transition: transform 0.25s ease, opacity 0.25s ease;
+  }
+  .lt-stage:not(.live) .lt-graphic { opacity: 0.68; }
+  .lt-headline { font-size: 12px; font-weight: 800; color: #FFFFFF; line-height: 1.25; }
+  .lt-subhead { font-size: 10.5px; color: #FCD34D; margin-top: 2px; font-weight: 600; }
+
+  .quick-snip-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .quick-snip-chip {
+    padding: 5px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--vsc-input-border);
+    background: var(--vsc-input-bg);
+    color: var(--vsc-sidebar-fg);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    overflow: hidden;
+  }
+  .quick-snip-chip:hover { border-color: var(--vsc-accent-primary); background: var(--vsc-list-active); }
+  .quick-snip-chip span.chip-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .quick-snip-chip code { font-size: 9.5px; color: var(--vsc-accent-cyan); font-family: var(--font-code); }
+
+  /* ---- 3.5 BOTTOM STATUS BAR (22px, IDÊNTICA AO VS CODE) ---- */
+  .vsc-statusbar {
+    height: 23px;
+    background: var(--vsc-status-bg);
+    border-top: 1px solid var(--vsc-status-border);
+    color: var(--vsc-status-fg);
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    font-size: 11.5px;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .vsc-statusbar.hidden { display: none; }
+  .status-left, .status-right { display: flex; align-items: stretch; min-width: 0; }
+  .status-remote {
+    background: var(--vsc-status-remote-bg);
+    color: var(--vsc-status-remote-fg);
+    font-weight: 700;
+    padding: 0 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .status-remote:hover { filter: brightness(1.08); }
+  .status-item {
+    padding: 0 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.1s;
+  }
+  .status-item:hover { background: var(--vsc-hover-bg); }
+  .status-item.static { cursor: default; }
+  .status-item.static:hover { background: transparent; }
+  .status-item.accent-green { color: var(--vsc-accent-green); }
+  .status-item.accent-orange { color: var(--vsc-accent-orange); }
+  .status-item.accent-pink { color: var(--vsc-accent-secondary); font-weight: 700; }
+  .status-item.accent-cyan { color: var(--vsc-accent-cyan); font-weight: 600; }
+  .status-item.accent-primary { color: var(--vsc-accent-primary); }
+
+  /* ============================================================================
+     4. MODAIS E PALETA DE COMANDOS (F1 / CTRL+SHIFT+P / CTRL+G / SNIPPETS / INFO)
+     ============================================================================ */
+  .vsc-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 300;
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 54px;
+  }
+  .vsc-overlay.open { display: flex; }
+  .vsc-overlay.centered { align-items: center; padding-top: 0; }
+
+  .vsc-palette {
+    width: 600px;
+    max-width: 92vw;
+    background: var(--vsc-widget-bg);
+    border: 1px solid var(--vsc-widget-border);
+    border-radius: 6px;
+    box-shadow: var(--vsc-shadow);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .palette-input-row {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .palette-prefix {
+    font-family: var(--font-code);
+    font-weight: 800;
+    color: var(--vsc-accent-primary);
+  }
+  .palette-input {
+    flex: 1;
+    height: 28px;
+    background: var(--vsc-input-bg);
+    color: var(--vsc-input-fg);
+    border: 1px solid var(--vsc-accent-primary);
+    border-radius: 3px;
+    padding: 0 8px;
+    font-size: 13px;
+    outline: none;
+  }
+  .palette-list { max-height: 360px; overflow-y: auto; padding: 4px 0; }
+  .palette-item {
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    font-size: 12.5px;
+  }
+  .palette-item:hover, .palette-item.selected { background: var(--vsc-list-active); }
+  .palette-item-desc { font-size: 11px; opacity: 0.65; margin-left: 8px; }
+  .palette-kbd {
+    font-family: var(--font-code);
+    font-size: 10.5px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: var(--vsc-input-bg);
+    border: 1px solid var(--vsc-input-border);
+    color: var(--vsc-accent-cyan);
+    white-space: nowrap;
+  }
+
+  /* Modal genérico estilo VS Code */
+  .vsc-modal {
+    width: 780px;
+    max-width: 94vw;
+    max-height: 86vh;
+    background: var(--vsc-widget-bg);
+    color: var(--vsc-editor-fg);
+    border: 1px solid var(--vsc-widget-border);
+    border-radius: 8px;
+    box-shadow: var(--vsc-shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .vsc-modal-sm { width: 470px; }
+  .vsc-modal-hdr {
+    padding: 12px 16px;
+    background: var(--vsc-sidebar-bg);
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 13.5px;
+  }
+  .vsc-modal-body { padding: 14px 16px; overflow-y: auto; flex: 1; line-height: 1.5; }
+  .vsc-modal-foot {
+    padding: 10px 16px;
+    background: var(--vsc-sidebar-bg);
+    border-top: 1px solid var(--vsc-sidebar-border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* Grid de comparação no modal de Arquitetura */
+  .arch-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 10px 0;
+  }
+  .arch-card {
+    background: var(--vsc-editor-bg);
+    border: 1px solid var(--vsc-input-border);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+  .arch-card h4 { margin: 0 0 6px; font-size: 12.5px; color: var(--vsc-accent-cyan); }
+  .arch-card ul { margin: 0; padding-left: 16px; font-size: 11.5px; opacity: 0.9; }
+  .arch-card li { margin-bottom: 4px; }
+
+  /* Snippets CRUD Modal Split */
+  .snip-crud-grid {
+    display: grid;
+    grid-template-columns: 230px 1fr;
+    gap: 14px;
+    min-height: 360px;
+  }
+  .snip-crud-list {
+    border: 1px solid var(--vsc-input-border);
+    border-radius: 5px;
+    background: var(--vsc-editor-bg);
+    overflow-y: auto;
+    max-height: 390px;
+  }
+
+  /* Toast discreto canto inferior direito */
+  .vsc-toast-wrap {
+    position: fixed;
+    bottom: 34px;
+    right: 14px;
+    z-index: 400;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .vsc-toast {
+    background: var(--vsc-widget-bg);
+    color: var(--vsc-editor-fg);
+    border: 1px solid var(--vsc-widget-border);
+    border-left: 3px solid var(--vsc-accent-primary);
+    border-radius: 4px;
+    padding: 8px 12px;
+    font-size: 12px;
+    box-shadow: var(--vsc-shadow);
+    pointer-events: auto;
+    animation: toastIn 0.16s ease;
+    max-width: 360px;
+  }
+  .vsc-toast.success { border-left-color: var(--vsc-accent-green); }
+  .vsc-toast.warn { border-left-color: var(--vsc-accent-orange); }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Shortcuts table */
+  .kbd-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 6px 14px;
+  }
+  .kbd-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 0;
+    border-bottom: 1px dashed var(--vsc-sidebar-border);
+    font-size: 11.5px;
+  }
+  .kbd-row kbd {
+    font-family: var(--font-code);
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: var(--vsc-input-bg);
+    border: 1px solid var(--vsc-input-border);
+    color: var(--vsc-accent-cyan);
+  }
+</style>
+</head>
+<body>
+
+<div class="page-root">
+  <!-- ========================================================================
+       BARRA DO PROTÓTIPO (SELETOR DE LAYOUTS E TEMAS PARA ESCOLHA)
+       ======================================================================== -->
+  <div class="proto-bar" id="protoBar">
+    <div class="proto-left">
+      <span class="proto-tag"><span class="pulse"></span>Protótipo DestaquesCad Web</span>
+      <div class="layout-switcher" role="tablist" aria-label="Escolha do Layout VS Code">
+        <button class="layout-btn active" data-layout="classic" onclick="setLayout('classic')">
+          <span class="opt-key">A</span> Clássico IDE
+        </button>
+        <button class="layout-btn" data-layout="modern2026" onclick="setLayout('modern2026')">
+          <span class="opt-key">B</span> Modern 2026
+        </button>
+        <button class="layout-btn" data-layout="studio" onclick="setLayout('studio')">
+          <span class="opt-key">C</span> Studio Broadcast
+        </button>
+        <button class="layout-btn" data-layout="zen" onclick="setLayout('zen')">
+          <span class="opt-key">D</span> Zen / Palco
+        </button>
+      </div>
+    </div>
+
+    <div class="proto-right">
+      <div class="theme-dots" title="5 Temas oficiais do uVSCodeThemeConfig.pas">
+        <button class="theme-dot-btn active" data-theme="dracula" onclick="setTheme('dracula')">
+          <span class="theme-swatch" style="background:#BD93F9"></span>Dracula
+        </button>
+        <button class="theme-dot-btn" data-theme="2026dark" onclick="setTheme('2026dark')">
+          <span class="theme-swatch" style="background:#3994BC"></span>2026 Dark
+        </button>
+        <button class="theme-dot-btn" data-theme="darkmodern" onclick="setTheme('darkmodern')">
+          <span class="theme-swatch" style="background:#0078D4"></span>Dark Modern
+        </button>
+        <button class="theme-dot-btn" data-theme="lightmodern" onclick="setTheme('lightmodern')">
+          <span class="theme-swatch" style="background:#F8FAFC"></span>Light
+        </button>
+        <button class="theme-dot-btn" data-theme="monokai" onclick="setTheme('monokai')">
+          <span class="theme-swatch" style="background:#F92672"></span>Monokai
+        </button>
+      </div>
+
+      <button class="proto-action-btn on" id="btnToggleLuChrome" onclick="toggleLuChrome()" title="Mostrar/ocultar cabeçalho e abas do Letras Utility">
+        Moldura Letras Utility
+      </button>
+      <button class="proto-action-btn" onclick="openArchModal()">
+        Arquitetura &amp; Bugs Delphi
+      </button>
+      <button class="proto-action-btn" onclick="toggleProtoBar(false)" title="Ocultar barra de escolha para tela cheia">
+        ✕
+      </button>
+    </div>
+  </div>
+
+  <!-- Descrição dinâmica da Opção selecionada -->
+  <div class="layout-desc-strip" id="layoutDescStrip">
+    <div id="layoutDescText">
+      <strong>Opção A — Clássico IDE (100% VS Code):</strong> Activity Bar + Explorer lateral com accordions nativos (Metadados, Destaques Recentes, Outline), editor em tela cheia e Status Bar completa.
+    </div>
+    <div class="layout-desc-pills" id="layoutDescPills">
+      <span class="desc-chip">F1 Paleta</span>
+      <span class="desc-chip">Ctrl+F / H Busca</span>
+      <span class="desc-chip">Ctrl+D Multi-Ocorrência</span>
+      <span class="desc-chip">dom / ceia + Tab</span>
+    </div>
+  </div>
+
+  <button class="proto-restore-fab" id="protoRestoreFab" onclick="toggleProtoBar(true)">
+    ⚙ Mostrar Seletor de Layouts
+  </button>
+
+  <!-- ========================================================================
+       MOLDURA LETRAS UTILITY (SIMULA COMO O FORM APARECE DENTRO DAS ABAS)
+       ======================================================================== -->
+  <div class="lu-frame" id="luFrame">
+    <div class="lu-header">
+      <div class="lu-brand">
+        <div class="lu-logo">LU</div>
+        <div>
+          <span class="lu-title">Letras Utility</span>
+          <span class="lu-sub">Igreja Evangélica Tabernáculo Cristão — Uberlândia/MG</span>
+        </div>
+      </div>
+      <div class="lu-operator">
+        <span>Operador: <b>Andre Ferreira</b></span>
+        <span>•</span>
+        <span>WebView2 Nativo</span>
+      </div>
+    </div>
+
+    <div class="lu-tabbar">
+      <div class="lu-tab">Painel Principal</div>
+      <div class="lu-tab">Destaques</div>
+      <div class="lu-tab active" id="luActiveTab">
+        <span id="luTabTitle">Destaque: quarta-feira 04.11.2026</span>
+        <span class="dot-dirty"></span>
+      </div>
+      <div class="lu-tab">Documentos Igreja</div>
+    </div>
+
+    <!-- ======================================================================
+         WORKBENCH VS CODE (CONTEÚDO REAL DO FUTURO ui_destaques_cad.html)
+         ====================================================================== -->
+    <div class="vsc-workbench" id="workbench" data-layout="classic">
+
+      <!-- 1. TITLE BAR (36px) -->
+      <header class="vsc-titlebar">
+        <div class="vsc-title-left">
+          <span class="vsc-brand-icon" title="DestaquesCad — VS Code Web Engine">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="16 18 22 12 16 6"></polyline>
+              <polyline points="8 6 2 12 8 18"></polyline>
+            </svg>
+          </span>
+          <nav class="vsc-menubar">
+            <button class="vsc-menu-item" onclick="saveDocument(true)">Arquivo</button>
+            <button class="vsc-menu-item" onclick="openFindWidget(false)">Editar</button>
+            <button class="vsc-menu-item" onclick="openCommandPalette()">Seleção</button>
+            <button class="vsc-menu-item" onclick="toggleBottomPanel()">Exibir</button>
+            <button class="vsc-menu-item" onclick="openGoToLine()">Ir</button>
+            <button class="vsc-menu-item" onclick="openShortcutsPanel()">Ajuda</button>
+          </nav>
+        </div>
+
+        <button class="vsc-command-center" onclick="openCommandPalette()" title="Abrir Paleta de Comandos (F1 / Ctrl+Shift+P)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="cc-title" id="ccTitle">DestaquesCad — quarta-feira 04.11.2026</span>
+          <span class="cc-kbd">Ctrl+Shift+P</span>
+        </button>
+
+        <div class="vsc-title-right">
+          <!-- Toggles de Layout idênticos ao VS Code (Primary Side Bar / Bottom Panel / Secondary Side Bar) -->
+          <div class="vsc-layout-toggles">
+            <button class="vsc-icon-btn active" id="btnTogPrimary" onclick="toggleSideBar()" title="Alternar Barra Lateral Primária (Ctrl+B)">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm0 1v10h3V3H2zm4 0v10h8V3H6z"/></svg>
+            </button>
+            <button class="vsc-icon-btn" id="btnTogPanel" onclick="toggleBottomPanel()" title="Alternar Painel Inferior — Prévia TXT / Lower-Third (Ctrl+J)">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm0 1v6h12V3H2zm0 7v3h12v-3H2z"/></svg>
+            </button>
+            <button class="vsc-icon-btn" id="btnTogAux" onclick="toggleAuxBar()" title="Alternar Barra Auxiliar Direita — Studio Broadcast">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm0 1v10h8V3H2zm9 0v10h3V3h-3z"/></svg>
+            </button>
+          </div>
+
+          <button class="vsc-top-btn ovl3" id="btnTopOvl3" onclick="toggleLowerThird()" title="Projetar ou alternar Lower-Third no Overlay 3 (vMix)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
+            <span id="lblTopOvl3">Lower-Third (Ovl 3)</span>
+          </button>
+
+          <button class="vsc-top-btn save" onclick="saveDocument(true)" title="Salvar no Firebird e gerar arquivo TXT UTF-8 (Ctrl+S)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            <span>Salvar</span>
+          </button>
+
+          <button class="vsc-top-btn close-tab" onclick="requestCloseTab()" title="Fechar aba de destaque">
+            Fechar
+          </button>
+        </div>
+      </header>
+
+      <!-- 2. MAIN WORKSPACE BODY -->
+      <div class="vsc-body">
+
+        <!-- 2.1 ACTIVITY BAR -->
+        <aside class="vsc-activitybar" id="activityBar">
+          <div class="act-group">
+            <button class="act-item active" data-view="explorer" onclick="selectActivityView('explorer')" title="Explorer: Metadados e Destaques Recentes">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+            </button>
+            <button class="act-item" data-view="search" onclick="selectActivityView('search')" title="Localizar e Substituir no Destaque (Ctrl+Shift+F)">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </button>
+            <button class="act-item" data-view="snippets" onclick="selectActivityView('snippets')" title="Snippets de Culto (Modelos e Prefixos)">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>
+              <span class="act-badge" id="actSnipBadge">11</span>
+            </button>
+            <button class="act-item" data-view="outline" onclick="selectActivityView('outline')" title="Outline: Seções e Tópicos do Destaque">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            </button>
+          </div>
+          <div class="act-group">
+            <button class="act-item" onclick="openShortcutsPanel()" title="Guia Completo de Atalhos VS Code">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="6" y1="9" x2="6.01" y2="9"/><line x1="10" y1="9" x2="10.01" y2="9"/><line x1="14" y1="9" x2="14.01" y2="9"/><line x1="18" y1="9" x2="18.01" y2="9"/><line x1="8" y1="15" x2="16" y2="15"/></svg>
+            </button>
+            <button class="act-item" data-view="settings" onclick="selectActivityView('settings')" title="Configurações do VS Code (UI + settings.json)">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+            </button>
+          </div>
+        </aside>
+
+        <!-- 2.2 PRIMARY SIDE BAR -->
+        <aside class="vsc-sidebar" id="primarySideBar">
+          <div class="side-header">
+            <span id="sideHeaderTitle">EXPLORER: DESTAQUE</span>
+            <button class="vsc-icon-btn" onclick="toggleSideBar()" title="Ocultar Side Bar">✕</button>
+          </div>
+
+          <!-- VIEW: EXPLORER -->
+          <div class="side-view active" id="view-explorer">
+            <!-- Accordion Metadados (visível no Clássico IDE; em Modern/Studio/Zen fica no Ribbon ou AuxBar) -->
+            <div class="vsc-section" id="secSideMeta">
+              <div class="vsc-section-hdr" onclick="toggleSection(this)">
+                <div class="vsc-section-hdr-left">
+                  <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 6l4 4 4-4H4z"/></svg>
+                  <span>Metadados do Culto</span>
+                </div>
+              </div>
+              <div class="vsc-section-body">
+                <div class="vsc-field">
+                  <label class="vsc-label">Título do Culto:</label>
+                  <input class="vsc-input" id="sideTitulo" oninput="syncField('titulo', this.value)" />
+                </div>
+                <div class="vsc-field">
+                  <label class="vsc-label">Pregador / Obreiro:</label>
+                  <input class="vsc-input" id="sidePregador" oninput="syncField('pregador', this.value)" />
+                </div>
+                <div class="vsc-field">
+                  <label class="vsc-label">Data do Culto:</label>
+                  <input class="vsc-input" type="date" id="sideData" oninput="syncField('data', this.value)" />
+                </div>
+                <div class="vsc-field">
+                  <label class="vsc-label">Aplicar Snippet:</label>
+                  <select class="vsc-select" id="sideSnippetSelect" onchange="onSelectQuickSnippet(this)"></select>
+                </div>
+                <button class="vsc-btn full" onclick="openSnippetsCrud()">
+                  Gerenciar Snippets...
+                </button>
+              </div>
+            </div>
+
+            <!-- Accordion Destaques Recentes -->
+            <div class="vsc-section">
+              <div class="vsc-section-hdr" onclick="toggleSection(this)">
+                <div class="vsc-section-hdr-left">
+                  <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 6l4 4 4-4H4z"/></svg>
+                  <span>DESTAQUES (Recentes)</span>
+                </div>
+                <button class="vsc-icon-btn" style="width:20px;height:20px" onclick="event.stopPropagation(); createNewDocument()" title="Novo Destaque (F2)">+</button>
+              </div>
+              <div class="vsc-section-body tight" id="recentDocsList"></div>
+            </div>
+
+            <!-- Accordion Outline no Explorer (igual VS Code real!) -->
+            <div class="vsc-section">
+              <div class="vsc-section-hdr" onclick="toggleSection(this)">
+                <div class="vsc-section-hdr-left">
+                  <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 6l4 4 4-4H4z"/></svg>
+                  <span>OUTLINE</span>
+                </div>
+              </div>
+              <div class="vsc-section-body tight" id="explorerOutlineList"></div>
+            </div>
+          </div>
+
+          <!-- VIEW: SEARCH -->
+          <div class="side-view" id="view-search">
+            <div class="vsc-section-body">
+              <div class="vsc-field">
+                <label class="vsc-label">Localizar no destaque:</label>
+                <input class="vsc-input" id="sideFindInput" placeholder="Ex: Pr. Isaias, leitura, oferta..." oninput="runSideSearch()" />
+              </div>
+              <div class="vsc-field">
+                <label class="vsc-label">Substituir por:</label>
+                <input class="vsc-input" id="sideReplaceInput" placeholder="Novo texto..." />
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button class="vsc-btn primary" style="flex:1" onclick="runSideSearch()">Buscar</button>
+                <button class="vsc-btn" style="flex:1" onclick="runSideReplaceAll()">Substituir Tudo</button>
+              </div>
+              <div class="vsc-label" id="sideSearchSummary" style="margin-top:4px;">Digite para listar ocorrências</div>
+            </div>
+            <div id="sideSearchResults" style="flex:1;overflow-y:auto;"></div>
+          </div>
+
+          <!-- VIEW: SNIPPETS -->
+          <div class="side-view" id="view-snippets">
+            <div class="vsc-section-body" style="padding-bottom:6px;">
+              <input class="vsc-input" id="snipFilterInput" placeholder="Filtrar snippet ou prefixo (dom, ceia...)" oninput="renderSnippetsView()" />
+              <div style="font-size:10.5px;opacity:0.65;">Clique para inserir no cursor · ou digite o prefixo + <b>Tab</b> no editor</div>
+            </div>
+            <div id="snippetsSideList" style="flex:1;overflow-y:auto;"></div>
+            <div style="padding:8px 10px;border-top:1px solid var(--vsc-sidebar-border);">
+              <button class="vsc-btn full" onclick="openSnippetsCrud()">+ Gerenciar Snippets</button>
+            </div>
+          </div>
+
+          <!-- VIEW: OUTLINE -->
+          <div class="side-view" id="view-outline">
+            <div class="vsc-section-body" style="padding-bottom:4px;">
+              <div style="font-size:11px;opacity:0.7;">Seções detectadas (<code>#</code>, <code>----</code>, <code>INTERVALO:</code> ou títulos em caixa alta):</div>
+            </div>
+            <div id="outlineMainList" style="flex:1;overflow-y:auto;"></div>
+          </div>
+
+          <!-- VIEW: SETTINGS -->
+          <div class="side-view" id="view-settings">
+            <div class="vsc-section-body" style="gap:7px;">
+              <div class="vsc-setting-group-title">Workbench &amp; Aparência</div>
+              <div class="vsc-field">
+                <label class="vsc-label">workbench.colorTheme</label>
+                <select class="vsc-select" id="setTheme" onchange="setTheme(this.value)">
+                  <option value="dracula">Dracula Official</option>
+                  <option value="2026dark">VS Code 2026 Dark</option>
+                  <option value="darkmodern">Dark Modern</option>
+                  <option value="lightmodern">Light Modern</option>
+                  <option value="monokai">Monokai Classic</option>
+                </select>
+              </div>
+              <div class="vsc-field">
+                <label class="vsc-label">workbench.layoutStyle</label>
+                <select class="vsc-select" id="setLayout" onchange="setLayout(this.value)">
+                  <option value="classic">Opção A — Clássico IDE</option>
+                  <option value="modern2026">Opção B — Modern 2026</option>
+                  <option value="studio">Opção C — Studio Broadcast</option>
+                  <option value="zen">Opção D — Zen / Palco</option>
+                </select>
+              </div>
+              <label class="vsc-check-row"><input type="checkbox" id="setBreadcrumbs" checked onchange="onSettingsChange()"> breadcrumbs.enabled</label>
+              <label class="vsc-check-row"><input type="checkbox" id="setStatusBar" checked onchange="onSettingsChange()"> workbench.statusBar.visible</label>
+              <label class="vsc-check-row"><input type="checkbox" id="setSyntax" checked onchange="onSettingsChange()"> editor.semanticHighlighting (Destaques)</label>
+
+              <div class="vsc-setting-group-title">Tipografia &amp; Renderização</div>
+              <div class="vsc-field">
+                <label class="vsc-label">editor.fontFamily</label>
+                <select class="vsc-select" id="setFontFamily" onchange="onSettingsChange()">
+                  <option value="'Cascadia Code', 'Consolas', monospace">Cascadia Code</option>
+                  <option value="'Consolas', monospace">Consolas</option>
+                  <option value="'Courier New', monospace">Courier New</option>
+                  <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                </select>
+              </div>
+              <div class="vsc-field">
+                <label class="vsc-label">editor.fontSize <span id="lblSetFontSize">14px</span></label>
+                <input type="range" id="setFontSize" min="11" max="24" value="14" oninput="onSettingsChange()" style="accent-color:var(--vsc-accent-primary)" />
+              </div>
+              <div class="vsc-field">
+                <label class="vsc-label">editor.lineNumbers</label>
+                <select class="vsc-select" id="setLineNumbers" onchange="onSettingsChange()">
+                  <option value="on">on</option>
+                  <option value="relative">relative</option>
+                  <option value="off">off</option>
+                </select>
+              </div>
+              <div class="vsc-field">
+                <label class="vsc-label">editor.rulerColumn</label>
+                <select class="vsc-select" id="setRuler" onchange="onSettingsChange()">
+                  <option value="0">0 (Desativado)</option>
+                  <option value="80">80 colunas (Padrão TXT)</option>
+                  <option value="100">100 colunas</option>
+                  <option value="120">120 colunas</option>
+                </select>
+              </div>
+              <div class="vsc-field">
+                <label class="vsc-label">editor.renderWhitespace</label>
+                <select class="vsc-select" id="setWhitespace" onchange="onSettingsChange()">
+                  <option value="none">none</option>
+                  <option value="all">all</option>
+                </select>
+              </div>
+              <label class="vsc-check-row"><input type="checkbox" id="setWordWrap" checked onchange="onSettingsChange()"> editor.wordWrap (Alt+Z)</label>
+              <label class="vsc-check-row"><input type="checkbox" id="setLineHighlight" checked onchange="onSettingsChange()"> editor.renderLineHighlight</label>
+              <label class="vsc-check-row"><input type="checkbox" id="setMinimap" checked onchange="onSettingsChange()"> editor.minimap.enabled</label>
+              <label class="vsc-check-row"><input type="checkbox" id="setMinimapAutohide" onchange="onSettingsChange()"> editor.minimap.autohide (mouseover)</label>
+
+              <div class="vsc-setting-group-title">Digitação &amp; Auto Save</div>
+              <label class="vsc-check-row"><input type="checkbox" id="setAutoPairs" checked onchange="onSettingsChange()"> editor.autoClosingBrackets &amp; Quotes</label>
+              <label class="vsc-check-row"><input type="checkbox" id="setQuickSuggest" checked onchange="onSettingsChange()"> editor.quickSuggestions (IntelliSense)</label>
+              <label class="vsc-check-row"><input type="checkbox" id="setAutoSave" checked onchange="onSettingsChange()"> files.autoSave (afterDelay 1.5s)</label>
+
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
+                <button class="vsc-btn primary full" onclick="switchEditorTab('json')">{ } Editar settings.json</button>
+                <button class="vsc-btn full" onclick="resetSettings()">Restaurar Padrão Dracula</button>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <div class="vsc-sash" id="sashPrimary"></div>
+
+        <!-- 2.3 CENTER COLUMN (META RIBBON + TABS + BREADCRUMBS + EDITOR + BOTTOM PANEL) -->
+        <main class="vsc-center-col">
+          <!-- Ribbon Compacto de Metadados (Ativo em Opção B: Modern 2026 e Opção D: Zen) -->
+          <div class="vsc-meta-ribbon" id="metaRibbon">
+            <div class="meta-ribbon-field grow-title">
+              <span class="meta-ribbon-lbl">Título:</span>
+              <input class="vsc-input" id="ribTitulo" oninput="syncField('titulo', this.value)" />
+            </div>
+            <div class="meta-ribbon-field grow-preacher">
+              <span class="meta-ribbon-lbl">Pregador:</span>
+              <input class="vsc-input" id="ribPregador" oninput="syncField('pregador', this.value)" />
+            </div>
+            <div class="meta-ribbon-field grow-snip">
+              <span class="meta-ribbon-lbl">Snippet:</span>
+              <select class="vsc-select" id="ribSnippetSelect" onchange="onSelectQuickSnippet(this)"></select>
+            </div>
+            <div class="zen-format-pills">
+              <button class="fmt-pill" onclick="applyMarkdownWrap('**','**')" title="Negrito (Ctrl+B)">B</button>
+              <button class="fmt-pill" onclick="applyMarkdownWrap('*','*')" title="Itálico (Ctrl+I)"><em>I</em></button>
+              <button class="fmt-pill" onclick="toggleLinePrefix('> ')" title="Citação (Ctrl+Shift+Q)">&gt;</button>
+              <button class="fmt-pill" onclick="toggleLinePrefix('## ')" title="Título Seção (Ctrl+Shift+H)">##</button>
+              <button class="fmt-pill" onclick="insertAtCursor('---- DESTAQUES ----\n')" title="Inserir separador DESTAQUES">---</button>
+            </div>
+          </div>
+
+          <!-- Editor Tabs Bar -->
+          <div class="vsc-tabsbar">
+            <div class="vsc-tabs-list">
+              <div class="vsc-tab active" id="tabDoc" onclick="switchEditorTab('doc')">
+                <span class="tab-file-badge txt">TXT</span>
+                <span id="tabDocName">quarta-feira 04.11.2026.txt</span>
+                <span class="tab-dirty-dot" title="Alterações não salvas"></span>
+              </div>
+              <div class="vsc-tab" id="tabJson" onclick="switchEditorTab('json')">
+                <span class="tab-file-badge json">{ }</span>
+                <span>settings.json</span>
+              </div>
+            </div>
+            <div class="vsc-tab-actions">
+              <button class="tab-act-btn" onclick="openFindWidget(false)" title="Localizar / Substituir (Ctrl+F)">Ctrl+F</button>
+              <button class="tab-act-btn on" id="btnTabWrap" onclick="toggleWordWrap()" title="Quebra de Linha (Alt+Z)">Wrap</button>
+              <button class="tab-act-btn on" id="btnTabMinimap" onclick="toggleMinimap()" title="Alternar Minimapa">Minimap</button>
+              <button class="tab-act-btn" onclick="openCommandPalette()" title="Paleta de Comandos (F1)">Paleta [F1]</button>
+            </div>
+          </div>
+
+          <!-- Breadcrumbs Bar -->
+          <div class="vsc-breadcrumbs" id="breadcrumbsBar">
+            <span class="bc-seg" onclick="selectActivityView('explorer')">DESTAQUES</span>
+            <span class="bc-sep">›</span>
+            <span class="bc-seg" id="bcTitulo">quarta-feira 04.11.2026</span>
+            <span class="bc-sep">›</span>
+            <span class="bc-seg" id="bcPregador">Pr. Isaias R. Siqueira</span>
+            <span class="bc-sep">›</span>
+            <span class="bc-seg current" id="bcSecao" onclick="selectActivityView('outline')">INTERVALO</span>
+          </div>
+
+          <!-- Editor Host -->
+          <div class="vsc-editor-area">
+            <!-- Tab 1: Document Editor -->
+            <div class="vsc-editor-pane" id="paneDoc">
+              <div class="vsc-editor-scroller" id="editorScroller">
+                <div class="vsc-gutter" id="editorGutter"></div>
+                <div class="vsc-editor-canvas" id="editorCanvas">
+                  <div class="vsc-ruler-line" id="rulerLine"></div>
+                  <div class="vsc-active-line-bar" id="activeLineBar"></div>
+                  <div class="vsc-code-backdrop" id="codeBackdrop" aria-hidden="true"></div>
+                  <textarea class="vsc-code-input" id="codeInput" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+                </div>
+              </div>
+
+              <!-- Minimap -->
+              <div class="vsc-minimap" id="minimapBox" title="Clique ou arraste para navegar no destaque">
+                <canvas id="minimapCanvas"></canvas>
+                <div class="vsc-minimap-slider" id="minimapSlider"></div>
+              </div>
+
+              <!-- Floating Inline Find / Replace Widget -->
+              <div class="vsc-find-widget" id="findWidget">
+                <div class="find-row">
+                  <button class="vsc-icon-btn" id="btnToggleRepRow" onclick="toggleReplaceRow()" title="Expandir Substituir (Ctrl+H)">▸</button>
+                  <div class="find-input-wrap">
+                    <input class="vsc-input" id="findInput" placeholder="Localizar..." oninput="onFindChanged()" onkeydown="onFindKeyDown(event)" />
+                    <div class="find-toggles">
+                      <button class="find-opt-btn" id="btnFindCase" onclick="toggleFindCase()" title="Diferenciar Maiúsculas/Minúsculas">Aa</button>
+                      <button class="find-opt-btn" id="btnFindRegex" onclick="toggleFindRegex()" title="Expressão Regular">.*</button>
+                    </div>
+                  </div>
+                  <span class="find-count" id="findCount">0/0</span>
+                  <button class="vsc-icon-btn" onclick="findNavigate(-1)" title="Anterior (Shift+Enter)">↑</button>
+                  <button class="vsc-icon-btn" onclick="findNavigate(1)" title="Próximo (Enter)">↓</button>
+                  <button class="vsc-icon-btn" onclick="closeFindWidget()" title="Fechar (Esc)">✕</button>
+                </div>
+                <div class="find-row hidden" id="replaceRow">
+                  <span style="width:26px;display:inline-block;"></span>
+                  <input class="vsc-input" id="replaceInput" style="flex:1;height:25px;" placeholder="Substituir por..." onkeydown="onFindKeyDown(event)" />
+                  <button class="vsc-btn" style="height:25px;" onclick="replaceCurrent()">Subst.</button>
+                  <button class="vsc-btn primary" style="height:25px;" onclick="replaceAllMatches()">Todas</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: settings.json -->
+            <div class="vsc-json-pane" id="paneJson">
+              <div class="json-toolbar">
+                <div style="display:flex;align-items:center;gap:8px;font-size:12px;">
+                  <span style="color:var(--vsc-accent-cyan);font-weight:700;">LetrasConfig.ini ↔ settings.json</span>
+                  <span style="opacity:0.65;">Edite as chaves oficiais do VS Code e aplique em tempo real</span>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="vsc-btn primary" onclick="applyJsonSettings()">Aplicar settings.json</button>
+                  <button class="vsc-btn" onclick="resetSettings()">Restaurar Padrão</button>
+                </div>
+              </div>
+              <textarea class="json-editor" id="jsonEditor" spellcheck="false"></textarea>
+            </div>
+          </div>
+
+          <!-- Bottom Panel Sash & Panel -->
+          <div class="vsc-panel-sash hidden" id="sashPanel"></div>
+          <section class="vsc-bottom-panel hidden" id="bottomPanel">
+            <div class="panel-header">
+              <div class="panel-tabs">
+                <button class="panel-tab active" data-ptab="txt" onclick="switchBottomTab('txt')">Prévia TXT (UTF-8)</button>
+                <button class="panel-tab" data-ptab="ovl3" onclick="switchBottomTab('ovl3')">Lower-Third (Ovl 3)</button>
+                <button class="panel-tab" data-ptab="log" onclick="switchBottomTab('log')">Saída &amp; Auto Save</button>
+                <button class="panel-tab" data-ptab="keys" onclick="switchBottomTab('keys')">Atalhos VS Code</button>
+              </div>
+              <button class="vsc-icon-btn" onclick="toggleBottomPanel()" title="Fechar Painel Inferior">✕</button>
+            </div>
+            <div class="panel-body">
+              <div class="panel-pane active" id="ppane-txt">
+                <pre class="txt-preview-pre" id="txtPreviewPre"></pre>
+              </div>
+              <div class="panel-pane" id="ppane-ovl3">
+                <div style="display:flex;gap:14px;align-items:center;height:100%;">
+                  <div class="lt-stage" id="panelLtStage" style="max-width:250px;">
+                    <span class="lt-stage-badge" id="panelLtBadge">PRONTO</span>
+                    <div class="lt-graphic">
+                      <div class="lt-headline" id="panelLtHead">quarta-feira 04.11.2026</div>
+                      <div class="lt-subhead" id="panelLtSub">Pr. Isaias R. Siqueira</div>
+                    </div>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:8px;max-width:420px;">
+                    <div style="font-weight:700;color:var(--vsc-accent-orange);">Projeção GT Title / vMix Overlay 3</div>
+                    <div style="font-size:11.5px;opacity:0.8;">Envia Headline (Título do Culto) e Subhead (Pregador ou resumo) diretamente ao <code>ProjectionManager.AlternarTituloOverlayGT(3)</code> e registra no Histórico do Culto.</div>
+                    <div>
+                      <button class="vsc-top-btn ovl3" onclick="toggleLowerThird()" id="btnPanelOvl3">▶ Projetar / Alternar Overlay 3</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="panel-pane" id="ppane-log">
+                <div class="log-list" id="outputLogList"></div>
+              </div>
+              <div class="panel-pane" id="ppane-keys">
+                <div class="kbd-grid" id="shortcutsGrid"></div>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- 2.4 SECONDARY SIDE BAR (AUXILIARY BAR — OPÇÃO C: STUDIO BROADCAST) -->
+        <div class="vsc-sash hidden" id="sashAux"></div>
+        <aside class="vsc-auxbar hidden" id="auxSideBar">
+          <div class="side-header">
+            <span>STUDIO CULTO &amp; BROADCAST</span>
+            <button class="vsc-icon-btn" onclick="toggleAuxBar()" title="Ocultar Barra Auxiliar">✕</button>
+          </div>
+
+          <div class="vsc-section">
+            <div class="vsc-section-hdr" onclick="toggleSection(this)">
+              <div class="vsc-section-hdr-left">
+                <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 6l4 4 4-4H4z"/></svg>
+                <span>Metadados do Culto</span>
+              </div>
+            </div>
+            <div class="vsc-section-body">
+              <div class="vsc-field">
+                <label class="vsc-label">Título do Culto:</label>
+                <input class="vsc-input" id="auxTitulo" oninput="syncField('titulo', this.value)" />
+              </div>
+              <div class="vsc-field">
+                <label class="vsc-label">Pregador / Obreiro:</label>
+                <input class="vsc-input" id="auxPregador" oninput="syncField('pregador', this.value)" />
+              </div>
+              <div class="vsc-field">
+                <label class="vsc-label">Data do Culto:</label>
+                <input class="vsc-input" type="date" id="auxData" oninput="syncField('data', this.value)" />
+              </div>
+            </div>
+          </div>
+
+          <div class="vsc-section">
+            <div class="vsc-section-hdr" onclick="toggleSection(this)">
+              <div class="vsc-section-hdr-left">
+                <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 6l4 4 4-4H4z"/></svg>
+                <span>Lower-Third ao Vivo (Ovl 3)</span>
+              </div>
+            </div>
+            <div class="vsc-section-body">
+              <div class="lt-stage" id="auxLtStage">
+                <span class="lt-stage-badge" id="auxLtBadge">OFF AIR</span>
+                <div class="lt-graphic">
+                  <div class="lt-headline" id="auxLtHead">quarta-feira 04.11.2026</div>
+                  <div class="lt-subhead" id="auxLtSub">Pr. Isaias R. Siqueira</div>
+                </div>
+              </div>
+              <button class="vsc-btn full" id="btnAuxOvl3" onclick="toggleLowerThird()" style="border-color:rgba(245,158,11,0.45);color:var(--vsc-accent-orange);">
+                ▶ Projetar Lower-Third (Ovl 3)
+              </button>
+            </div>
+          </div>
+
+          <div class="vsc-section">
+            <div class="vsc-section-hdr" onclick="toggleSection(this)">
+              <div class="vsc-section-hdr-left">
+                <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 6l4 4 4-4H4z"/></svg>
+                <span>Snippets 1-Clique</span>
+              </div>
+            </div>
+            <div class="vsc-section-body">
+              <div class="quick-snip-grid" id="auxQuickSnipGrid"></div>
+              <button class="vsc-btn full" onclick="openSnippetsCrud()">Gerenciar Snippets...</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- 3. STATUS BAR (23px) -->
+      <footer class="vsc-statusbar" id="statusBar">
+        <div class="status-left">
+          <div class="status-remote" onclick="cycleTheme()" title="Clique para alternar o Tema VS Code">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M5.5 3.5L1.5 7.5l4 4 .7-.7L2.9 7.5l3.3-3.3-.7-.7zm5 0l-.7.7 3.3 3.3-3.3 3.3.7.7 4-4-4-4z"/></svg>
+            <span>VS Code Web</span>
+          </div>
+          <div class="status-item" id="stSaveMsg" onclick="saveDocument(false)" title="Estado do salvamento / Auto Save">
+            Pronto para edição
+          </div>
+          <div class="status-item static" id="stWordCount">0 palavras | 0 chars</div>
+          <div class="status-item accent-pink" id="stMultiCursor" style="display:none;" onclick="clearMultiMatch()" title="Clique ou Esc para sair do Multi-Ocorrência"></div>
+        </div>
+        <div class="status-right">
+          <div class="status-item" id="stLnCol" onclick="openGoToLine()" title="Ir para Linha (Ctrl+G)">Ln 1, Col 1</div>
+          <div class="status-item" id="stSpaces" onclick="toggleTabSize()" title="Alternar tamanho da tabulação (2 / 4)">Spaces: 2</div>
+          <div class="status-item static" title="Exportação corrigida em UTF-8 limpo">UTF-8 · CRLF</div>
+          <div class="status-item" id="stWrap" onclick="toggleWordWrap()" title="Alternar Quebra de Linha (Alt+Z)">Wrap: On</div>
+          <div class="status-item" id="stMinimap" onclick="toggleMinimap()" title="Mostrar/Ocultar Minimapa">Minimap: On</div>
+          <div class="status-item accent-primary" id="stPopup" onclick="cyclePopupStyle()" title="Alternar estilo do PopUp IntelliSense (Ctrl+Alt+P)">PopUp: Dark Monaco</div>
+          <div class="status-item accent-cyan" id="stTheme" onclick="cycleTheme()" title="Clique para alternar tema">Dracula</div>
+        </div>
+      </footer>
+    </div>
+  </div>
+</div>
+
+<!-- ==========================================================================
+     FLOATING INTELLISENSE / AUTOCOMPLETE POPUP
+     ========================================================================== -->
+<div class="vsc-suggest-popup" id="suggestPopup" data-style="dark">
+  <div class="suggest-list" id="suggestList"></div>
+  <div class="suggest-foot">
+    <span>↑↓ navegar · Tab/Enter inserir</span>
+    <span id="suggestStyleLabel">Dark Monaco</span>
+  </div>
+</div>
+
+<!-- ==========================================================================
+     OVERLAY: PALETA DE COMANDOS (F1 / Ctrl+Shift+P) & IR PARA LINHA (Ctrl+G)
+     ========================================================================== -->
+<div class="vsc-overlay" id="paletteOverlay" onclick="if(event.target===this) closeCommandPalette()">
+  <div class="vsc-palette">
+    <div class="palette-input-row">
+      <span class="palette-prefix" id="palettePrefix">&gt;</span>
+      <input class="palette-input" id="paletteInput" placeholder="Digite um comando, tema ou layout..." oninput="renderPaletteList()" onkeydown="onPaletteKeyDown(event)" />
+    </div>
+    <div class="palette-list" id="paletteList"></div>
+  </div>
+</div>
+
+<!-- ==========================================================================
+     MODAL: GERENCIAR SNIPPETS DE CULTOS (CRUD NATIVO EM WEBVIEW2)
+     ========================================================================== -->
+<div class="vsc-overlay centered" id="snippetsModalOverlay" onclick="if(event.target===this) closeSnippetsCrud()">
+  <div class="vsc-modal">
+    <div class="vsc-modal-hdr">
+      <span>Gerenciar Snippets de Cultos (SNIPPETS_CULTOS)</span>
+      <button class="vsc-icon-btn" onclick="closeSnippetsCrud()">✕</button>
+    </div>
+    <div class="vsc-modal-body">
+      <div class="snip-crud-grid">
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button class="vsc-btn primary full" onclick="crudNewSnippet()">+ Novo Snippet</button>
+          <div class="snip-crud-list" id="crudSnipList"></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div style="display:grid;grid-template-columns:1fr 140px;gap:10px;">
+            <div class="vsc-field">
+              <label class="vsc-label">Título do Snippet:</label>
+              <input class="vsc-input" id="crudSnipTitulo" />
+            </div>
+            <div class="vsc-field">
+              <label class="vsc-label">Prefixo (+ Tab):</label>
+              <input class="vsc-input" id="crudSnipPrefixo" style="font-family:var(--font-code)" />
+            </div>
+          </div>
+          <div class="vsc-field" style="flex:1;">
+            <label class="vsc-label">Conteúdo do Modelo:</label>
+            <textarea class="vsc-textarea" id="crudSnipConteudo" rows="13"></textarea>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <button class="vsc-btn" style="color:var(--vsc-accent-red);" onclick="crudDeleteSnippet()">Excluir Snippet</button>
+            <button class="vsc-btn primary" onclick="crudSaveSnippet()">Salvar Alterações</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="vsc-modal-foot">
+      <button class="vsc-btn" onclick="closeSnippetsCrud()">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==========================================================================
+     MODAL: 3 OPÇÕES (SNIPPET / ALTERAÇÕES NÃO SALVAS)
+     ========================================================================== -->
+<div class="vsc-overlay centered" id="choiceModalOverlay" onclick="if(event.target===this) closeChoiceModal()">
+  <div class="vsc-modal vsc-modal-sm">
+    <div class="vsc-modal-hdr">
+      <span id="choiceTitle">Confirmar ação</span>
+      <button class="vsc-icon-btn" onclick="closeChoiceModal()">✕</button>
+    </div>
+    <div class="vsc-modal-body" id="choiceBody"></div>
+    <div class="vsc-modal-foot" id="choiceFoot"></div>
+  </div>
+</div>
+
+<!-- ==========================================================================
+     MODAL: ARQUITETURA WEBVIEW2 & BUGS DELPHI RESOLVIDOS
+     ========================================================================== -->
+<div class="vsc-overlay centered" id="archModalOverlay" onclick="if(event.target===this) closeArchModal()">
+  <div class="vsc-modal">
+    <div class="vsc-modal-hdr">
+      <span>Arquitetura WebView2 (Padrão Documentos Igreja) &amp; Bugs Eliminados</span>
+      <button class="vsc-icon-btn" onclick="closeArchModal()">✕</button>
+    </div>
+    <div class="vsc-modal-body">
+      <p style="margin-top:0;font-size:12.5px;">
+        Assim como fizemos em <code>uFormDocumentosIgreja.pas</code> + <code>uDocumentosIgrejaService.pas</code> + <code>ui_documentos_igreja.html</code> (empacotado via <code>.rc/.res</code>), o <code>TFormCadDestaque</code> passa a hospedar o <strong>Edge WebView2</strong> falando com um serviço local loopback autenticado por token ligado ao Firebird 2.5 (IBO).
+      </p>
+
+      <div class="arch-grid">
+        <div class="arch-card">
+          <h4>Bugs do Delphi VCL eliminados na raiz</h4>
+          <ul>
+            <li><strong>Desincronização Gutter × Memo:</strong> No VCL, <code>WordWrap</code> fazia os números de linha e o minimapa desalinharem do <code>TMemo</code>. No DOM, altura de cada linha é medida diretamente.</li>
+            <li><strong>Flicker e artefatos GDI:</strong> Overlays de multi-cursor, caret e linha ativa piscavam no <code>WMPaint</code> do <code>TWebIBMemo</code>.</li>
+            <li><strong>Scrollbars e Combos claros no modo escuro:</strong> Win32/Delphi 7 força bordas e barras nativas cinzas; no WebView2 100% segue o tema.</li>
+            <li><strong>Mojibake ANSI/UTF-8 no TXT:</strong> Comunicação JSON UTF-8 limpa garante acentuação perfeita nos arquivos de <code>DESTAQUES/</code>.</li>
+            <li><strong>Conflito de atalho Ctrl+B e coordenadas do PopUp:</strong> Captura de teclado determinística e posicionamento exato do IntelliSense.</li>
+            <li><strong>Resize e DPI quebrando anchors:</strong> Flexbox/CSS Grid elimina sobreposição de <code>CommandCenter</code> e <code>InlineFind</code>.</li>
+          </ul>
+        </div>
+        <div class="arch-card">
+          <h4>Motor de Editor na Implementação Final</h4>
+          <ul>
+            <li><strong>Caminho 1 — Monaco Editor (motor real do VS Code):</strong> Multi-cursor real de verdade, minimapa nativo, folding, undo ilimitado, tokenizer customizado para <code>Destaques</code>. Fica em pasta local <code>ASSETS/monaco/</code> servida pelo loopback HTTP (100% offline).</li>
+            <li><strong>Caminho 2 — Engine Web Nativa Leve (este protótipo):</strong> Um único arquivo <code>ui_destaques_cad.html</code> (~100 KB) dentro do <code>.RES</code> do executável, igual ao <code>DocIgrejaUI.RES</code>, carregamento instantâneo (&lt;50ms) e zero pastas extras.</li>
+            <li><strong>Integração Delphi mantida 100%:</strong> Salvar/AutoSave no <code>DESTAQUES</code> (Firebird), exportar TXT, CRUD de <code>SNIPPETS_CULTOS</code>, <code>ProjectionManager</code> (Lower-Third Ovl 3), <code>RegistrarHistoricoCulto</code> e <code>LetrasConfig.ini</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div style="background:var(--vsc-editor-bg);border:1px solid var(--vsc-input-border);border-radius:6px;padding:10px 12px;font-size:12px;">
+        <strong style="color:var(--vsc-accent-green);">Como escolher agora:</strong>
+        Teste os 4 botões no topo (<strong>A · Clássico IDE</strong>, <strong>B · Modern 2026</strong>, <strong>C · Studio Broadcast</strong>, <strong>D · Zen / Palco</strong>), digite no editor, teste <code>dom</code> + <code>Tab</code>, <code>F1</code>, <code>Ctrl+F</code>, <code>Ctrl+D</code> e me diga qual layout (e se prefere <strong>Monaco real</strong> ou <strong>Engine leve embutida no .RES</strong>) você quer que eu implemente no Delphi.
+      </div>
+    </div>
+    <div class="vsc-modal-foot">
+      <button class="vsc-btn primary" onclick="closeArchModal()">Entendi, voltar ao protótipo</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div class="vsc-toast-wrap" id="toastWrap"></div>
+
+<script>
+/* ============================================================================
+   DADOS REAIS DO PROJETO (DESTAQUES/*.txt + DESTAQUES/plaintext.json)
+   ============================================================================ */
+const THEMES = {
+  dracula: {
+    name: 'Dracula Official', shortName: 'Dracula', isDark: true,
+    vars: {
+      '--vsc-editor-bg': '#282A36', '--vsc-editor-fg': '#F8F8F2', '--vsc-line-hl': '#44475A',
+      '--vsc-selection': 'rgba(68, 71, 90, 0.88)', '--vsc-gutter-fg': '#6272A4', '--vsc-gutter-active': '#F8F8F2',
+      '--vsc-activity-bg': '#343746', '--vsc-activity-fg': '#F8F8F2', '--vsc-activity-inactive': '#6272A4',
+      '--vsc-activity-border': '#FF79C6', '--vsc-badge-bg': '#FF79C6', '--vsc-badge-fg': '#282A36',
+      '--vsc-sidebar-bg': '#21222C', '--vsc-sidebar-fg': '#F8F8F2', '--vsc-sidebar-border': '#191A21', '--vsc-sidebar-sec': '#282A36',
+      '--vsc-title-bg': '#21222C', '--vsc-title-fg': '#F8F8F2', '--vsc-title-border': '#191A21',
+      '--vsc-tabs-bg': '#191A21', '--vsc-tab-active-bg': '#282A36', '--vsc-tab-active-fg': '#F8F8F2',
+      '--vsc-tab-active-top': '#FF79C6', '--vsc-tab-inactive-bg': '#21222C', '--vsc-tab-inactive-fg': '#6272A4', '--vsc-tab-border': '#191A21',
+      '--vsc-breadcrumb-bg': '#282A36', '--vsc-breadcrumb-fg': '#6272A4', '--vsc-breadcrumb-focus': '#F8F8F2',
+      '--vsc-status-bg': '#191A21', '--vsc-status-fg': '#F8F8F2', '--vsc-status-border': '#191A21',
+      '--vsc-status-remote-bg': '#BD93F9', '--vsc-status-remote-fg': '#282A36',
+      '--vsc-widget-bg': '#21222C', '--vsc-widget-border': '#44475A',
+      '--vsc-input-bg': '#282A36', '--vsc-input-fg': '#F8F8F2', '--vsc-input-border': '#44475A',
+      '--vsc-btn-bg': '#44475A', '--vsc-btn-fg': '#F8F8F2',
+      '--vsc-hover-bg': 'rgba(255,255,255,0.07)', '--vsc-list-active': 'rgba(189,147,249,0.20)',
+      '--vsc-accent-primary': '#BD93F9', '--vsc-accent-secondary': '#FF79C6', '--vsc-accent-green': '#50FA7B',
+      '--vsc-accent-orange': '#FFB86C', '--vsc-accent-cyan': '#8BE9FD', '--vsc-accent-yellow': '#F1FA8C',
+      '--vsc-minimap-bg': '#282A36', '--vsc-minimap-slider': 'rgba(68,71,90,0.55)'
+    }
+  },
+  '2026dark': {
+    name: 'VS Code 2026 Dark', shortName: '2026 Dark', isDark: true,
+    vars: {
+      '--vsc-editor-bg': '#121314', '--vsc-editor-fg': '#D4D7D9', '--vsc-line-hl': '#242526',
+      '--vsc-selection': 'rgba(39, 103, 130, 0.75)', '--vsc-gutter-fg': '#6B7280', '--vsc-gutter-active': '#E5E7EB',
+      '--vsc-activity-bg': '#191A1B', '--vsc-activity-fg': '#E5E7EB', '--vsc-activity-inactive': '#7A7D80',
+      '--vsc-activity-border': '#3994BC', '--vsc-badge-bg': '#307E9F', '--vsc-badge-fg': '#FFFFFF',
+      '--vsc-sidebar-bg': '#191A1B', '--vsc-sidebar-fg': '#C9CCCE', '--vsc-sidebar-border': '#2A2B2C', '--vsc-sidebar-sec': '#1F2123',
+      '--vsc-title-bg': '#191A1B', '--vsc-title-fg': '#B0B4B8', '--vsc-title-border': '#2A2B2C',
+      '--vsc-tabs-bg': '#191A1B', '--vsc-tab-active-bg': '#121314', '--vsc-tab-active-fg': '#E5E7EB',
+      '--vsc-tab-active-top': '#3994BC', '--vsc-tab-inactive-bg': '#191A1B', '--vsc-tab-inactive-fg': '#858889', '--vsc-tab-border': '#2A2B2C',
+      '--vsc-breadcrumb-bg': '#121314', '--vsc-breadcrumb-fg': '#858889', '--vsc-breadcrumb-focus': '#E5E7EB',
+      '--vsc-status-bg': '#191A1B', '--vsc-status-fg': '#BBBEBF', '--vsc-status-border': '#2A2B2C',
+      '--vsc-status-remote-bg': '#307E9F', '--vsc-status-remote-fg': '#FFFFFF',
+      '--vsc-widget-bg': '#1E2022', '--vsc-widget-border': '#343638',
+      '--vsc-input-bg': '#161718', '--vsc-input-fg': '#D4D7D9', '--vsc-input-border': '#343638',
+      '--vsc-btn-bg': '#26292C', '--vsc-btn-fg': '#E5E7EB',
+      '--vsc-hover-bg': 'rgba(255,255,255,0.06)', '--vsc-list-active': 'rgba(57,148,188,0.22)',
+      '--vsc-accent-primary': '#3994BC', '--vsc-accent-secondary': '#56C2DF', '--vsc-accent-green': '#6BB884',
+      '--vsc-accent-orange': '#E5C07B', '--vsc-accent-cyan': '#56C2DF', '--vsc-accent-yellow': '#E5C07B',
+      '--vsc-minimap-bg': '#121314', '--vsc-minimap-slider': 'rgba(39,103,130,0.45)'
+    }
+  },
+  darkmodern: {
+    name: 'Dark Modern', shortName: 'Dark Modern', isDark: true,
+    vars: {
+      '--vsc-editor-bg': '#1F1F1F', '--vsc-editor-fg': '#CCCCCC', '--vsc-line-hl': '#2A2D2E',
+      '--vsc-selection': 'rgba(38, 79, 120, 0.85)', '--vsc-gutter-fg': '#6E7681', '--vsc-gutter-active': '#CCCCCC',
+      '--vsc-activity-bg': '#181818', '--vsc-activity-fg': '#D7D7D7', '--vsc-activity-inactive': '#868686',
+      '--vsc-activity-border': '#0078D4', '--vsc-badge-bg': '#0078D4', '--vsc-badge-fg': '#FFFFFF',
+      '--vsc-sidebar-bg': '#181818', '--vsc-sidebar-fg': '#CCCCCC', '--vsc-sidebar-border': '#2B2B2B', '--vsc-sidebar-sec': '#202020',
+      '--vsc-title-bg': '#181818', '--vsc-title-fg': '#CCCCCC', '--vsc-title-border': '#2B2B2B',
+      '--vsc-tabs-bg': '#181818', '--vsc-tab-active-bg': '#1F1F1F', '--vsc-tab-active-fg': '#FFFFFF',
+      '--vsc-tab-active-top': '#0078D4', '--vsc-tab-inactive-bg': '#181818', '--vsc-tab-inactive-fg': '#9D9D9D', '--vsc-tab-border': '#2B2B2B',
+      '--vsc-breadcrumb-bg': '#1F1F1F', '--vsc-breadcrumb-fg': '#868686', '--vsc-breadcrumb-focus': '#CCCCCC',
+      '--vsc-status-bg': '#181818', '--vsc-status-fg': '#CCCCCC', '--vsc-status-border': '#2B2B2B',
+      '--vsc-status-remote-bg': '#0078D4', '--vsc-status-remote-fg': '#FFFFFF',
+      '--vsc-widget-bg': '#202020', '--vsc-widget-border': '#3C3C3C',
+      '--vsc-input-bg': '#313131', '--vsc-input-fg': '#CCCCCC', '--vsc-input-border': '#3C3C3C',
+      '--vsc-btn-bg': '#313131', '--vsc-btn-fg': '#FFFFFF',
+      '--vsc-hover-bg': 'rgba(255,255,255,0.07)', '--vsc-list-active': 'rgba(0,120,212,0.28)',
+      '--vsc-accent-primary': '#4DA6FE', '--vsc-accent-secondary': '#C586C0', '--vsc-accent-green': '#89D185',
+      '--vsc-accent-orange': '#CCA700', '--vsc-accent-cyan': '#4FCCFE', '--vsc-accent-yellow': '#DCDCAA',
+      '--vsc-minimap-bg': '#1F1F1F', '--vsc-minimap-slider': 'rgba(79,79,79,0.5)'
+    }
+  },
+  lightmodern: {
+    name: 'Light Modern', shortName: 'Light Modern', isDark: false,
+    vars: {
+      '--vsc-editor-bg': '#FFFFFF', '--vsc-editor-fg': '#1F2328', '--vsc-line-hl': '#EFF4FA',
+      '--vsc-selection': 'rgba(173, 214, 255, 0.72)', '--vsc-gutter-fg': '#6E7681', '--vsc-gutter-active': '#1E1E1E',
+      '--vsc-activity-bg': '#F8F8F8', '--vsc-activity-fg': '#1E1E1E', '--vsc-activity-inactive': '#616161',
+      '--vsc-activity-border': '#005FB8', '--vsc-badge-bg': '#005FB8', '--vsc-badge-fg': '#FFFFFF',
+      '--vsc-sidebar-bg': '#F8F8F8', '--vsc-sidebar-fg': '#3B3B3B', '--vsc-sidebar-border': '#E5E5E5', '--vsc-sidebar-sec': '#EFEFEF',
+      '--vsc-title-bg': '#F8F8F8', '--vsc-title-fg': '#1E1E1E', '--vsc-title-border': '#E5E5E5',
+      '--vsc-tabs-bg': '#F8F8F8', '--vsc-tab-active-bg': '#FFFFFF', '--vsc-tab-active-fg': '#1E1E1E',
+      '--vsc-tab-active-top': '#005FB8', '--vsc-tab-inactive-bg': '#F3F3F3', '--vsc-tab-inactive-fg': '#616161', '--vsc-tab-border': '#E5E5E5',
+      '--vsc-breadcrumb-bg': '#FFFFFF', '--vsc-breadcrumb-fg': '#616161', '--vsc-breadcrumb-focus': '#1E1E1E',
+      '--vsc-status-bg': '#F8F8F8', '--vsc-status-fg': '#3B3B3B', '--vsc-status-border': '#E5E5E5',
+      '--vsc-status-remote-bg': '#005FB8', '--vsc-status-remote-fg': '#FFFFFF',
+      '--vsc-widget-bg': '#F3F3F3', '--vsc-widget-border': '#CECECE',
+      '--vsc-input-bg': '#FFFFFF', '--vsc-input-fg': '#1E1E1E', '--vsc-input-border': '#CECECE',
+      '--vsc-btn-bg': '#E5E7EB', '--vsc-btn-fg': '#1E1E1E',
+      '--vsc-hover-bg': 'rgba(0,0,0,0.055)', '--vsc-list-active': 'rgba(0,95,184,0.14)',
+      '--vsc-accent-primary': '#005FB8', '--vsc-accent-secondary': '#AF00DB', '--vsc-accent-green': '#107C10',
+      '--vsc-accent-orange': '#B45309', '--vsc-accent-cyan': '#006899', '--vsc-accent-yellow': '#795E26',
+      '--vsc-minimap-bg': '#FFFFFF', '--vsc-minimap-slider': 'rgba(180,180,180,0.42)'
+    }
+  },
+  monokai: {
+    name: 'Monokai Classic', shortName: 'Monokai', isDark: true,
+    vars: {
+      '--vsc-editor-bg': '#272822', '--vsc-editor-fg': '#F8F8F2', '--vsc-line-hl': '#3E3D32',
+      '--vsc-selection': 'rgba(73, 72, 62, 0.90)', '--vsc-gutter-fg': '#90908A', '--vsc-gutter-active': '#C2C2BF',
+      '--vsc-activity-bg': '#272822', '--vsc-activity-fg': '#F8F8F2', '--vsc-activity-inactive': '#90908A',
+      '--vsc-activity-border': '#F92672', '--vsc-badge-bg': '#AC6218', '--vsc-badge-fg': '#FFFFFF',
+      '--vsc-sidebar-bg': '#1E1F1C', '--vsc-sidebar-fg': '#CCCCC7', '--vsc-sidebar-border': '#414339', '--vsc-sidebar-sec': '#272822',
+      '--vsc-title-bg': '#1E1F1C', '--vsc-title-fg': '#F8F8F2', '--vsc-title-border': '#414339',
+      '--vsc-tabs-bg': '#1E1F1C', '--vsc-tab-active-bg': '#272822', '--vsc-tab-active-fg': '#F8F8F2',
+      '--vsc-tab-active-top': '#F92672', '--vsc-tab-inactive-bg': '#34352F', '--vsc-tab-inactive-fg': '#CCCCC7', '--vsc-tab-border': '#1E1F1C',
+      '--vsc-breadcrumb-bg': '#272822', '--vsc-breadcrumb-fg': '#90908A', '--vsc-breadcrumb-focus': '#F8F8F2',
+      '--vsc-status-bg': '#414339', '--vsc-status-fg': '#F8F8F2', '--vsc-status-border': '#414339',
+      '--vsc-status-remote-bg': '#AC6218', '--vsc-status-remote-fg': '#FFFFFF',
+      '--vsc-widget-bg': '#1E1F1C', '--vsc-widget-border': '#414339',
+      '--vsc-input-bg': '#414339', '--vsc-input-fg': '#F8F8F2', '--vsc-input-border': '#75715E',
+      '--vsc-btn-bg': '#75715E', '--vsc-btn-fg': '#FFFFFF',
+      '--vsc-hover-bg': 'rgba(255,255,255,0.07)', '--vsc-list-active': 'rgba(249,38,114,0.20)',
+      '--vsc-accent-primary': '#A6E22E', '--vsc-accent-secondary': '#F92672', '--vsc-accent-green': '#A6E22E',
+      '--vsc-accent-orange': '#FD971F', '--vsc-accent-cyan': '#66D9EF', '--vsc-accent-yellow': '#E6DB74',
+      '--vsc-minimap-bg': '#272822', '--vsc-minimap-slider': 'rgba(117,113,94,0.50)'
+    }
+  }
+};
+
+const LAYOUT_INFO = {
+  classic: {
+    desc: '<strong>Opção A — Clássico IDE (100% VS Code):</strong> Activity Bar + Explorer lateral com accordions nativos (Metadados, Destaques Recentes e Outline), editor em altura máxima e Status Bar fiel.',
+    chips: ['Fidelidade 1:1 VS Code', 'Accordions no Explorer', 'Máxima altura do editor']
+  },
+  modern2026: {
+    desc: '<strong>Opção B — Modern 2026 (Superfícies Flutuantes + Ribbon Fixo):</strong> Cartões arredondados sutis, Título/Pregador/Snippet sempre acessíveis na faixa superior (nunca somem ao abrir Busca ou Configurações) e Explorer puro como árvore de arquivos.',
+    chips: ['Metadados sempre visíveis', 'Visual VS Code 2026', 'Árvore DESTAQUES/']
+  },
+  studio: {
+    desc: '<strong>Opção C — Studio Broadcast (Barra Auxiliar Direita + Painel Inferior):</strong> Usa a Secondary Side Bar nativa do VS Code à direita com Prévia 16:9 do Lower-Third (Ovl 3), Snippets 1-Clique e Painel Inferior com Prévia TXT UTF-8 e Log.',
+    chips: ['Ideal p/ Culto ao Vivo', 'Prévia Lower-Third 16:9', 'Snippets 1-Clique', 'Painel Inferior TXT/Log']
+  },
+  zen: {
+    desc: '<strong>Opção D — Zen / Palco (Foco Máximo na Digitação):</strong> SideBar recolhida por padrão, barra compacta com formatação rápida (B, I, >, ##, ---) e coluna de leitura confortável — ideal para digitação veloz durante a pregação.',
+    chips: ['90%+ área de texto', 'Coluna confortável', 'Atalhos visuais rápidos']
+  }
+};
+
+let SNIPPETS = [
+  { id: 1, titulo: 'Santa Ceia', prefixo: 'ceia', conteudo: `FOI RODADO A ...\n\nINTERVALO:\n> Clipe do Profeta 13 (Oficial de Santa Ceia)\n> Voz do Profeta - COMUNHÃO 12/12/1965 - ...\n\n- Ir. ... inicia a reunião cantando ...\n- Ir. ... inicia o período de oração.\n- Ir. ... encerra o período de oração.\n- Ir. ... lidera o período de louvor.\n -- ...\n- Ir. ... lê os pedidos e comunicados.\n- Ir. ... faz uma oração.\n- Oferta.\n -- ...\n- Pr. Isaias toma plataforma.\n- Pr. Isaias apresenta alguns irmãos que conseguiram vir para tomar a ceia.\n- Pr. Isaias apresenta os visitantes.\n > Rodado o trecho oficial - ... Opção.\n- Pr. Isaias faz a leitura de I Aos Coríntios 11:23-34.\n- Pr. Isaias faz uma oração pelo pão e pelo vinho.\n- Pr. Isaias faz a leitura de São João 13:12-17.\n- Início da fila da Santa Ceia.\n- Pr. Isaias traz as notas finais e lê as conexões pela internet.\n- Pr. Isaias encerra a reunião.` },
+  { id: 2, titulo: 'Escola Dominical', prefixo: 'dom', conteudo: `INTERVALO:\n> Hino ...\n> Clipe do Profeta ... (Domingo)\n> Voz do Profeta - NOMES BLASFEMOS - ...\n\n- Ir. ... inicia a reunião.\n- Ir. ... lidera o período de louvor.\n -- ...\n- Ir. ... faz a leitura do Salmo ... com a igreja.\n- Ir. ... faz a leitura dos pedidos de oração.\n- Oferta.\n -- ...\n- Pr. Isaias toma plataforma.\n- Pr. Isaias comenta\n---- DESTAQUES ----\n- Pr. Isaias faz a leitura bíblica de ...\n- Pr. Isaias faz uma oração.\n- Pr. Isaias apresenta os visitantes.\n- Pr. Isaias dá sequência na leitura da mensagem ... - a partir da página ..., parágrafos ...\n---- DESTAQUES ----\n- Pr. Isaias faz uma oração.\n- Pr. Isaias traz as notas finais e lê as conexões pela internet.\n- Pr. Isaias encerra a reunião.` },
+  { id: 3, titulo: 'Domingo Noite', prefixo: 'noite', conteudo: `INTERVALO:\n> Hino ...\n> Clipe do Profeta ... (Domingo)\n> Voz do Profeta - NOMES BLASFEMOS - ...\n\n- Ir. ... inicia a reunião liderando o período de louvor.\n -- ...\n- Ir. ... lê os pedidos e comunicados.\n- Ir. ... faz uma oração.\n- Oferta.\n -- ...\n- Pr. Isaias comenta\n---- DESTAQUES ----\n- Pr. Isaias apresenta os visitantes.\n- Pr. Isaias faz a leitura bíblica de ...\n- Pr. Isaias dá sequência na leitura da mensagem ... - a partir da página ... - Parágrafos ...\n---- DESTAQUES ----\n- Pr. Isaias encerra a pregação.\n- Pr. Isaias faz a oração final.\n- Pr. Isaias traz as notas finais e lê as conexões pela internet.\n- Pr. Isaias encerra a reunião.` },
+  { id: 4, titulo: 'Segunda', prefixo: 'seg', conteudo: `- Ir. ... inicia a reunião fazendo a leitura bíblica de Aos Hebreus 04:14 e I Timóteo 02:08.\n- Ir. ... lidera o período de louvor.\n -- ...\n- Oferta.\n -- ...\n- Ir. ... dá sequência na leitura de Salmos ...\n- Ir. ... lê os pedidos e comunicados.\n- Ir. ... inicia o período de oração.\n- Ir. ... encerra o período de oração.\n- Ir. ... traz as notas finais e lê as conexões pela internet.\n- Ir. ... encerra a reunião.` },
+  { id: 5, titulo: 'Sexta', prefixo: 'sex', conteudo: `INTERVALO:\n> Clipe do Profeta ... (Meio de Semana)\n> Voz do Profeta - MEU NOVO MINISTÉRIO - ...\n\n- Ir. ... inicia a reunião liderando o período de louvor.\n -- ...\n- Oferta.\n -- ...\n- Ir. ... faz a leitura bíblica de Aos Hebreus 04:14 e I Timóteo 02:08.\n- Ir. ... lê os pedidos e comunicados.\n- Ir. ... inicia o período de oração.\n- Ir. ... encerra o período de oração.\n- Ir. ... traz as notas finais e lê as conexões pela internet.\n- Ir. ... encerra a reunião.` },
+  { id: 6, titulo: 'Culto dos Jovens', prefixo: 'jovens', conteudo: `- Ir. ... inicia a reunião fazendo uma oração.\n- Irmãos ... cantam alguns hinos com os jovens.\n -- ...\n- Ir. ... inicia o período de oração.\n- Ir. ... encerra o período de oração.\n- Ir. ... dá sequência no estudo de ...\n- Ir. ... pede para os jovens trazerem destaques.\n---- PARTICIPAÇÕES DOS JOVENS ----\n- Pr. Isaias comenta\n- Ir. ... encerra a reunião.\n- Ir. ... faz a oração final.` },
+  { id: 7, titulo: 'Escola das Crianças', prefixo: 'crianças', conteudo: `- Ir. ... inicia a escolinha cantando ... com as crianças.\n- Irmãos ..., e irmãs ... fazem a oração.\n- Irmãos ... cantam alguns corinhos com as crianças.\n -- ...\n- Ir. ... faz o solo com a oferta, no ... (...)\n- Fila com versículos.\n- Ir. ... dá início ao estudo ...\n- Ir. ... encerra a escolinha.\n- Ir. ... faz a oração final.` },
+  { id: 8, titulo: 'Batismo', prefixo: 'batismo', conteudo: `- Pr. Isaias começa a reunião cantando o hino "Nome Precioso".\n- Pr. Isaias faz a leitura bíblica de Atos 02:37.\n\n-- NOME DOS BATIZADOS --\n - \n\n> Ordem dos batismos.\n - \n\n- Pr. Isaias faz a oração final e encerra a reunião.` },
+  { id: 9, titulo: 'Apresentação de Criança', prefixo: 'apresentacao', conteudo: `Dedicação de criança:\n> Filho dos irmãos (Pai e mãe)\n> Pr. Isaias faz a dedicação da criança: NOME DA CRIANÇA\n> Pr. Isaias faz uma oração pela família da criança.\n> Pr. Isaias faz uma oração dedicando a criança ao Senhor.\n> Pr. Isaias canta com a igreja "Vinde Meninos".` },
+  { id: 10, titulo: 'Entrevista', prefixo: 'entrevista', conteudo: `- Pr. Isaias chama a família do irmão ... e irmã ... (filhos e netos).\n- Pr. Isaias pede para comentarem sobre como conheceram a Mensagem.\n- Ir. ... traz seu testemunho.\n- Ir. ... traz um conselho para os jovens.` },
+  { id: 11, titulo: 'Fitas', prefixo: 'fita', conteudo: `É RODADO - BATISMO DA TERRA COM FOGO - A PARTIR DE: 00:00, ATÉ: 00:21:34. PONTO DE CONTINUAÇÃO SUGERIDO: 00:21:05.` }
+];
+
+let DOCUMENTS = [
+  {
+    id: 104,
+    titulo: 'quarta-feira 04.11.2026',
+    pregador: 'Pr. Isaias R. Siqueira',
+    data: '2026-11-04',
+    arquivo: '2026-11-04_1957 - quarta-feira 04.11.2026.txt',
+    texto: `FOI RODADO A FITA - COMUNHÃO (12/12/1965) - 00:00 ATÉ 00:24:10.
+
+INTERVALO:
+> Clipe do Profeta 13 (Oficial de Santa Ceia)
+> Voz do Profeta - COMUNHÃO 12/12/1965 - Parágrafos 45-62
+
+## ABERTURA & LOUVOR
+- Ir. Marcos Marinho inicia a reunião cantando "Quão Grande És Tu".
+- Ir. Marcos Marinho inicia o período de oração.
+- Ir. Marcos Marinho encerra o período de oração.
+- Ir. Lucas lidera o período de louvor.
+ -- "A Fé Contempla a Cruz"
+ -- "Nome Precioso"
+- Ir. Lucas lê os pedidos e comunicados.
+- Ir. Lucas faz uma oração.
+- Oferta.
+ -- Solo instrumental
+
+---- DESTAQUES ----
+- Pr. Isaias toma plataforma.
+- Pr. Isaias apresenta alguns irmãos que conseguiram vir para tomar a ceia.
+- Pr. Isaias apresenta os visitantes (Araguari e Uberaba).
+ > Rodado o trecho oficial - 1ª Opção.
+- Pr. Isaias pede à irmã solar um hino, e cada um examinar sua vida.
+- Pr. Isaias dá a oportunidade para irmãos que estão fora da Comunhão voltarem.
+- Pr. Isaias faz a leitura de I Aos Coríntios 11:23-34.
+- Pr. Isaias faz uma oração pelo **pão** e pelo **vinho**.
+- Pr. Isaias parte o pão enquanto a igreja permanece em oração.
+- Pr. Isaias faz a leitura de São João 13:12-17.
+- Início da fila da Santa Ceia.
+
+## ENCERRAMENTO
+- Pr. Isaias faz uma oração.
+- Ir. Lucas canta alguns hinos com a igreja.
+ -- ...
+- Pr. Isaias traz as notas finais e lê as conexões pela internet.
+- Pr. Isaias encerra a reunião.`
+  },
+  {
+    id: 105,
+    titulo: 'Quinta-feira 19.11.2026',
+    pregador: 'Pr. Isaias R. Siqueira',
+    data: '2026-11-19',
+    arquivo: 'Quinta-feira 19.11.2026.txt',
+    texto: `## CULTO DE ORAÇÃO
+- Ir. Marcos Marinho inicia a reunião fazendo a leitura bíblica de Aos Hebreus 04:14 e I Timóteo 02:08.
+- Ir. ... lidera o período de louvor.
+ -- "Mais Perto Quero Estar"
+- Oferta.
+ -- ...
+- Ir. ... dá sequência na leitura de Salmos 91:1-16.
+- Ir. ... lê os pedidos e comunicados.
+
+---- DESTAQUES ----
+- Ir. ... inicia o período de oração.
+- Ir. ... encerra o período de oração.
+- Ir. ... traz as notas finais e lê as conexões pela internet.
+- Ir. ... encerra a reunião.`
+  },
+  {
+    id: 106,
+    titulo: 'domingo 15.11.2026',
+    pregador: 'Pr. Isaias R. Siqueira',
+    data: '2026-11-15',
+    arquivo: '2026-11-15_0000 - domingo 15.11.2026.txt',
+    texto: `INTERVALO:
+> Hino "Firme nas Promessas"
+> Clipe do Profeta 08 (Domingo)
+> Voz do Profeta - NOMES BLASFEMOS - 00:14:20
+
+- Ir. Daniel inicia a reunião.
+- Ir. Daniel lidera o período de louvor.
+ -- "Grandioso És Tu"
+- Ir. Daniel faz a leitura do Salmo 23 com a igreja.
+- Oferta.
+- Pr. Isaias toma plataforma.
+
+---- DESTAQUES ----
+- Pr. Isaias faz a leitura bíblica de Apocalipse 17:1-6.
+- Pr. Isaias dá sequência na leitura da mensagem **Nomes Blasfemos** - a partir da página 18, parágrafos 112-145.
+> "O Espírito Santo é a única garantia que temos para este dia."
+
+- Pr. Isaias faz a oração final e encerra a reunião.`
+  }
+];
+
+/* ============================================================================
+   ESTADO GLOBAL DO WORKBENCH
+   ============================================================================ */
+const state = {
+  layout: 'classic',
+  theme: 'dracula',
+  luChrome: true,
+  activeView: 'explorer',
+  sideBarOpen: true,
+  bottomPanelOpen: false,
+  bottomTab: 'txt',
+  auxBarOpen: false,
+  activeTab: 'doc',
+  lowerThirdLive: false,
+
+  docId: 104,
+  dirty: false,
+  origSnapshot: '',
+
+  settings: {
+    fontFamily: "'Cascadia Code', 'Consolas', monospace",
+    fontSize: 14,
+    lineNumbers: 'on',
+    rulerColumn: 0,
+    renderWhitespace: 'none',
+    wordWrap: true,
+    renderLineHighlight: true,
+    semanticHighlight: true,
+    minimapEnabled: true,
+    minimapAutohide: false,
+    breadcrumbsEnabled: true,
+    statusBarVisible: true,
+    autoPairs: true,
+    quickSuggestions: true,
+    autoSave: true,
+    autoSaveDelay: 1500,
+    tabSize: 2,
+    popupStyleIndex: 0
+  },
+
+  find: { open: false, replaceOpen: false, term: '', matchCase: false, regex: false, matches: [], activeIndex: -1 },
+  multiTerm: '',
+  suggest: { open: false, items: [], selected: 0, prefixStart: 0, prefixEnd: 0 },
+  palette: { mode: 'command', items: [], selected: 0 },
+  crudSnipId: 1,
+  autoSaveTimer: null,
+  logs: [
+    { time: '21:10:02', cls: 'log-info', msg: 'WebView2 Engine inicializado em modo offline (loopback 127.0.0.1).' },
+    { time: '21:10:02', cls: 'log-ok', msg: 'Conectado a LETRAS.FDB (DESTAQUES + SNIPPETS_CULTOS: 11 modelos).' }
+  ]
+};
+
+const POPUP_STYLES = [
+  { id: 'dark', label: 'Dark Monaco' },
+  { id: 'light', label: 'Light Clean' },
+  { id: 'emerald', label: 'Emerald Dark' },
+  { id: 'pill', label: 'Modern Pill' }
+];
+
+const SHORTCUTS = [
+  ['Ctrl + S', 'Salvar Destaque + TXT'],
+  ['F1 / Ctrl+Shift+P', 'Paleta de Comandos'],
+  ['Ctrl + F / H', 'Localizar / Substituir'],
+  ['Ctrl + G', 'Ir para Linha'],
+  ['Ctrl + Space', 'Autocompletar (IntelliSense)'],
+  ['[prefixo] + Tab', 'Expandir Snippet (ex: ceia)'],
+  ['Ctrl + D', 'Destacar/Editar Multi-Ocorrência'],
+  ['Alt + ↑ / ↓', 'Mover Linha Cima / Baixo'],
+  ['Shift + Alt + ↓', 'Duplicar Linha'],
+  ['Ctrl + Shift + K', 'Excluir Linha'],
+  ['Alt + Z', 'Alternar Word Wrap'],
+  ['Ctrl + B', 'Negrito (**texto**) ou SideBar'],
+  ['Ctrl + I', 'Itálico (*texto*)'],
+  ['Ctrl + Shift + Q', 'Alternar Citação (> )'],
+  ['Ctrl + Shift + H', 'Alternar Seção (## )'],
+  ['Ctrl + J', 'Alternar Painel Inferior'],
+  ['Ctrl + Alt + P', 'Alternar Estilo do PopUp'],
+  ['Ctrl + Roda', 'Zoom na Fonte do Editor']
+];
+
+const COMMANDS = [
+  { id: 'SAVE', cap: 'Arquivo: Salvar e Gerar TXT UTF-8', det: 'Grava no Firebird e exporta TXT', kbd: 'Ctrl+S', fn: () => saveDocument(true) },
+  { id: 'NEW', cap: 'Arquivo: Novo Destaque do Culto', det: 'Criar novo registro com data atual', kbd: 'F2', fn: () => createNewDocument() },
+  { id: 'OVL3', cap: 'Broadcast: Alternar Lower-Third (Overlay 3)', det: 'Envia título e pregador ao vMix', kbd: 'Ovl 3', fn: () => toggleLowerThird() },
+  { id: 'LAYOUT_A', cap: 'Layout: Opção A — Clássico IDE', det: 'Workbench VS Code 1:1 clássico', kbd: 'Layout A', fn: () => setLayout('classic') },
+  { id: 'LAYOUT_B', cap: 'Layout: Opção B — Modern 2026', det: 'Superfícies flutuantes + Ribbon fixo', kbd: 'Layout B', fn: () => setLayout('modern2026') },
+  { id: 'LAYOUT_C', cap: 'Layout: Opção C — Studio Broadcast', det: 'Barra auxiliar direita + Lower-Third', kbd: 'Layout C', fn: () => setLayout('studio') },
+  { id: 'LAYOUT_D', cap: 'Layout: Opção D — Zen / Palco', det: 'Foco total na digitação ao vivo', kbd: 'Layout D', fn: () => setLayout('zen') },
+  { id: 'THEME_NEXT', cap: 'Tema: Alternar Tema de Cores', det: 'Dracula / 2026 Dark / Dark Modern / Light / Monokai', kbd: 'Tema', fn: () => cycleTheme() },
+  { id: 'FIND', cap: 'Editor: Localizar Texto', det: 'Widget flutuante inline', kbd: 'Ctrl+F', fn: () => openFindWidget(false) },
+  { id: 'REPLACE', cap: 'Editor: Localizar e Substituir', det: 'Substituir 1 ou todas ocorrências', kbd: 'Ctrl+H', fn: () => openFindWidget(true) },
+  { id: 'GOTO', cap: 'Navegar: Ir para Linha...', det: 'Saltar pelo número da linha', kbd: 'Ctrl+G', fn: () => openGoToLine() },
+  { id: 'MULTI', cap: 'Seleção: Destacar Todas Ocorrências (Multi)', det: 'Substituição rápida da palavra sob cursor', kbd: 'Ctrl+D', fn: () => triggerMultiWord() },
+  { id: 'BOLD', cap: 'Formatar: Negrito Markdown (**texto**)', det: 'Envolve trecho selecionado', kbd: 'Ctrl+B', fn: () => applyMarkdownWrap('**', '**') },
+  { id: 'ITALIC', cap: 'Formatar: Itálico Markdown (*texto*)', det: 'Envolve trecho em *', kbd: 'Ctrl+I', fn: () => applyMarkdownWrap('*', '*') },
+  { id: 'QUOTE', cap: 'Formatar: Alternar Citação (> )', det: 'Prefixo de citação bíblica', kbd: 'Ctrl+Shift+Q', fn: () => toggleLinePrefix('> ') },
+  { id: 'HEADER', cap: 'Formatar: Alternar Seção (## )', det: 'Cabeçalho detectado no Outline', kbd: 'Ctrl+Shift+H', fn: () => toggleLinePrefix('## ') },
+  { id: 'DIVIDER', cap: 'Inserir: Separador ---- DESTAQUES ----', det: 'Bloco padrão dos cultos', kbd: '', fn: () => insertAtCursor('---- DESTAQUES ----\n') },
+  { id: 'DUP', cap: 'Linha: Duplicar Linha Atual', det: 'Duplica para baixo sem clipboard', kbd: 'Shift+Alt+↓', fn: () => duplicateCurrentLine() },
+  { id: 'DEL', cap: 'Linha: Excluir Linha Atual', det: 'Remove linha sob o cursor', kbd: 'Ctrl+Shift+K', fn: () => deleteCurrentLine() },
+  { id: 'SORT_ASC', cap: 'Linhas: Ordenar Alfabeticamente (A-Z)', det: 'Ordena seleção ou documento', kbd: 'F9', fn: () => sortLines(false) },
+  { id: 'TRIM', cap: 'Linhas: Remover Espaços no Fim (Trim)', det: 'Trim trailing whitespace', kbd: '', fn: () => trimTrailingSpaces() },
+  { id: 'WRAP', cap: 'Exibir: Alternar Quebra de Linha (Word Wrap)', det: 'Ativa/desativa quebra automática', kbd: 'Alt+Z', fn: () => toggleWordWrap() },
+  { id: 'MINIMAP', cap: 'Exibir: Alternar Minimapa', det: 'Mostra/oculta minimapa lateral', kbd: '', fn: () => toggleMinimap() },
+  { id: 'PANEL', cap: 'Exibir: Alternar Painel Inferior', det: 'Prévia TXT, Lower-Third e Log', kbd: 'Ctrl+J', fn: () => toggleBottomPanel() },
+  { id: 'SNIPPETS', cap: 'Snippets: Gerenciar Snippets de Culto...', det: 'Abrir cadastro completo CRUD', kbd: '', fn: () => openSnippetsCrud() },
+  { id: 'JSON', cap: 'Preferências: Abrir settings.json', det: 'Editar configurações em JSON', kbd: '', fn: () => switchEditorTab('json') },
+  { id: 'POPUP', cap: 'IntelliSense: Alternar Estilo do PopUp', det: 'Dark Monaco / Light / Emerald / Pill', kbd: 'Ctrl+Alt+P', fn: () => cyclePopupStyle() }
+];
+
+/* ============================================================================
+   REFERÊNCIAS DOM E HELPERS
+   ============================================================================ */
+const $ = id => document.getElementById(id);
+const codeInput = $('codeInput');
+const codeBackdrop = $('codeBackdrop');
+const editorGutter = $('editorGutter');
+const editorScroller = $('editorScroller');
+const editorCanvas = $('editorCanvas');
+const activeLineBar = $('activeLineBar');
+const minimapCanvas = $('minimapCanvas');
+const minimapSlider = $('minimapSlider');
+
+function getCurrentDoc() {
+  return DOCUMENTS.find(d => d.id === state.docId) || DOCUMENTS[0];
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function showToast(msg, kind = 'info') {
+  const wrap = $('toastWrap');
+  const el = document.createElement('div');
+  el.className = 'vsc-toast ' + kind;
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.2s'; setTimeout(() => el.remove(), 220); }, 2800);
+}
+
+function addLog(msg, cls = 'log-info') {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  state.logs.unshift({ time: `${hh}:${mm}:${ss}`, cls, msg });
+  if (state.logs.length > 40) state.logs.pop();
+  renderLogs();
+}
+
+function renderLogs() {
+  $('outputLogList').innerHTML = state.logs.map(l =>
+    `<div class="log-row"><span class="log-time">[${l.time}]</span><span class="${l.cls}">${escapeHtml(l.msg)}</span></div>`
+  ).join('');
+}
+
+/* ============================================================================
+   LAYOUT & TEMA (4 OPÇÕES DE LAYOUT + 5 TEMAS OFICIAIS)
+   ============================================================================ */
+function setLayout(layoutId) {
+  state.layout = layoutId;
+  $('workbench').setAttribute('data-layout', layoutId);
+
+  document.querySelectorAll('.layout-btn').forEach(b => b.classList.toggle('active', b.dataset.layout === layoutId));
+  $('setLayout').value = layoutId;
+
+  // Configura painéis ideais para cada opção de layout
+  if (layoutId === 'classic') {
+    state.sideBarOpen = true;
+    state.auxBarOpen = false;
+    state.bottomPanelOpen = false;
+    $('secSideMeta').style.display = '';
+    editorCanvas.classList.remove('zen-centered');
+  } else if (layoutId === 'modern2026') {
+    state.sideBarOpen = true;
+    state.auxBarOpen = false;
+    state.bottomPanelOpen = false;
+    $('secSideMeta').style.display = 'none';
+    editorCanvas.classList.remove('zen-centered');
+  } else if (layoutId === 'studio') {
+    state.sideBarOpen = true;
+    state.auxBarOpen = true;
+    state.bottomPanelOpen = true;
+    $('secSideMeta').style.display = 'none';
+    editorCanvas.classList.remove('zen-centered');
+  } else if (layoutId === 'zen') {
+    state.sideBarOpen = false;
+    state.auxBarOpen = false;
+    state.bottomPanelOpen = false;
+    $('secSideMeta').style.display = 'none';
+    editorCanvas.classList.add('zen-centered');
+  }
+
+  const info = LAYOUT_INFO[layoutId];
+  $('layoutDescText').innerHTML = info.desc;
+  $('layoutDescPills').innerHTML = info.chips.map(c => `<span class="desc-chip">${c}</span>`).join('');
+
+  applyPanelsVisibility();
+  updateSettingsJsonText();
+  requestAnimationFrame(renderEditor);
+}
+
+function setTheme(themeId) {
+  const t = THEMES[themeId] || THEMES.dracula;
+  state.theme = themeId;
+  const root = document.documentElement;
+  Object.entries(t.vars).forEach(([k, v]) => root.style.setProperty(k, v));
+
+  document.querySelectorAll('.theme-dot-btn').forEach(b => b.classList.toggle('active', b.dataset.theme === themeId));
+  $('setTheme').value = themeId;
+  $('stTheme').textContent = t.shortName;
+  updateSettingsJsonText();
+  requestAnimationFrame(drawMinimap);
+}
+
+function cycleTheme() {
+  const keys = Object.keys(THEMES);
+  const next = keys[(keys.indexOf(state.theme) + 1) % keys.length];
+  setTheme(next);
+  showToast(`Tema alterado para ${THEMES[next].name}`);
+}
+
+function toggleLuChrome() {
+  state.luChrome = !state.luChrome;
+  $('luFrame').classList.toggle('no-chrome', !state.luChrome);
+  $('btnToggleLuChrome').classList.toggle('on', state.luChrome);
+  requestAnimationFrame(renderEditor);
+}
+
+function toggleProtoBar(show) {
+  $('protoBar').classList.toggle('hidden', !show);
+  $('layoutDescStrip').classList.toggle('hidden', !show);
+  $('protoRestoreFab').classList.toggle('show', !show);
+  requestAnimationFrame(renderEditor);
+}
+
+function applyPanelsVisibility() {
+  $('primarySideBar').classList.toggle('hidden', !state.sideBarOpen);
+  $('sashPrimary').classList.toggle('hidden', !state.sideBarOpen);
+  $('btnTogPrimary').classList.toggle('active', state.sideBarOpen);
+
+  $('bottomPanel').classList.toggle('hidden', !state.bottomPanelOpen);
+  $('sashPanel').classList.toggle('hidden', !state.bottomPanelOpen);
+  $('btnTogPanel').classList.toggle('active', state.bottomPanelOpen);
+
+  $('auxSideBar').classList.toggle('hidden', !state.auxBarOpen);
+  $('sashAux').classList.toggle('hidden', !state.auxBarOpen);
+  $('btnTogAux').classList.toggle('active', state.auxBarOpen);
+
+  document.querySelectorAll('.act-item[data-view]').forEach(el => {
+    el.classList.toggle('active', state.sideBarOpen && el.dataset.view === state.activeView);
+  });
+  requestAnimationFrame(() => { syncGutterHeights(); drawMinimap(); });
+}
+
+function selectActivityView(view) {
+  if (state.activeView === view && state.sideBarOpen) {
+    state.sideBarOpen = false;
+  } else {
+    state.activeView = view;
+    state.sideBarOpen = true;
+  }
+  const titles = {
+    explorer: 'EXPLORER: DESTAQUE',
+    search: 'BUSCAR & SUBSTITUIR',
+    snippets: 'SNIPPETS DE CULTO',
+    outline: 'OUTLINE (SEÇÕES)',
+    settings: 'CONFIGURAÇÕES VS CODE'
+  };
+  $('sideHeaderTitle').textContent = titles[view] || 'EXPLORER';
+  document.querySelectorAll('.side-view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
+  applyPanelsVisibility();
+  if (state.sideBarOpen && view === 'search') setTimeout(() => $('sideFindInput').focus(), 20);
+}
+
+function toggleSideBar() { state.sideBarOpen = !state.sideBarOpen; applyPanelsVisibility(); }
+function toggleBottomPanel() { state.bottomPanelOpen = !state.bottomPanelOpen; applyPanelsVisibility(); updateTxtPreview(); }
+function toggleAuxBar() { state.auxBarOpen = !state.auxBarOpen; applyPanelsVisibility(); }
+function toggleSection(hdr) { hdr.parentElement.classList.toggle('collapsed'); }
+
+function switchBottomTab(tab) {
+  state.bottomTab = tab;
+  document.querySelectorAll('.panel-tab').forEach(b => b.classList.toggle('active', b.dataset.ptab === tab));
+  document.querySelectorAll('.panel-pane').forEach(p => p.classList.toggle('active', p.id === 'ppane-' + tab));
+  if (tab === 'txt') updateTxtPreview();
+}
+
+function openShortcutsPanel() {
+  state.bottomPanelOpen = true;
+  applyPanelsVisibility();
+  switchBottomTab('keys');
+}
+
+function switchEditorTab(tab) {
+  state.activeTab = tab;
+  $('tabDoc').classList.toggle('active', tab === 'doc');
+  $('tabJson').classList.toggle('active', tab === 'json');
+  $('paneDoc').classList.toggle('hidden', tab !== 'doc');
+  $('paneJson').classList.toggle('active', tab === 'json');
+  $('breadcrumbsBar').classList.toggle('hidden', tab !== 'doc' || !state.settings.breadcrumbsEnabled);
+  if (tab === 'json') {
+    closeFindWidget();
+    updateSettingsJsonText();
+  } else {
+    codeInput.focus();
+    renderEditor();
+  }
+}
+
+/* ============================================================================
+   CARREGAMENTO, METADADOS E SALVAMENTO DO DOCUMENTO
+   ============================================================================ */
+function loadDocument(id) {
+  const doc = DOCUMENTS.find(d => d.id === id);
+  if (!doc) return;
+  state.docId = doc.id;
+  codeInput.value = doc.texto;
+  state.origSnapshot = JSON.stringify({ t: doc.titulo, p: doc.pregador, d: doc.data, x: doc.texto });
+  state.dirty = false;
+  state.multiTerm = '';
+  syncAllMetaInputs(doc);
+  updateDirtyIndicators();
+  renderRecentDocs();
+  renderEditor();
+  updateTxtPreview();
+  updateLowerThirdPreview();
+  $('stSaveMsg').textContent = `Arquivo: ${doc.arquivo}`;
+  $('stSaveMsg').className = 'status-item';
+  addLog(`Destaque #${doc.id} carregado ("${doc.titulo}").`, 'log-info');
+}
+
+function syncAllMetaInputs(doc) {
+  ['sideTitulo', 'ribTitulo', 'auxTitulo'].forEach(id => { if ($(id)) $(id).value = doc.titulo; });
+  ['sidePregador', 'ribPregador', 'auxPregador'].forEach(id => { if ($(id)) $(id).value = doc.pregador; });
+  ['sideData', 'auxData'].forEach(id => { if ($(id)) $(id).value = doc.data; });
+  updateTitlesAndBreadcrumbs();
+}
+
+function syncField(field, val) {
+  const doc = getCurrentDoc();
+  doc[field] = val;
+  if (field === 'titulo') ['sideTitulo', 'ribTitulo', 'auxTitulo'].forEach(id => { if ($(id) && $(id).value !== val) $(id).value = val; });
+  if (field === 'pregador') ['sidePregador', 'ribPregador', 'auxPregador'].forEach(id => { if ($(id) && $(id).value !== val) $(id).value = val; });
+  if (field === 'data') ['sideData', 'auxData'].forEach(id => { if ($(id) && $(id).value !== val) $(id).value = val; });
+  markDirtyCheck();
+  updateTitlesAndBreadcrumbs();
+  updateTxtPreview();
+  updateLowerThirdPreview();
+  renderRecentDocs();
+}
+
+function updateTitlesAndBreadcrumbs() {
+  const doc = getCurrentDoc();
+  const tit = (doc.titulo || 'Novo Destaque').trim();
+  const preg = (doc.pregador || 'Sem pregador').trim();
+  $('luTabTitle').textContent = 'Destaque: ' + tit;
+  $('ccTitle').textContent = 'DestaquesCad — ' + tit;
+  $('tabDocName').textContent = (tit.replace(/[\\/:*?"<>|]/g, '_') || 'destaque') + '.txt';
+  $('bcTitulo').textContent = tit;
+  $('bcPregador').textContent = preg;
+}
+
+function markDirtyCheck() {
+  const doc = getCurrentDoc();
+  doc.texto = codeInput.value;
+  const curSnap = JSON.stringify({ t: doc.titulo, p: doc.pregador, d: doc.data, x: doc.texto });
+  state.dirty = curSnap !== state.origSnapshot;
+  updateDirtyIndicators();
+
+  if (state.dirty && state.settings.autoSave) {
+    clearTimeout(state.autoSaveTimer);
+    $('stSaveMsg').textContent = '● Modificado (Auto Save...)';
+    $('stSaveMsg').className = 'status-item accent-orange';
+    state.autoSaveTimer = setTimeout(() => {
+      if (state.dirty && doc.titulo.trim()) saveDocument(false, true);
+    }, state.settings.autoSaveDelay);
+  }
+}
+
+function updateDirtyIndicators() {
+  $('tabDoc').classList.toggle('dirty', state.dirty);
+  $('luActiveTab').classList.toggle('dirty', state.dirty);
+  if (state.dirty && !state.settings.autoSave) {
+    $('stSaveMsg').textContent = '● Não salvo (Ctrl+S)';
+    $('stSaveMsg').className = 'status-item accent-orange';
+  }
+}
+
+function saveDocument(showPopup = false, isAuto = false) {
+  const doc = getCurrentDoc();
+  if (!doc.titulo.trim()) {
+    showToast('Informe o Título do Culto antes de salvar.', 'warn');
+    return false;
+  }
+  doc.texto = codeInput.value;
+  state.origSnapshot = JSON.stringify({ t: doc.titulo, p: doc.pregador, d: doc.data, x: doc.texto });
+  state.dirty = false;
+  clearTimeout(state.autoSaveTimer);
+  updateDirtyIndicators();
+  const now = new Date();
+  const ts = now.toTimeString().slice(0, 8);
+  const msg = isAuto ? `Auto Save às ${ts} (UTF-8)` : `Salvo às ${ts} em ${doc.arquivo}`;
+  $('stSaveMsg').textContent = msg;
+  $('stSaveMsg').className = 'status-item accent-green';
+  addLog(`${isAuto ? '[AutoSave] ' : ''}Destaque salvo no Firebird e exportado em DESTAQUES\\${doc.arquivo} (UTF-8).`, 'log-ok');
+  if (showPopup) showToast(`Salvo com sucesso! TXT UTF-8 atualizado.`, 'success');
+  updateTxtPreview();
+  return true;
+}
+
+function createNewDocument() {
+  const today = new Date();
+  const iso = today.toISOString().slice(0, 10);
+  const dias = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  const dd = String(today.getDate()).padStart(2, '0');
+  const mm = String(today.getMonth() + 1).padStart(2, '0');
+  const yyyy = today.getFullYear();
+  const newId = Math.max(...DOCUMENTS.map(d => d.id)) + 1;
+  const tit = `${dias[today.getDay()]} ${dd}.${mm}.${yyyy}`;
+  DOCUMENTS.unshift({
+    id: newId,
+    titulo: tit,
+    pregador: 'Pr. Isaias R. Siqueira',
+    data: iso,
+    arquivo: `${iso}_2000 - ${tit}.txt`,
+    texto: `## DESTAQUES DO CULTO\n- `
+  });
+  loadDocument(newId);
+  codeInput.focus();
+  codeInput.setSelectionRange(codeInput.value.length, codeInput.value.length);
+  showToast('Novo destaque iniciado! Digite um prefixo (ex: dom, ceia) + Tab.', 'info');
+}
+
+function requestCloseTab() {
+  if (!state.dirty) {
+    showToast('Sem alterações pendentes — aba fecharia imediatamente no Letras Utility.');
+    return;
+  }
+  openChoiceModal(
+    'Salvar Alterações do Destaque?',
+    `Existem alterações não salvas em <strong>"${escapeHtml(getCurrentDoc().titulo)}"</strong>. Deseja salvar antes de fechar?`,
+    [
+      { label: 'Salvar e Fechar', primary: true, fn: () => { saveDocument(false); showToast('Salvo e aba fechada (simulação).', 'success'); } },
+      { label: 'Descartar', fn: () => { state.dirty = false; updateDirtyIndicators(); showToast('Alterações descartadas.', 'warn'); } },
+      { label: 'Cancelar', fn: () => {} }
+    ]
+  );
+}
+
+/* ============================================================================
+   MOTOR DO EDITOR: SYNTAX HIGHLIGHTING + GUTTER SINCRONIZADO + MINIMAP
+   ============================================================================ */
+function highlightLineHtml(rawLine, lineStartOffset) {
+  if (!rawLine) return '&nbsp;';
+
+  // 1. Seção de destaque semântico (Destaques do Culto)
+  let html = '';
+  const trimmed = rawLine.trim();
+
+  if (state.settings.semanticHighlight) {
+    if (/^#{1,3}\s+/.test(trimmed)) {
+      html = `<span class="tok-section">${formatInlineTokens(rawLine)}</span>`;
+    } else if (/^-{3,}.*-{3,}$/.test(trimmed) || /^-- .+ --$/.test(trimmed)) {
+      html = `<span class="tok-divider">${escapeHtml(rawLine)}</span>`;
+    } else if (/^INTERVALO:?$/i.test(trimmed) || /^FOI RODADO|^É RODADO/i.test(trimmed)) {
+      html = `<span class="tok-interval">${formatInlineTokens(rawLine)}</span>`;
+    } else if (/^>\s*/.test(trimmed)) {
+      html = `<span class="tok-quote">${formatInlineTokens(rawLine)}</span>`;
+    } else {
+      html = formatInlineTokens(rawLine);
+    }
+  } else {
+    html = escapeHtml(rawLine);
+  }
+
+  // 2. Aplica highlights de busca (Find) ou Multi-ocorrência (Ctrl+D)
+  if (state.find.open && state.find.term) {
+    html = injectSearchHighlight(rawLine, lineStartOffset, html);
+  } else if (state.multiTerm) {
+    html = injectMultiHighlight(rawLine, html);
+  }
+
+  // 3. Render whitespace se habilitado
+  if (state.settings.renderWhitespace === 'all') {
+    html = html.replace(/(>|^)([^<]+)/g, (m, p1, p2) => p1 + p2.replace(/ /g, '<span class="tok-ws">·</span>'));
+  }
+
+  return html;
+}
+
+function formatInlineTokens(line) {
+  let s = escapeHtml(line);
+  // Marcadores iniciais "- " ou " -- "
+  s = s.replace(/^(\s*)(--? )/, '$1<span class="tok-bullet">$2</span>');
+  // Pregador / Irmão / Irmã
+  s = s.replace(/\b(Pr\. [A-ZÀ-Ú][a-zà-ú]+(?:\s+[A-ZÀ-Ú][a-zà-ú.]+)?|Ir\. [A-ZÀ-Ú][a-zà-ú]+(?:\s+[A-ZÀ-Ú][a-zà-ú]+)?|Irmã [A-ZÀ-Ú][a-zà-ú]+|Irmãos)\b/g, '<span class="tok-speaker">$1</span>');
+  // Referências bíblicas (ex: I Aos Coríntios 11:23-34, São João 13:12-17, Hebreus 04:14, Salmo 23)
+  s = s.replace(/\b((?:[123I]{1,3}\s+)?(?:Aos\s+|São\s+)?(?:Gênesis|Êxodo|Salmos?|Isaías|Mateus|Marcos|Lucas|João|Atos|Romanos|Coríntios|Gálatas|Efésios|Hebreus|Timóteo|Apocalipse)\s+\d+(?::\d+(?:-\d+)?)?)/g, '<span class="tok-bible">$1</span>');
+  // Timestamps 00:21:34 ou 00:00
+  s = s.replace(/\b(\d{2}:\d{2}(?::\d{2})?)\b/g, '<span class="tok-time">$1</span>');
+  // Markdown **negrito** e *itálico*
+  s = s.replace(/(\*\*[^*]+\*\*)/g, '<span class="tok-bold">$1</span>');
+  s = s.replace(/(?<!\*)(\*[^*\n]+\*)(?!\*)/g, '<span class="tok-italic">$1</span>');
+  // Placeholders "..." dos snippets
+  s = s.replace(/(\.\.\.)/g, '<span class="tok-placeholder">$1</span>');
+  return s;
+}
+
+function injectSearchHighlight(rawLine, lineStartOffset, fallbackHtml) {
+  // Para precisão total de offsets quando busca está ativa, renderiza rawLine com spans de busca
+  const lineEndOffset = lineStartOffset + rawLine.length;
+  const lineMatches = state.find.matches.filter(m => m.start >= lineStartOffset && m.end <= lineEndOffset);
+  if (!lineMatches.length) return fallbackHtml;
+
+  let out = '';
+  let pos = 0;
+  lineMatches.forEach(m => {
+    const relStart = m.start - lineStartOffset;
+    const relEnd = m.end - lineStartOffset;
+    out += escapeHtml(rawLine.slice(pos, relStart));
+    const isCur = state.find.matches[state.find.activeIndex] === m;
+    out += `<span class="${isCur ? 'tok-find-cur' : 'tok-find'}">${escapeHtml(rawLine.slice(relStart, relEnd))}</span>`;
+    pos = relEnd;
+  });
+  out += escapeHtml(rawLine.slice(pos));
+  return out;
+}
+
+function injectMultiHighlight(rawLine, fallbackHtml) {
+  const term = state.multiTerm;
+  if (!term) return fallbackHtml;
+  const esc = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(esc, 'gi');
+  if (!re.test(rawLine)) return fallbackHtml;
+  return escapeHtml(rawLine).replace(new RegExp(escapeHtml(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'),
+    m => `<span class="tok-multi">${m}</span>`);
+}
+
+function getCursorLineCol() {
+  const pos = codeInput.selectionStart || 0;
+  const before = codeInput.value.slice(0, pos);
+  const lines = before.split('\n');
+  return { line: lines.length, col: lines[lines.length - 1].length + 1, pos };
+}
+
+function renderEditor() {
+  const text = codeInput.value;
+  const lines = text.split('\n');
+  const { line: curLine, col: curCol } = getCursorLineCol();
+
+  // Recomputa matches de busca se aberto
+  if (state.find.open && state.find.term) computeFindMatches();
+
+  // Monta backdrop linha a linha (cada .code-line permite medir altura exata com WordWrap!)
+  let offset = 0;
+  const backdropHtml = [];
+  for (let i = 0; i < lines.length; i++) {
+    backdropHtml.push(`<div class="code-line" data-ln="${i + 1}">${highlightLineHtml(lines[i], offset)}</div>`);
+    offset += lines[i].length + 1;
+  }
+  codeBackdrop.innerHTML = backdropHtml.join('');
+
+  // Telemetria Status Bar
+  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  $('stLnCol').textContent = `Ln ${curLine}, Col ${curCol}`;
+  $('stWordCount').textContent = `${words} palavras | ${text.length} chars`;
+
+  // Outline & Breadcrumbs
+  updateOutlineAndBreadcrumbs(lines, curLine);
+
+  // Sincroniza altura do Gutter & Barra de Linha Ativa com layout real
+  syncGutterHeights(lines, curLine);
+
+  // Redesenha Minimap
+  drawMinimap();
+}
+
+function syncGutterHeights(linesArg, curLineArg) {
+  const lines = linesArg || codeInput.value.split('\n');
+  const curLine = curLineArg || getCursorLineCol().line;
+  const mode = state.settings.lineNumbers;
+
+  editorGutter.classList.toggle('hidden', mode === 'off');
+  const codeLineEls = codeBackdrop.children;
+
+  // Garante que o textarea tenha exatamente a altura/largura do backdrop (zero scroll interno)
+  codeInput.style.height = Math.max(editorScroller.clientHeight, codeBackdrop.offsetHeight) + 'px';
+  codeInput.style.width = state.settings.wordWrap
+    ? '100%'
+    : Math.max(editorCanvas.clientWidth, codeBackdrop.scrollWidth) + 'px';
+
+  if (mode !== 'off') {
+    const gutterHtml = [];
+    for (let i = 0; i < lines.length; i++) {
+      const ln = i + 1;
+      const isAct = ln === curLine;
+      const num = mode === 'relative' ? (isAct ? ln : Math.abs(ln - curLine)) : ln;
+      const trimmed = lines[i].trim();
+      const isSec = /^#|INTERVALO:?$|^-{3,}.*-{3,}$|^-- .+ --$/i.test(trimmed);
+      const h = codeLineEls[i] ? codeLineEls[i].getBoundingClientRect().height : state.settings.fontSize * 1.55;
+      gutterHtml.push(`<div class="gutter-row${isAct ? ' active' : ''}${isSec ? ' section-mark' : ''}" style="height:${h}px" onclick="jumpToLine(${ln})">${num}</div>`);
+    }
+    editorGutter.innerHTML = gutterHtml.join('');
+  }
+
+  // Barra da Linha Ativa
+  const activeEl = codeLineEls[curLine - 1];
+  if (state.settings.renderLineHighlight && activeEl) {
+    activeLineBar.classList.remove('hidden');
+    activeLineBar.style.top = activeEl.offsetTop + 'px';
+    activeLineBar.style.height = activeEl.offsetHeight + 'px';
+  } else {
+    activeLineBar.classList.add('hidden');
+  }
+}
+
+function drawMinimap() {
+  if (!state.settings.minimapEnabled || state.activeTab !== 'doc') return;
+  const box = $('minimapBox');
+  const dpr = window.devicePixelRatio || 1;
+  const w = box.clientWidth;
+  const h = box.clientHeight;
+  if (w <= 0 || h <= 0) return;
+
+  minimapCanvas.width = w * dpr;
+  minimapCanvas.height = h * dpr;
+  const ctx = minimapCanvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const cs = getComputedStyle(document.documentElement);
+  const bg = cs.getPropertyValue('--vsc-minimap-bg').trim();
+  const fg = cs.getPropertyValue('--vsc-gutter-fg').trim();
+  const cPrimary = cs.getPropertyValue('--vsc-accent-primary').trim();
+  const cCyan = cs.getPropertyValue('--vsc-accent-cyan').trim();
+  const cOrange = cs.getPropertyValue('--vsc-accent-orange').trim();
+  const cGreen = cs.getPropertyValue('--vsc-accent-green').trim();
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const lines = codeInput.value.split('\n');
+  const step = Math.min(3.4, Math.max(1.4, (h - 12) / Math.max(lines.length, 1)));
+  const searchTerm = (state.find.open ? state.find.term : '').toLowerCase();
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const y = 6 + i * step;
+    if (y > h - 4) break;
+
+    const barW = Math.min(w - 14, Math.max(6, trimmed.length * 0.95));
+    if (searchTerm && raw.toLowerCase().includes(searchTerm)) ctx.fillStyle = cOrange;
+    else if (/^#|----/.test(trimmed)) ctx.fillStyle = cPrimary;
+    else if (/^INTERVALO/i.test(trimmed)) ctx.fillStyle = cOrange;
+    else if (/^>/.test(trimmed)) ctx.fillStyle = cCyan;
+    else if (/^- (Pr\.|Ir\.)/.test(trimmed)) ctx.fillStyle = cGreen;
+    else ctx.fillStyle = fg;
+
+    ctx.globalAlpha = searchTerm && raw.toLowerCase().includes(searchTerm) ? 0.95 : 0.65;
+    ctx.fillRect(7, y, barW, Math.max(1.2, step - 1));
+  }
+  ctx.globalAlpha = 1;
+  updateMinimapSlider();
+}
+
+function updateMinimapSlider() {
+  const sc = editorScroller;
+  const box = $('minimapBox');
+  const totalH = Math.max(1, sc.scrollHeight);
+  const visRatio = Math.min(1, sc.clientHeight / totalH);
+  const topRatio = sc.scrollTop / totalH;
+  const maxCanvasH = Math.min(box.clientHeight - 8, Math.max(40, codeInput.value.split('\n').length * 3.4));
+  const sliderH = Math.max(22, visRatio * maxCanvasH);
+  const sliderTop = 4 + topRatio * maxCanvasH;
+  minimapSlider.style.top = Math.min(box.clientHeight - sliderH - 2, sliderTop) + 'px';
+  minimapSlider.style.height = sliderH + 'px';
+}
+
+/* ============================================================================
+   OUTLINE, BREADCRUMBS, RECENTES & PRÉVIA TXT / LOWER-THIRD
+   ============================================================================ */
+function updateOutlineAndBreadcrumbs(lines, curLine) {
+  const sections = [];
+  let currentSec = 'Início';
+  lines.forEach((raw, idx) => {
+    const s = raw.trim();
+    if (!s) return;
+    if (/^#{1,3}\s+/.test(s) || /^-{3,}.*-{3,}$/.test(s) || /^-- .+ --$/.test(s) || /^INTERVALO:?$/i.test(s)) {
+      const clean = s.replace(/^[#\- ]+|[ \-]+$/g, '').trim() || s;
+      sections.push({ line: idx + 1, label: clean });
+      if (idx + 1 <= curLine) currentSec = clean;
+    }
+  });
+
+  $('bcSecao').textContent = currentSec;
+  const html = sections.length
+    ? sections.map(sec => `
+        <div class="vsc-tree-item${sec.label === currentSec ? ' active' : ''}" onclick="jumpToLine(${sec.line})">
+          <div class="tree-left">
+            <span style="color:var(--vsc-accent-primary);font-weight:800;">§</span>
+            <span class="tree-name">${escapeHtml(sec.label)}</span>
+          </div>
+          <span class="tree-line-num">Ln ${sec.line}</span>
+        </div>`).join('')
+    : '<div style="padding:8px 12px;font-size:11px;opacity:0.6;">Use ## Título ou ---- DESTAQUES ---- para criar seções.</div>';
+
+  $('explorerOutlineList').innerHTML = html;
+  $('outlineMainList').innerHTML = html;
+}
+
+function renderRecentDocs() {
+  $('recentDocsList').innerHTML = DOCUMENTS.map(d => `
+    <div class="vsc-tree-item${d.id === state.docId ? ' active' : ''}" onclick="loadDocument(${d.id})">
+      <div class="tree-left">
+        <span class="tab-file-badge txt">TXT</span>
+        <div style="min-width:0;">
+          <div class="tree-name">${escapeHtml(d.titulo)}</div>
+          <div class="tree-sub">${escapeHtml(d.pregador || 'Sem pregador')}</div>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+function updateTxtPreview() {
+  const doc = getCurrentDoc();
+  const eq = '='.repeat(80);
+  const dash = '-'.repeat(80);
+  const preview = [
+    eq,
+    '  IGREJA EVANGÉLICA TABERNÁCULO CRISTÃO - UBERLÂNDIA/MG',
+    '  LETRAS UTILITY - DESTAQUES DO CULTO (UTF-8)',
+    eq,
+    `Título: ${doc.titulo}`,
+    `Data do Culto: ${doc.data.split('-').reverse().join('/')}`,
+    `Pregador / Obreiro: ${doc.pregador}`,
+    `Operador de Letras: Andre Ferreira (andre)`,
+    dash,
+    'DESTAQUES E RESUMO DO CULTO:',
+    dash,
+    codeInput.value,
+    '',
+    eq
+  ].join('\n');
+  $('txtPreviewPre').textContent = preview;
+}
+
+function updateLowerThirdPreview() {
+  const doc = getCurrentDoc();
+  const head = (doc.titulo || 'Destaque do Culto').trim();
+  const sub = (doc.pregador || codeInput.value.split('\n')[0] || 'Tabernáculo Cristão').trim().slice(0, 72);
+  ['auxLtHead', 'panelLtHead'].forEach(id => $(id).textContent = head);
+  ['auxLtSub', 'panelLtSub'].forEach(id => $(id).textContent = sub);
+}
+
+function toggleLowerThird() {
+  state.lowerThirdLive = !state.lowerThirdLive;
+  const live = state.lowerThirdLive;
+  $('btnTopOvl3').classList.toggle('live', live);
+  $('lblTopOvl3').textContent = live ? '● NO AR (Ovl 3)' : 'Lower-Third (Ovl 3)';
+  ['auxLtStage', 'panelLtStage'].forEach(id => $(id).classList.toggle('live', live));
+  $('auxLtBadge').textContent = live ? '● NO AR' : 'OFF AIR';
+  $('panelLtBadge').textContent = live ? '● NO AR' : 'PRONTO';
+  $('btnAuxOvl3').textContent = live ? '■ Tirar do Ar (Ovl 3)' : '▶ Projetar Lower-Third (Ovl 3)';
+  $('btnPanelOvl3').textContent = live ? '■ Tirar Overlay 3 do Ar' : '▶ Projetar / Alternar Overlay 3';
+  const doc = getCurrentDoc();
+  addLog(live ? `Lower-Third Ovl 3 PROJETADO: "${doc.titulo}" | ${doc.pregador}` : 'Lower-Third Ovl 3 removido do ar.', live ? 'log-warn' : 'log-info');
+  showToast(live ? 'Lower-Third (Overlay 3) NO AR!' : 'Lower-Third removido do ar.', live ? 'warn' : 'info');
+}
+
+/* ============================================================================
+   SNIPPETS (SIDEBAR, QUICK SELECT, 1-CLIQUE, EXPANSÃO TAB, MODAL CRUD)
+   ============================================================================ */
+function renderAllSnippetsUI() {
+  $('actSnipBadge').textContent = SNIPPETS.length;
+  const opts = `<option value="">-- Aplicar Snippet de Culto --</option>` +
+    SNIPPETS.map(s => `<option value="${s.id}">${escapeHtml(s.titulo)} [${escapeHtml(s.prefixo)}]</option>`).join('');
+  ['sideSnippetSelect', 'ribSnippetSelect'].forEach(id => $(id).innerHTML = opts);
+
+  renderSnippetsView();
+  $('auxQuickSnipGrid').innerHTML = SNIPPETS.slice(0, 10).map(s => `
+    <button class="quick-snip-chip" onclick="insertSnippetById(${s.id}, true)" title="Inserir no cursor: ${escapeHtml(s.titulo)}">
+      <span class="chip-lbl">${escapeHtml(s.titulo)}</span>
+      <code>${escapeHtml(s.prefixo)}</code>
+    </button>`).join('');
+}
+
+function renderSnippetsView() {
+  const q = ($('snipFilterInput').value || '').toLowerCase().trim();
+  const list = SNIPPETS.filter(s => !q || s.titulo.toLowerCase().includes(q) || s.prefixo.toLowerCase().includes(q));
+  $('snippetsSideList').innerHTML = list.map(s => `
+    <div class="snip-item" onclick="insertSnippetById(${s.id}, true)" title="Clique para inserir no cursor">
+      <div class="snip-top">
+        <span class="snip-title">${escapeHtml(s.titulo)}</span>
+        <span class="snip-pref">${escapeHtml(s.prefixo)}</span>
+      </div>
+      <div class="snip-preview">${escapeHtml(s.conteudo.split('\n')[0] || '')}</div>
+    </div>`).join('') || '<div style="padding:12px;opacity:0.6;font-size:11.5px;">Nenhum snippet encontrado.</div>';
+}
+
+function onSelectQuickSnippet(sel) {
+  const id = Number(sel.value);
+  sel.value = '';
+  if (!id) return;
+  const snip = SNIPPETS.find(s => s.id === id);
+  if (!snip) return;
+  if (!codeInput.value.trim()) {
+    codeInput.value = snip.conteudo;
+    markDirtyCheck(); renderEditor();
+    showToast(`Snippet "${snip.titulo}" aplicado.`, 'success');
+  } else {
+    openChoiceModal(
+      `Aplicar Snippet "${snip.titulo}"`,
+      'O destaque já possui anotações. Como deseja inserir este modelo?',
+      [
+        { label: 'Substituir Tudo', primary: true, fn: () => { codeInput.value = snip.conteudo; markDirtyCheck(); renderEditor(); showToast(`Snippet "${snip.titulo}" aplicado.`, 'success'); } },
+        { label: 'Adicionar ao Final', fn: () => { codeInput.value = codeInput.value.trimEnd() + '\n\n' + snip.conteudo; markDirtyCheck(); renderEditor(); showToast(`Snippet "${snip.titulo}" adicionado ao final.`, 'success'); } },
+        { label: 'Cancelar', fn: () => {} }
+      ]
+    );
+  }
+}
+
+function insertSnippetById(id, atCursor = true) {
+  const snip = SNIPPETS.find(s => s.id === id);
+  if (!snip) return;
+  switchEditorTab('doc');
+  insertAtCursor(snip.conteudo);
+  showToast(`Snippet "${snip.titulo}" inserido no cursor.`, 'success');
+  addLog(`Snippet [${snip.prefixo}] "${snip.titulo}" inserido.`, 'log-ok');
+}
+
+/* Modal CRUD Snippets */
+function openSnippetsCrud() {
+  renderCrudSnippetsList();
+  selectCrudSnippet(state.crudSnipId || SNIPPETS[0].id);
+  $('snippetsModalOverlay').classList.add('open');
+}
+function closeSnippetsCrud() { $('snippetsModalOverlay').classList.remove('open'); }
+function renderCrudSnippetsList() {
+  $('crudSnipList').innerHTML = SNIPPETS.map(s => `
+    <div class="vsc-tree-item${s.id === state.crudSnipId ? ' active' : ''}" onclick="selectCrudSnippet(${s.id})">
+      <div class="tree-left"><span class="tree-name">${escapeHtml(s.titulo)}</span></div>
+      <span class="tree-pill">${escapeHtml(s.prefixo)}</span>
+    </div>`).join('');
+}
+function selectCrudSnippet(id) {
+  state.crudSnipId = id;
+  const s = SNIPPETS.find(x => x.id === id);
+  if (!s) return;
+  $('crudSnipTitulo').value = s.titulo;
+  $('crudSnipPrefixo').value = s.prefixo;
+  $('crudSnipConteudo').value = s.conteudo;
+  renderCrudSnippetsList();
+}
+function crudNewSnippet() {
+  const newId = Math.max(0, ...SNIPPETS.map(s => s.id)) + 1;
+  SNIPPETS.push({ id: newId, titulo: 'Novo Modelo', prefixo: 'modelo', conteudo: '- Ir. ... inicia a reunião.\n' });
+  renderAllSnippetsUI();
+  selectCrudSnippet(newId);
+  $('crudSnipTitulo').focus();
+}
+function crudSaveSnippet() {
+  const s = SNIPPETS.find(x => x.id === state.crudSnipId);
+  if (!s) return;
+  s.titulo = $('crudSnipTitulo').value.trim() || 'Sem título';
+  s.prefixo = $('crudSnipPrefixo').value.trim().toLowerCase() || 'snip';
+  s.conteudo = $('crudSnipConteudo').value;
+  renderAllSnippetsUI();
+  renderCrudSnippetsList();
+  showToast(`Snippet "${s.titulo}" salvo!`, 'success');
+}
+function crudDeleteSnippet() {
+  if (SNIPPETS.length <= 1) return;
+  SNIPPETS = SNIPPETS.filter(x => x.id !== state.crudSnipId);
+  state.crudSnipId = SNIPPETS[0].id;
+  renderAllSnippetsUI();
+  selectCrudSnippet(state.crudSnipId);
+  showToast('Snippet removido.', 'warn');
+}
+
+/* ============================================================================
+   BUSCA & SUBSTITUIÇÃO (WIDGET INLINE + SIDEBAR SEARCH)
+   ============================================================================ */
+function openFindWidget(withReplace = false) {
+  switchEditorTab('doc');
+  state.find.open = true;
+  state.find.replaceOpen = withReplace;
+  $('findWidget').classList.add('open');
+  $('replaceRow').classList.toggle('hidden', !withReplace);
+  $('btnToggleRepRow').textContent = withReplace ? '▾' : '▸';
+  const sel = codeInput.value.slice(codeInput.selectionStart, codeInput.selectionEnd);
+  if (sel && !sel.includes('\n')) $('findInput').value = sel;
+  state.find.term = $('findInput').value;
+  computeFindMatches();
+  renderEditor();
+  $('findInput').focus();
+  $('findInput').select();
+}
+
+function closeFindWidget() {
+  state.find.open = false;
+  $('findWidget').classList.remove('open');
+  renderEditor();
+  if (state.activeTab === 'doc') codeInput.focus();
+}
+
+function toggleReplaceRow() {
+  state.find.replaceOpen = !state.find.replaceOpen;
+  $('replaceRow').classList.toggle('hidden', !state.find.replaceOpen);
+  $('btnToggleRepRow').textContent = state.find.replaceOpen ? '▾' : '▸';
+}
+function toggleFindCase() { state.find.matchCase = !state.find.matchCase; $('btnFindCase').classList.toggle('active', state.find.matchCase); onFindChanged(); }
+function toggleFindRegex() { state.find.regex = !state.find.regex; $('btnFindRegex').classList.toggle('active', state.find.regex); onFindChanged(); }
+
+function onFindChanged() {
+  state.find.term = $('findInput').value;
+  computeFindMatches();
+  if (state.find.matches.length) {
+    state.find.activeIndex = 0;
+    scrollToMatch(state.find.matches[0]);
+  }
+  renderEditor();
+}
+
+function computeFindMatches() {
+  const term = state.find.term;
+  const text = codeInput.value;
+  state.find.matches = [];
+  if (!term) { $('findCount').textContent = '0/0'; state.find.activeIndex = -1; return; }
+  try {
+    const flags = state.find.matchCase ? 'g' : 'gi';
+    const re = state.find.regex ? new RegExp(term, flags) : new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0].length === 0) { re.lastIndex++; continue; }
+      state.find.matches.push({ start: m.index, end: m.index + m[0].length });
+      if (state.find.matches.length > 500) break;
+    }
+  } catch (e) {
+    $('findCount').textContent = 'Regex!';
+    return;
+  }
+  if (state.find.activeIndex >= state.find.matches.length) state.find.activeIndex = state.find.matches.length ? 0 : -1;
+  if (state.find.activeIndex < 0 && state.find.matches.length) state.find.activeIndex = 0;
+  $('findCount').textContent = state.find.matches.length ? `${state.find.activeIndex + 1}/${state.find.matches.length}` : '0/0';
+}
+
+function findNavigate(dir) {
+  if (!state.find.matches.length) return;
+  state.find.activeIndex = (state.find.activeIndex + dir + state.find.matches.length) % state.find.matches.length;
+  $('findCount').textContent = `${state.find.activeIndex + 1}/${state.find.matches.length}`;
+  scrollToMatch(state.find.matches[state.find.activeIndex]);
+  renderEditor();
+}
+
+function scrollToMatch(m) {
+  const line = codeInput.value.slice(0, m.start).split('\n').length;
+  const el = codeBackdrop.children[line - 1];
+  if (el) editorScroller.scrollTop = Math.max(0, el.offsetTop - 90);
+}
+
+function replaceCurrent() {
+  if (state.find.activeIndex < 0 || !state.find.matches.length) return;
+  const m = state.find.matches[state.find.activeIndex];
+  const rep = $('replaceInput').value;
+  codeInput.value = codeInput.value.slice(0, m.start) + rep + codeInput.value.slice(m.end);
+  markDirtyCheck();
+  computeFindMatches();
+  renderEditor();
+}
+
+function replaceAllMatches() {
+  if (!state.find.term) return;
+  const flags = state.find.matchCase ? 'g' : 'gi';
+  const re = state.find.regex ? new RegExp(state.find.term, flags) : new RegExp(state.find.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
+  const count = state.find.matches.length;
+  codeInput.value = codeInput.value.replace(re, $('replaceInput').value);
+  markDirtyCheck();
+  computeFindMatches();
+  renderEditor();
+  showToast(`${count} ocorrência(s) substituída(s).`, 'success');
+}
+
+function onFindKeyDown(e) {
+  if (e.key === 'Escape') { e.preventDefault(); closeFindWidget(); }
+  else if (e.key === 'Enter') { e.preventDefault(); findNavigate(e.shiftKey ? -1 : 1); }
+}
+
+function runSideSearch() {
+  const q = ($('sideFindInput').value || '').trim();
+  if (!q) {
+    $('sideSearchSummary').textContent = 'Digite para listar ocorrências';
+    $('sideSearchResults').innerHTML = '';
+    return;
+  }
+  const lines = codeInput.value.split('\n');
+  const qLow = q.toLowerCase();
+  const hits = [];
+  lines.forEach((ln, idx) => {
+    if (ln.toLowerCase().includes(qLow)) hits.push({ line: idx + 1, text: ln.trim() });
+  });
+  $('sideSearchSummary').textContent = `${hits.length} linha(s) encontrada(s)`;
+  $('sideSearchResults').innerHTML = hits.map(h => `
+    <div class="vsc-tree-item" onclick="jumpToLine(${h.line})">
+      <div class="tree-left"><span class="tree-name" style="font-family:var(--font-code);font-size:11.5px;">${escapeHtml(h.text)}</span></div>
+      <span class="tree-line-num">Ln ${h.line}</span>
+    </div>`).join('');
+}
+
+function runSideReplaceAll() {
+  const q = $('sideFindInput').value;
+  if (!q) return;
+  const rep = $('sideReplaceInput').value;
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  const count = (codeInput.value.match(re) || []).length;
+  codeInput.value = codeInput.value.replace(re, rep);
+  markDirtyCheck(); renderEditor(); runSideSearch();
+  showToast(`${count} substituição(ões) aplicada(s).`, 'success');
+}
+
+/* ============================================================================
+   OPERAÇÕES DE EDIÇÃO VS CODE (LINHAS, MARKDOWN, MULTI-OCORRÊNCIA, INTELLISENSE)
+   ============================================================================ */
+function jumpToLine(lineNum) {
+  switchEditorTab('doc');
+  const lines = codeInput.value.split('\n');
+  const target = Math.max(1, Math.min(lines.length, lineNum));
+  let pos = 0;
+  for (let i = 0; i < target - 1; i++) pos += lines[i].length + 1;
+  codeInput.focus();
+  codeInput.setSelectionRange(pos, pos);
+  const el = codeBackdrop.children[target - 1];
+  if (el) editorScroller.scrollTop = Math.max(0, el.offsetTop - 90);
+  renderEditor();
+}
+
+function insertAtCursor(str) {
+  const start = codeInput.selectionStart;
+  const end = codeInput.selectionEnd;
+  codeInput.value = codeInput.value.slice(0, start) + str + codeInput.value.slice(end);
+  const nextPos = start + str.length;
+  codeInput.focus();
+  codeInput.setSelectionRange(nextPos, nextPos);
+  markDirtyCheck();
+  renderEditor();
+}
+
+function applyMarkdownWrap(open, close) {
+  switchEditorTab('doc');
+  const s = codeInput.selectionStart;
+  const e = codeInput.selectionEnd;
+  const val = codeInput.value;
+  const sel = val.slice(s, e) || 'texto';
+  codeInput.value = val.slice(0, s) + open + sel + close + val.slice(e);
+  codeInput.focus();
+  codeInput.setSelectionRange(s + open.length, s + open.length + sel.length);
+  markDirtyCheck(); renderEditor();
+}
+
+function toggleLinePrefix(prefix) {
+  switchEditorTab('doc');
+  const pos = codeInput.selectionStart;
+  const val = codeInput.value;
+  const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+  let lineEnd = val.indexOf('\n', pos);
+  if (lineEnd === -1) lineEnd = val.length;
+  const line = val.slice(lineStart, lineEnd);
+  const updated = line.startsWith(prefix) ? line.slice(prefix.length) : prefix + line;
+  codeInput.value = val.slice(0, lineStart) + updated + val.slice(lineEnd);
+  codeInput.focus();
+  codeInput.setSelectionRange(lineStart + updated.length, lineStart + updated.length);
+  markDirtyCheck(); renderEditor();
+}
+
+function moveCurrentLine(dir) {
+  const val = codeInput.value;
+  const lines = val.split('\n');
+  const { line } = getCursorLineCol();
+  const idx = line - 1;
+  const target = idx + dir;
+  if (target < 0 || target >= lines.length) return;
+  [lines[idx], lines[target]] = [lines[target], lines[idx]];
+  codeInput.value = lines.join('\n');
+  jumpToLine(target + 1);
+  markDirtyCheck();
+}
+
+function duplicateCurrentLine() {
+  const lines = codeInput.value.split('\n');
+  const { line } = getCursorLineCol();
+  lines.splice(line, 0, lines[line - 1]);
+  codeInput.value = lines.join('\n');
+  jumpToLine(line + 1);
+  markDirtyCheck();
+}
+
+function deleteCurrentLine() {
+  const lines = codeInput.value.split('\n');
+  const { line } = getCursorLineCol();
+  lines.splice(line - 1, 1);
+  codeInput.value = lines.join('\n');
+  jumpToLine(Math.max(1, line - 1));
+  markDirtyCheck();
+}
+
+function sortLines(desc = false) {
+  const lines = codeInput.value.split('\n');
+  lines.sort((a, b) => desc ? b.localeCompare(a, 'pt-BR') : a.localeCompare(b, 'pt-BR'));
+  codeInput.value = lines.join('\n');
+  markDirtyCheck(); renderEditor();
+  showToast(desc ? 'Linhas ordenadas Z-A.' : 'Linhas ordenadas A-Z.', 'info');
+}
+
+function trimTrailingSpaces() {
+  codeInput.value = codeInput.value.split('\n').map(l => l.replace(/\s+$/, '')).join('\n');
+  markDirtyCheck(); renderEditor();
+  showToast('Espaços finais removidos (Trim).', 'success');
+}
+
+function triggerMultiWord() {
+  switchEditorTab('doc');
+  const val = codeInput.value;
+  let word = val.slice(codeInput.selectionStart, codeInput.selectionEnd).trim();
+  if (!word) {
+    const pos = codeInput.selectionStart;
+    let l = pos, r = pos;
+    while (l > 0 && /[A-Za-zÀ-ú0-9_.]/.test(val[l - 1])) l--;
+    while (r < val.length && /[A-Za-zÀ-ú0-9_.]/.test(val[r])) r++;
+    word = val.slice(l, r);
+    if (word) codeInput.setSelectionRange(l, r);
+  }
+  if (!word) return;
+  state.multiTerm = word;
+  const re = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  const cnt = (val.match(re) || []).length;
+  $('stMultiCursor').style.display = 'inline-flex';
+  $('stMultiCursor').textContent = `MULTI-CURSOR (Ctrl+D): ${cnt}× "${word}" [Esc]`;
+  renderEditor();
+  showToast(`Ctrl+D: ${cnt} ocorrência(s) de "${word}" destacadas. Use Ctrl+H p/ substituir todas ou Esc p/ sair.`);
+}
+
+function clearMultiMatch() {
+  state.multiTerm = '';
+  $('stMultiCursor').style.display = 'none';
+  renderEditor();
+}
+
+/* IntelliSense / Autocomplete PopUp */
+function updateSuggestPopup(force = false) {
+  if (!force && !state.settings.quickSuggestions) return closeSuggestPopup();
+  const pos = codeInput.selectionStart;
+  const before = codeInput.value.slice(0, pos);
+  const m = before.match(/([A-Za-zÀ-ú]{2,})$/);
+  if (!m && !force) return closeSuggestPopup();
+  const prefix = m ? m[1] : '';
+  const prefLow = prefix.toLowerCase();
+
+  const items = [];
+  // 1. Snippets
+  SNIPPETS.forEach(s => {
+    if (!prefLow || s.prefixo.toLowerCase().startsWith(prefLow) || s.titulo.toLowerCase().includes(prefLow)) {
+      items.push({ kind: 'snip', label: s.prefixo, detail: 'SNIPPET: ' + s.titulo, insert: s.conteudo });
+    }
+  });
+  // 2. Palavras do documento + título + pregador
+  const doc = getCurrentDoc();
+  const pool = new Set();
+  (doc.titulo + ' ' + doc.pregador + ' ' + codeInput.value).replace(/[A-Za-zÀ-ú]{3,}/g, w => {
+    if (w.toLowerCase() !== prefLow && (!prefLow || w.toLowerCase().startsWith(prefLow))) pool.add(w);
+  });
+  Array.from(pool).slice(0, 10).forEach(w => items.push({ kind: 'word', label: w, detail: 'palavra do destaque', insert: w }));
+
+  if (!items.length) return closeSuggestPopup();
+
+  state.suggest = { open: true, items: items.slice(0, 12), selected: 0, prefixStart: pos - prefix.length, prefixEnd: pos };
+  renderSuggestPopup();
+}
+
+function renderSuggestPopup() {
+  const pop = $('suggestPopup');
+  const styleObj = POPUP_STYLES[state.settings.popupStyleIndex];
+  pop.setAttribute('data-style', styleObj.id);
+  $('suggestStyleLabel').textContent = styleObj.label;
+
+  $('suggestList').innerHTML = state.suggest.items.map((it, idx) => `
+    <div class="suggest-item${idx === state.suggest.selected ? ' selected' : ''}" onmousedown="event.preventDefault(); acceptSuggest(${idx})">
+      <div class="suggest-left">
+        <span class="suggest-kind ${it.kind}">${it.kind === 'snip' ? 'S' : 'ab'}</span>
+        <span>${escapeHtml(it.label)}</span>
+      </div>
+      <span class="suggest-detail">${escapeHtml(it.detail)}</span>
+    </div>`).join('');
+
+  // Posiciona próximo à linha ativa
+  const { line } = getCursorLineCol();
+  const lineEl = codeBackdrop.children[line - 1];
+  const rect = lineEl ? lineEl.getBoundingClientRect() : codeInput.getBoundingClientRect();
+  const left = Math.min(window.innerWidth - 360, Math.max(60, rect.left + 90));
+  const top = Math.min(window.innerHeight - 250, rect.bottom + 4);
+  pop.style.left = left + 'px';
+  pop.style.top = top + 'px';
+  pop.classList.add('open');
+}
+
+function closeSuggestPopup() {
+  state.suggest.open = false;
+  $('suggestPopup').classList.remove('open');
+}
+
+function acceptSuggest(idx) {
+  const it = state.suggest.items[idx];
+  if (!it) return;
+  const val = codeInput.value;
+  codeInput.value = val.slice(0, state.suggest.prefixStart) + it.insert + val.slice(state.suggest.prefixEnd);
+  const newPos = state.suggest.prefixStart + it.insert.length;
+  codeInput.focus();
+  codeInput.setSelectionRange(newPos, newPos);
+  closeSuggestPopup();
+  markDirtyCheck(); renderEditor();
+  if (it.kind === 'snip') showToast(`Snippet "${it.label}" expandido!`, 'success');
+}
+
+function cyclePopupStyle() {
+  state.settings.popupStyleIndex = (state.settings.popupStyleIndex + 1) % POPUP_STYLES.length;
+  const st = POPUP_STYLES[state.settings.popupStyleIndex];
+  $('stPopup').textContent = 'PopUp: ' + st.label;
+  if (state.suggest.open) renderSuggestPopup();
+  showToast(`Estilo do PopUp IntelliSense: ${st.label}`);
+}
+
+/* ============================================================================
+   COMMAND PALETTE (F1 / Ctrl+Shift+P) & GO TO LINE (Ctrl+G)
+   ============================================================================ */
+function openCommandPalette() {
+  state.palette.mode = 'command';
+  $('palettePrefix').textContent = '>';
+  $('paletteInput').placeholder = 'Digite um comando, layout ou tema...';
+  $('paletteInput').value = '';
+  $('paletteOverlay').classList.add('open');
+  renderPaletteList();
+  $('paletteInput').focus();
+}
+
+function openGoToLine() {
+  state.palette.mode = 'goto';
+  $('palettePrefix').textContent = ':';
+  const total = codeInput.value.split('\n').length;
+  $('paletteInput').placeholder = `Ir para linha (1..${total}) e pressione Enter`;
+  $('paletteInput').value = '';
+  $('paletteOverlay').classList.add('open');
+  $('paletteList').innerHTML = `<div class="palette-item selected"><span>Digite o número da linha (1 a ${total})</span><span class="palette-kbd">Enter</span></div>`;
+  $('paletteInput').focus();
+}
+
+function closeCommandPalette() {
+  $('paletteOverlay').classList.remove('open');
+  if (state.activeTab === 'doc') codeInput.focus();
+}
+
+function renderPaletteList() {
+  if (state.palette.mode === 'goto') {
+    const n = parseInt($('paletteInput').value, 10);
+    const total = codeInput.value.split('\n').length;
+    $('paletteList').innerHTML = `<div class="palette-item selected" onclick="executePaletteSelection()">
+      <span>${isNaN(n) ? `Informe a linha (1..${total})` : `Saltar para Linha ${Math.max(1, Math.min(total, n))}`}</span>
+      <span class="palette-kbd">Enter</span>
+    </div>`;
+    return;
+  }
+  const q = ($('paletteInput').value || '').toLowerCase().trim();
+  const list = COMMANDS.filter(c => !q || c.cap.toLowerCase().includes(q) || c.det.toLowerCase().includes(q));
+  state.palette.items = list;
+  state.palette.selected = 0;
+  $('paletteList').innerHTML = list.map((c, idx) => `
+    <div class="palette-item${idx === 0 ? ' selected' : ''}" onclick="state.palette.selected=${idx}; executePaletteSelection()">
+      <div><strong>${escapeHtml(c.cap)}</strong><span class="palette-item-desc">${escapeHtml(c.det)}</span></div>
+      ${c.kbd ? `<span class="palette-kbd">${escapeHtml(c.kbd)}</span>` : ''}
+    </div>`).join('') || '<div class="palette-item"><span>Nenhum comando encontrado</span></div>';
+}
+
+function onPaletteKeyDown(e) {
+  if (e.key === 'Escape') { e.preventDefault(); closeCommandPalette(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); executePaletteSelection(); return; }
+  if (state.palette.mode !== 'command' || !state.palette.items.length) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    state.palette.selected = (state.palette.selected + 1) % state.palette.items.length;
+    highlightPaletteRow();
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    state.palette.selected = (state.palette.selected - 1 + state.palette.items.length) % state.palette.items.length;
+    highlightPaletteRow();
+  }
+}
+
+function highlightPaletteRow() {
+  const rows = $('paletteList').children;
+  for (let i = 0; i < rows.length; i++) rows[i].classList.toggle('selected', i === state.palette.selected);
+  if (rows[state.palette.selected]) rows[state.palette.selected].scrollIntoView({ block: 'nearest' });
+}
+
+function executePaletteSelection() {
+  if (state.palette.mode === 'goto') {
+    const n = parseInt($('paletteInput').value, 10) || 1;
+    closeCommandPalette();
+    jumpToLine(n);
+    return;
+  }
+  const cmd = state.palette.items[state.palette.selected];
+  closeCommandPalette();
+  if (cmd) cmd.fn();
+}
+
+/* ============================================================================
+   CONFIGURAÇÕES VS CODE (UI <-> settings.json)
+   ============================================================================ */
+function onSettingsChange() {
+  const s = state.settings;
+  s.fontFamily = $('setFontFamily').value;
+  s.fontSize = Number($('setFontSize').value) || 14;
+  $('lblSetFontSize').textContent = s.fontSize + 'px';
+  s.lineNumbers = $('setLineNumbers').value;
+  s.rulerColumn = Number($('setRuler').value) || 0;
+  s.renderWhitespace = $('setWhitespace').value;
+  s.wordWrap = $('setWordWrap').checked;
+  s.renderLineHighlight = $('setLineHighlight').checked;
+  s.semanticHighlight = $('setSyntax').checked;
+  s.minimapEnabled = $('setMinimap').checked;
+  s.minimapAutohide = $('setMinimapAutohide').checked;
+  s.breadcrumbsEnabled = $('setBreadcrumbs').checked;
+  s.statusBarVisible = $('setStatusBar').checked;
+  s.autoPairs = $('setAutoPairs').checked;
+  s.quickSuggestions = $('setQuickSuggest').checked;
+  s.autoSave = $('setAutoSave').checked;
+  applyVisualSettings();
+}
+
+function applyVisualSettings() {
+  const s = state.settings;
+  const root = document.documentElement;
+  root.style.setProperty('--font-code', s.fontFamily);
+  root.style.setProperty('--editor-font-size', s.fontSize + 'px');
+  root.style.setProperty('--editor-line-height', Math.round(s.fontSize * 1.58) + 'px');
+
+  editorCanvas.classList.toggle('nowrap', !s.wordWrap);
+  $('btnTabWrap').classList.toggle('on', s.wordWrap);
+  $('stWrap').textContent = s.wordWrap ? 'Wrap: On' : 'Wrap: Off';
+
+  $('minimapBox').classList.toggle('hidden', !s.minimapEnabled);
+  $('minimapBox').classList.toggle('autohide', s.minimapAutohide);
+  $('btnTabMinimap').classList.toggle('on', s.minimapEnabled);
+  $('stMinimap').textContent = s.minimapEnabled ? 'Minimap: On' : 'Minimap: Off';
+
+  $('breadcrumbsBar').classList.toggle('hidden', !s.breadcrumbsEnabled || state.activeTab !== 'doc');
+  $('statusBar').classList.toggle('hidden', !s.statusBarVisible);
+  $('stSpaces').textContent = 'Spaces: ' + s.tabSize;
+
+  const ruler = $('rulerLine');
+  if (s.rulerColumn > 0) {
+    ruler.style.display = 'block';
+    ruler.style.left = `calc(14px + ${s.rulerColumn}ch)`;
+  } else {
+    ruler.style.display = 'none';
+  }
+
+  updateSettingsJsonText();
+  renderEditor();
+}
+
+function toggleWordWrap() { state.settings.wordWrap = !state.settings.wordWrap; $('setWordWrap').checked = state.settings.wordWrap; applyVisualSettings(); }
+function toggleMinimap() { state.settings.minimapEnabled = !state.settings.minimapEnabled; $('setMinimap').checked = state.settings.minimapEnabled; applyVisualSettings(); }
+function toggleTabSize() { state.settings.tabSize = state.settings.tabSize === 2 ? 4 : 2; applyVisualSettings(); }
+
+function updateSettingsJsonText() {
+  const obj = {
+    "workbench.colorTheme": THEMES[state.theme].name,
+    "workbench.layoutStyle": state.layout,
+    "workbench.statusBar.visible": state.settings.statusBarVisible,
+    "breadcrumbs.enabled": state.settings.breadcrumbsEnabled,
+    "editor.fontFamily": state.settings.fontFamily,
+    "editor.fontSize": state.settings.fontSize,
+    "editor.lineNumbers": state.settings.lineNumbers,
+    "editor.wordWrap": state.settings.wordWrap ? "on" : "off",
+    "editor.renderLineHighlight": state.settings.renderLineHighlight,
+    "editor.renderWhitespace": state.settings.renderWhitespace,
+    "editor.rulerColumn": state.settings.rulerColumn,
+    "editor.minimap.enabled": state.settings.minimapEnabled,
+    "editor.minimap.autohide": state.settings.minimapAutohide ? "mouseover" : "none",
+    "editor.tabSize": state.settings.tabSize,
+    "editor.quickSuggestions": state.settings.quickSuggestions,
+    "editor.semanticHighlighting.enabled": state.settings.semanticHighlight,
+    "files.autoSave": state.settings.autoSave ? "afterDelay" : "off",
+    "files.autoSaveDelay": state.settings.autoSaveDelay
+  };
+  $('jsonEditor').value = JSON.stringify(obj, null, 2);
+}
+
+function applyJsonSettings() {
+  try {
+    const parsed = JSON.parse($('jsonEditor').value);
+    if (parsed['workbench.layoutStyle'] && LAYOUT_INFO[parsed['workbench.layoutStyle']]) setLayout(parsed['workbench.layoutStyle']);
+    if (typeof parsed['editor.fontSize'] === 'number') {
+      state.settings.fontSize = Math.max(10, Math.min(28, parsed['editor.fontSize']));
+      $('setFontSize').value = state.settings.fontSize;
+    }
+    if (typeof parsed['editor.wordWrap'] === 'string') {
+      state.settings.wordWrap = parsed['editor.wordWrap'] !== 'off';
+      $('setWordWrap').checked = state.settings.wordWrap;
+    }
+    if (typeof parsed['editor.minimap.enabled'] === 'boolean') {
+      state.settings.minimapEnabled = parsed['editor.minimap.enabled'];
+      $('setMinimap').checked = state.settings.minimapEnabled;
+    }
+    if (typeof parsed['breadcrumbs.enabled'] === 'boolean') {
+      state.settings.breadcrumbsEnabled = parsed['breadcrumbs.enabled'];
+      $('setBreadcrumbs').checked = state.settings.breadcrumbsEnabled;
+    }
+    applyVisualSettings();
+    showToast('settings.json aplicado em tempo real!', 'success');
+  } catch (err) {
+    showToast('JSON inválido: ' + err.message, 'warn');
+  }
+}
+
+function resetSettings() {
+  state.settings = {
+    fontFamily: "'Cascadia Code', 'Consolas', monospace", fontSize: 14, lineNumbers: 'on',
+    rulerColumn: 0, renderWhitespace: 'none', wordWrap: true, renderLineHighlight: true,
+    semanticHighlight: true, minimapEnabled: true, minimapAutohide: false,
+    breadcrumbsEnabled: true, statusBarVisible: true, autoPairs: true,
+    quickSuggestions: true, autoSave: true, autoSaveDelay: 1500, tabSize: 2, popupStyleIndex: 0
+  };
+  $('setFontFamily').value = state.settings.fontFamily;
+  $('setFontSize').value = 14; $('lblSetFontSize').textContent = '14px';
+  $('setLineNumbers').value = 'on'; $('setRuler').value = '0'; $('setWhitespace').value = 'none';
+  $('setWordWrap').checked = true; $('setLineHighlight').checked = true; $('setSyntax').checked = true;
+  $('setMinimap').checked = true; $('setMinimapAutohide').checked = false;
+  $('setBreadcrumbs').checked = true; $('setStatusBar').checked = true;
+  $('setAutoPairs').checked = true; $('setQuickSuggest').checked = true; $('setAutoSave').checked = true;
+  setTheme('dracula');
+  applyVisualSettings();
+  showToast('Configurações restauradas para o padrão Dracula.', 'info');
+}
+
+/* ============================================================================
+   MODAIS AUXILIARES
+   ============================================================================ */
+function openChoiceModal(title, bodyHtml, buttons) {
+  $('choiceTitle').textContent = title;
+  $('choiceBody').innerHTML = bodyHtml;
+  const foot = $('choiceFoot');
+  foot.innerHTML = '';
+  buttons.forEach(b => {
+    const btn = document.createElement('button');
+    btn.className = 'vsc-btn' + (b.primary ? ' primary' : '');
+    btn.textContent = b.label;
+    btn.onclick = () => { closeChoiceModal(); b.fn(); };
+    foot.appendChild(btn);
+  });
+  $('choiceModalOverlay').classList.add('open');
+}
+function closeChoiceModal() { $('choiceModalOverlay').classList.remove('open'); }
+function openArchModal() { $('archModalOverlay').classList.add('open'); }
+function closeArchModal() { $('archModalOverlay').classList.remove('open'); }
+
+/* ============================================================================
+   EVENTOS DO EDITOR & ATALHOS GLOBAIS VS CODE
+   ============================================================================ */
+codeInput.addEventListener('input', () => {
+  markDirtyCheck();
+  renderEditor();
+  updateSuggestPopup(false);
+  if (state.bottomPanelOpen && state.bottomTab === 'txt') updateTxtPreview();
+});
+
+codeInput.addEventListener('click', () => { closeSuggestPopup(); renderEditor(); });
+codeInput.addEventListener('keyup', e => {
+  if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+    closeSuggestPopup(); renderEditor();
+  }
+});
+
+codeInput.addEventListener('keydown', e => {
+  // Navegação do IntelliSense PopUp
+  if (state.suggest.open) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); state.suggest.selected = (state.suggest.selected + 1) % state.suggest.items.length; renderSuggestPopup(); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); state.suggest.selected = (state.suggest.selected - 1 + state.suggest.items.length) % state.suggest.items.length; renderSuggestPopup(); return; }
+    if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); acceptSuggest(state.suggest.selected); return; }
+    if (e.key === 'Escape') { e.preventDefault(); closeSuggestPopup(); return; }
+  }
+
+  // Tab: tenta expandir prefixo de snippet (ex: ceia + Tab) ou insere espaços
+  if (e.key === 'Tab' && !e.shiftKey) {
+    e.preventDefault();
+    const pos = codeInput.selectionStart;
+    const before = codeInput.value.slice(0, pos);
+    const m = before.match(/([A-Za-zÀ-ú]{2,})$/);
+    if (m) {
+      const pref = m[1].toLowerCase();
+      const snip = SNIPPETS.find(s => s.prefixo.toLowerCase() === pref);
+      if (snip) {
+        const start = pos - m[1].length;
+        codeInput.value = codeInput.value.slice(0, start) + snip.conteudo + codeInput.value.slice(pos);
+        codeInput.setSelectionRange(start + snip.conteudo.length, start + snip.conteudo.length);
+        markDirtyCheck(); renderEditor();
+        showToast(`Snippet "${snip.titulo}" expandido via Tab!`, 'success');
+        return;
+      }
+    }
+    insertAtCursor(' '.repeat(state.settings.tabSize));
+    return;
+  }
+
+  // Enter: continua lista "- ", " -- ", "> " automaticamente (igual VS Code / TWebIBMemo)
+  if (e.key === 'Enter' && !e.ctrlKey && !e.altKey) {
+    const pos = codeInput.selectionStart;
+    const val = codeInput.value;
+    const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+    const curLineText = val.slice(lineStart, pos);
+    const listMatch = curLineText.match(/^(\s*(?:--|[-*>])\s+)/);
+    if (listMatch && curLineText.trim().length > 2) {
+      e.preventDefault();
+      insertAtCursor('\n' + listMatch[1]);
+      return;
+    }
+  }
+
+  // Auto-closing pairs: (, [, {, "
+  if (state.settings.autoPairs && !e.ctrlKey && !e.altKey && ['(', '[', '{', '"'].includes(e.key)) {
+    const pairs = { '(': ')', '[': ']', '{': '}', '"': '"' };
+    const s = codeInput.selectionStart, end = codeInput.selectionEnd;
+    if (s !== end) {
+      e.preventDefault();
+      applyMarkdownWrap(e.key, pairs[e.key]);
+      return;
+    }
+  }
+
+  // Atalhos específicos de linha
+  if (e.altKey && !e.shiftKey && e.key === 'ArrowUp') { e.preventDefault(); moveCurrentLine(-1); return; }
+  if (e.altKey && !e.shiftKey && e.key === 'ArrowDown') { e.preventDefault(); moveCurrentLine(1); return; }
+  if (e.altKey && e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); duplicateCurrentLine(); return; }
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); deleteCurrentLine(); return; }
+  if (e.ctrlKey && e.key === ' ') { e.preventDefault(); updateSuggestPopup(true); return; }
+  if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'd') { e.preventDefault(); triggerMultiWord(); return; }
+  if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); applyMarkdownWrap('**', '**'); return; }
+  if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'i') { e.preventDefault(); applyMarkdownWrap('*', '*'); return; }
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'q') { e.preventDefault(); toggleLinePrefix('> '); return; }
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); toggleLinePrefix('## '); return; }
+  if (e.key === 'Escape' && state.multiTerm) { e.preventDefault(); clearMultiMatch(); return; }
+});
+
+// Atalhos globais do Workbench
+document.addEventListener('keydown', e => {
+  if (e.key === 'F1' || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'p')) { e.preventDefault(); openCommandPalette(); }
+  else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveDocument(true); }
+  else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openFindWidget(false); }
+  else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'h') { e.preventDefault(); openFindWidget(true); }
+  else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'g') { e.preventDefault(); openGoToLine(); }
+  else if (e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); toggleWordWrap(); }
+  else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); toggleBottomPanel(); }
+  else if (e.ctrlKey && e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); cyclePopupStyle(); }
+  else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'b' && document.activeElement !== codeInput) { e.preventDefault(); toggleSideBar(); }
+  else if (e.key === 'F9') { e.preventDefault(); sortLines(e.ctrlKey); }
+});
+
+// Zoom Ctrl+Roda do mouse
+editorScroller.addEventListener('wheel', e => {
+  if (e.ctrlKey) {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 1 : -1;
+    state.settings.fontSize = Math.max(10, Math.min(26, state.settings.fontSize + delta));
+    $('setFontSize').value = state.settings.fontSize;
+    $('lblSetFontSize').textContent = state.settings.fontSize + 'px';
+    applyVisualSettings();
+  }
+}, { passive: false });
+
+editorScroller.addEventListener('scroll', updateMinimapSlider);
+
+// Interação de clique/arrasto no Minimap
+let minimapDragging = false;
+function scrollFromMinimapEvent(e) {
+  const rect = $('minimapBox').getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+  editorScroller.scrollTop = ratio * Math.max(0, editorScroller.scrollHeight - editorScroller.clientHeight);
+  updateMinimapSlider();
+}
+$('minimapBox').addEventListener('mousedown', e => { minimapDragging = true; scrollFromMinimapEvent(e); });
+window.addEventListener('mousemove', e => { if (minimapDragging) scrollFromMinimapEvent(e); });
+window.addEventListener('mouseup', () => { minimapDragging = false; });
+
+/* ============================================================================
+   SASHES REDIMENSIONÁVEIS (SIDEBAR ESQUERDA, AUXILIAR DIREITA, PAINEL INFERIOR)
+   ============================================================================ */
+function setupSash(sashEl, onDrag) {
+  let active = false;
+  sashEl.addEventListener('mousedown', e => {
+    e.preventDefault();
+    active = true;
+    sashEl.classList.add('dragging');
+    document.body.style.cursor = sashEl.id === 'sashPanel' ? 'row-resize' : 'col-resize';
+  });
+  window.addEventListener('mousemove', e => { if (active) onDrag(e); });
+  window.addEventListener('mouseup', () => {
+    if (!active) return;
+    active = false;
+    sashEl.classList.remove('dragging');
+    document.body.style.cursor = '';
+    syncGutterHeights(); drawMinimap();
+  });
+}
+
+setupSash($('sashPrimary'), e => {
+  const actW = $('activityBar').offsetWidth;
+  const w = Math.max(200, Math.min(460, e.clientX - actW));
+  document.documentElement.style.setProperty('--sidebar-width', w + 'px');
+});
+setupSash($('sashAux'), e => {
+  const w = Math.max(240, Math.min(420, window.innerWidth - e.clientX));
+  document.documentElement.style.setProperty('--auxbar-width', w + 'px');
+});
+setupSash($('sashPanel'), e => {
+  const statusH = $('statusBar').offsetHeight;
+  const h = Math.max(110, Math.min(360, window.innerHeight - statusH - e.clientY));
+  document.documentElement.style.setProperty('--panel-height', h + 'px');
+});
+
+window.addEventListener('resize', () => { syncGutterHeights(); drawMinimap(); });
+
+/* ============================================================================
+   BOOT INICIAL
+   ============================================================================ */
+$('shortcutsGrid').innerHTML = SHORTCUTS.map(([k, d]) =>
+  `<div class="kbd-row"><span>${escapeHtml(d)}</span><kbd>${escapeHtml(k)}</kbd></div>`
+).join('');
+
+renderAllSnippetsUI();
+renderLogs();
+setTheme('dracula');
+loadDocument(104);
+setLayout('classic');
+applyVisualSettings();
+</script>
+</body>
+</html>

@@ -1,0 +1,2930 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DestaquesCad — Letras Utility (VS Code Monaco)</title>
+<link rel="stylesheet" data-name="vs/editor/editor.main" href="/monaco/vs/editor/editor.main.css" />
+<style>
+  /* ============================================================================
+     LETRAS UTILITY — DESTAQUESCAD WEB (OPÇÃO B: MODERN 2026 + MONACO EDITOR)
+     100% Offline via Loopback HTTP + Firebird 2.5 (uDestaquesCadService.pas)
+     ============================================================================ */
+  :root {
+    --vsc-editor-bg: #282A36;
+    --vsc-editor-fg: #F8F8F2;
+    --vsc-line-hl: #44475A;
+    --vsc-gutter-fg: #6272A4;
+
+    --vsc-activity-bg: #343746;
+    --vsc-activity-fg: #F8F8F2;
+    --vsc-activity-inactive: #6272A4;
+    --vsc-activity-border: #FF79C6;
+    --vsc-badge-bg: #FF79C6;
+    --vsc-badge-fg: #282A36;
+
+    --vsc-sidebar-bg: #21222C;
+    --vsc-sidebar-fg: #F8F8F2;
+    --vsc-sidebar-border: #191A21;
+    --vsc-sidebar-sec: #282A36;
+
+    --vsc-title-bg: #21222C;
+    --vsc-title-fg: #F8F8F2;
+    --vsc-title-border: #191A21;
+
+    --vsc-tabs-bg: #191A21;
+    --vsc-tab-active-bg: #282A36;
+    --vsc-tab-active-fg: #F8F8F2;
+    --vsc-tab-active-top: #FF79C6;
+    --vsc-tab-inactive-bg: #21222C;
+    --vsc-tab-inactive-fg: #6272A4;
+    --vsc-tab-border: #191A21;
+
+    --vsc-breadcrumb-bg: #282A36;
+    --vsc-breadcrumb-fg: #6272A4;
+    --vsc-breadcrumb-focus: #F8F8F2;
+
+    --vsc-status-bg: #191A21;
+    --vsc-status-fg: #F8F8F2;
+    --vsc-status-border: #191A21;
+    --vsc-status-remote-bg: #BD93F9;
+    --vsc-status-remote-fg: #282A36;
+
+    --vsc-widget-bg: #21222C;
+    --vsc-widget-border: #44475A;
+    --vsc-input-bg: #282A36;
+    --vsc-input-fg: #F8F8F2;
+    --vsc-input-border: #44475A;
+    --vsc-btn-bg: #44475A;
+    --vsc-btn-fg: #F8F8F2;
+    --vsc-hover-bg: rgba(255, 255, 255, 0.07);
+    --vsc-list-active: rgba(189, 147, 249, 0.20);
+
+    --vsc-accent-primary: #BD93F9;
+    --vsc-accent-secondary: #FF79C6;
+    --vsc-accent-green: #50FA7B;
+    --vsc-accent-orange: #FFB86C;
+    --vsc-accent-cyan: #8BE9FD;
+    --vsc-accent-yellow: #F1FA8C;
+    --vsc-accent-red: #FF5555;
+
+    --vsc-scrollbar-thumb: rgba(121, 121, 121, 0.35);
+    --vsc-scrollbar-hover: rgba(150, 150, 150, 0.55);
+    --vsc-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+    --font-ui: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
+    --font-code: 'Cascadia Code', 'Consolas', 'Courier New', monospace;
+    --sidebar-width: 268px;
+    --auxbar-width: 292px;
+    --panel-height: 176px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    overflow: hidden;
+    background: var(--vsc-tabs-bg);
+    color: var(--vsc-editor-fg);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--vsc-scrollbar-thumb); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--vsc-scrollbar-hover); }
+
+  /* ==================== WORKBENCH SHELL (MODERN 2026) ==================== */
+  .vsc-workbench {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100vw;
+    overflow: hidden;
+    background: var(--vsc-tabs-bg);
+  }
+
+  /* ---- 1. TITLE BAR (36px) ---- */
+  .vsc-titlebar {
+    height: 36px;
+    background: var(--vsc-title-bg);
+    border-bottom: 1px solid var(--vsc-title-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .vsc-title-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .vsc-brand-icon {
+    width: 20px; height: 20px;
+    color: var(--vsc-accent-primary);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .vsc-menubar { display: flex; align-items: center; gap: 1px; }
+  .vsc-menu-item {
+    padding: 3px 7px; border-radius: 4px; font-size: 12px;
+    color: var(--vsc-title-fg); opacity: 0.85; cursor: pointer;
+    border: none; background: transparent; font-family: inherit;
+  }
+  .vsc-menu-item:hover { opacity: 1; background: var(--vsc-hover-bg); }
+
+  .vsc-command-center {
+    flex: 1 1 320px; max-width: 470px; min-width: 150px; height: 24px;
+    background: var(--vsc-input-bg);
+    border: 1px solid var(--vsc-input-border);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 0 10px; color: var(--vsc-title-fg); font-size: 12px;
+    cursor: pointer; transition: border-color 0.13s, background 0.13s;
+    overflow: hidden; white-space: nowrap;
+  }
+  .vsc-command-center:hover { border-color: var(--vsc-accent-primary); background: var(--vsc-editor-bg); }
+  .vsc-command-center .cc-title { overflow: hidden; text-overflow: ellipsis; opacity: 0.92; }
+  .vsc-command-center .cc-kbd {
+    font-size: 10px; opacity: 0.68; font-family: var(--font-code);
+    padding: 0 4px; border-radius: 3px; background: var(--vsc-hover-bg);
+  }
+
+  .vsc-title-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .vsc-layout-toggles {
+    display: inline-flex; align-items: center; gap: 2px;
+    padding-right: 6px; margin-right: 2px;
+    border-right: 1px solid var(--vsc-input-border);
+  }
+  .vsc-icon-btn {
+    width: 26px; height: 24px; border-radius: 4px; border: none;
+    background: transparent; color: var(--vsc-title-fg); opacity: 0.78;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    transition: all 0.12s;
+  }
+  .vsc-icon-btn:hover { opacity: 1; background: var(--vsc-hover-bg); }
+  .vsc-icon-btn.active { opacity: 1; color: var(--vsc-accent-primary); background: var(--vsc-hover-bg); }
+
+  .vsc-top-btn {
+    height: 25px; padding: 0 10px; border-radius: 5px;
+    border: 1px solid transparent; font-family: inherit;
+    font-size: 11.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: all 0.14s; white-space: nowrap;
+  }
+  .vsc-top-btn.ovl3 {
+    background: rgba(245, 158, 11, 0.16); color: var(--vsc-accent-orange);
+    border-color: rgba(245, 158, 11, 0.42);
+  }
+  .vsc-top-btn.ovl3:hover { background: rgba(245, 158, 11, 0.28); }
+  .vsc-top-btn.ovl3.live {
+    background: #DC2626; color: #fff; border-color: #F87171;
+    box-shadow: 0 0 12px rgba(220, 38, 38, 0.5);
+  }
+  .vsc-top-btn.save {
+    background: rgba(16, 185, 129, 0.18); color: var(--vsc-accent-green);
+    border-color: rgba(16, 185, 129, 0.42);
+  }
+  .vsc-top-btn.save:hover { background: rgba(16, 185, 129, 0.30); }
+  .vsc-top-btn.close-tab {
+    background: var(--vsc-btn-bg); color: var(--vsc-btn-fg);
+    border-color: var(--vsc-input-border);
+  }
+  .vsc-top-btn.close-tab:hover { filter: brightness(1.15); }
+
+  /* ---- 2. BODY: MODERN 2026 FLOATING SURFACES ---- */
+  .vsc-body {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    min-height: 0;
+    padding: 7px;
+    gap: 7px;
+    background: var(--vsc-tabs-bg);
+  }
+
+  .vsc-surface {
+    border-radius: 9px;
+    border: 1px solid var(--vsc-input-border);
+    overflow: hidden;
+  }
+
+  /* Activity Bar */
+  .vsc-activitybar {
+    width: 48px;
+    background: var(--vsc-activity-bg);
+    display: flex; flex-direction: column; justify-content: space-between;
+    align-items: center; padding: 4px 0; flex-shrink: 0;
+  }
+  .vsc-activitybar.hidden { display: none; }
+  .act-group { display: flex; flex-direction: column; width: 100%; align-items: center; }
+  .act-item {
+    width: 100%; height: 44px; border: none; background: transparent;
+    color: var(--vsc-activity-inactive); cursor: pointer; position: relative;
+    display: flex; align-items: center; justify-content: center;
+    transition: color 0.12s, background 0.12s;
+  }
+  .act-item:hover { color: var(--vsc-activity-fg); background: var(--vsc-hover-bg); }
+  .act-item.active { color: var(--vsc-activity-fg); }
+  .act-item.active::before {
+    content: ''; position: absolute; left: 0; top: 5px; bottom: 5px;
+    width: 2.5px; background: var(--vsc-activity-border); border-radius: 0 2px 2px 0;
+  }
+  .act-badge {
+    position: absolute; right: 6px; bottom: 6px; min-width: 16px; height: 16px;
+    padding: 0 4px; border-radius: 999px; background: var(--vsc-badge-bg);
+    color: var(--vsc-badge-fg); font-size: 9.5px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center; line-height: 1;
+  }
+
+  /* Primary Side Bar */
+  .vsc-sidebar {
+    width: var(--sidebar-width); min-width: 190px; max-width: 460px;
+    background: var(--vsc-sidebar-bg); color: var(--vsc-sidebar-fg);
+    display: flex; flex-direction: column; flex-shrink: 0;
+  }
+  .vsc-sidebar.hidden { display: none; }
+
+  .vsc-sash {
+    width: 5px; cursor: col-resize; background: transparent;
+    flex-shrink: 0; z-index: 20; margin: 0 -6px; border-radius: 3px;
+    transition: background 0.15s;
+  }
+  .vsc-sash:hover, .vsc-sash.dragging { background: var(--vsc-accent-primary); }
+  .vsc-sash.hidden { display: none; }
+
+  .side-header {
+    height: 34px; padding: 0 8px 0 13px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--vsc-sidebar-fg);
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    flex-shrink: 0;
+  }
+  .side-view {
+    display: none; flex: 1; flex-direction: column;
+    overflow-y: auto; overflow-x: hidden; min-height: 0;
+  }
+  .side-view.active { display: flex; }
+
+  /* Collapsible Accordions */
+  .vsc-section { border-top: 1px solid var(--vsc-sidebar-border); display: flex; flex-direction: column; }
+  .vsc-section:first-child { border-top: none; }
+  .vsc-section-hdr {
+    height: 25px; padding: 0 8px; background: var(--vsc-sidebar-sec);
+    display: flex; align-items: center; justify-content: space-between;
+    cursor: pointer; font-size: 10.5px; font-weight: 800;
+    letter-spacing: 0.05em; text-transform: uppercase; color: var(--vsc-sidebar-fg);
+  }
+  .vsc-section-hdr:hover { filter: brightness(1.08); }
+  .vsc-section-hdr-left { display: flex; align-items: center; gap: 5px; }
+  .vsc-section-hdr svg.chev { transition: transform 0.14s; }
+  .vsc-section.collapsed svg.chev { transform: rotate(-90deg); }
+  .vsc-section.collapsed .vsc-section-body { display: none; }
+  .vsc-section-body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 7px; }
+  .vsc-section-body.tight { padding: 4px 0 6px; gap: 0; }
+
+  /* Inputs & Buttons */
+  .vsc-field { display: flex; flex-direction: column; gap: 3px; }
+  .vsc-label {
+    font-size: 11px; font-weight: 600; color: var(--vsc-sidebar-fg);
+    opacity: 0.78; display: flex; align-items: center; justify-content: space-between;
+  }
+  .vsc-input, .vsc-select, .vsc-textarea {
+    width: 100%; height: 26px; padding: 0 8px;
+    background: var(--vsc-input-bg); color: var(--vsc-input-fg);
+    border: 1px solid var(--vsc-input-border); border-radius: 4px;
+    font-family: var(--font-ui); font-size: 12px; outline: none;
+    transition: border-color 0.12s;
+  }
+  .vsc-input:focus, .vsc-select:focus, .vsc-textarea:focus { border-color: var(--vsc-accent-primary); }
+  .vsc-textarea { height: auto; padding: 6px 8px; resize: vertical; font-family: var(--font-code); font-size: 12px; }
+
+  .vsc-btn {
+    height: 26px; padding: 0 10px; border-radius: 4px;
+    border: 1px solid var(--vsc-input-border);
+    background: var(--vsc-btn-bg); color: var(--vsc-btn-fg);
+    font-family: inherit; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center;
+    justify-content: center; gap: 5px; transition: filter 0.12s;
+  }
+  .vsc-btn:hover { filter: brightness(1.14); }
+  .vsc-btn.primary { background: var(--vsc-accent-primary); color: var(--vsc-status-remote-fg); border-color: transparent; }
+  .vsc-btn.full { width: 100%; }
+
+  /* Tree / List items */
+  .vsc-tree-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 7px;
+    padding: 4px 10px 4px 13px; cursor: pointer; font-size: 12px;
+    color: var(--vsc-sidebar-fg); border-left: 2px solid transparent;
+    transition: background 0.1s; min-height: 24px;
+  }
+  .vsc-tree-item:hover { background: var(--vsc-hover-bg); }
+  .vsc-tree-item.active { background: var(--vsc-list-active); border-left-color: var(--vsc-accent-primary); font-weight: 600; }
+  .tree-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+  .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree-sub { font-size: 10.5px; opacity: 0.62; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree-pill {
+    font-family: var(--font-code); font-size: 10px; padding: 1px 5px;
+    border-radius: 3px; background: var(--vsc-hover-bg); color: var(--vsc-accent-cyan); flex-shrink: 0;
+  }
+  .tree-line-num { font-family: var(--font-code); font-size: 10.5px; color: var(--vsc-gutter-fg); flex-shrink: 0; }
+
+  .snip-item {
+    padding: 7px 10px; border-bottom: 1px solid var(--vsc-sidebar-border);
+    cursor: pointer; transition: background 0.1s;
+  }
+  .snip-item:hover { background: var(--vsc-hover-bg); }
+  .snip-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .snip-title { font-weight: 600; font-size: 12px; color: var(--vsc-sidebar-fg); }
+  .snip-pref {
+    font-family: var(--font-code); font-size: 10.5px; padding: 1px 6px; border-radius: 3px;
+    background: rgba(189, 147, 249, 0.18); color: var(--vsc-accent-primary); font-weight: 700;
+  }
+  .snip-preview {
+    font-family: var(--font-code); font-size: 10.5px; opacity: 0.62;
+    margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .vsc-check-row { display: flex; align-items: center; gap: 7px; font-size: 11.5px; cursor: pointer; padding: 2px 0; }
+  .vsc-check-row input { accent-color: var(--vsc-accent-primary); cursor: pointer; }
+  .vsc-setting-group-title {
+    font-size: 10.5px; font-weight: 800; color: var(--vsc-accent-primary);
+    letter-spacing: 0.05em; text-transform: uppercase;
+    margin-top: 8px; padding-bottom: 3px; border-bottom: 1px solid var(--vsc-sidebar-border);
+  }
+  .vsc-setting-group-title:first-child { margin-top: 0; }
+
+  /* ---- 3. CENTER COLUMN (FIXED METADATA RIBBON + TABS + MONACO + PANEL) ---- */
+  .vsc-center-col {
+    flex: 1; display: flex; flex-direction: column; overflow: hidden;
+    min-width: 0; background: var(--vsc-editor-bg);
+  }
+
+  /* Fixed Compact Metadata Ribbon (Opção B: Modern 2026) */
+  .vsc-meta-ribbon {
+    display: flex;
+    background: var(--vsc-sidebar-bg);
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    padding: 6px 12px;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .meta-ribbon-field { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .meta-ribbon-field.grow-title { flex: 1.4 1 200px; }
+  .meta-ribbon-field.grow-preacher { flex: 1.1 1 170px; }
+  .meta-ribbon-field.grow-date { flex: 0 0 156px; }
+  .meta-ribbon-field.grow-snip { flex: 0.9 1 170px; }
+  .meta-ribbon-lbl {
+    font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--vsc-accent-cyan); white-space: nowrap;
+  }
+  .meta-ribbon-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+  /* Tabs Bar */
+  .vsc-tabsbar {
+    height: 35px; background: var(--vsc-tabs-bg);
+    border-bottom: 1px solid var(--vsc-tab-border);
+    display: flex; align-items: stretch; justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .vsc-tabs-list { display: flex; align-items: stretch; overflow-x: auto; min-width: 0; }
+  .vsc-tab {
+    padding: 0 12px; background: var(--vsc-tab-inactive-bg); color: var(--vsc-tab-inactive-fg);
+    border-right: 1px solid var(--vsc-tab-border);
+    display: inline-flex; align-items: center; gap: 7px; font-size: 12px;
+    cursor: pointer; position: relative; white-space: nowrap;
+  }
+  .vsc-tab:hover { color: var(--vsc-tab-active-fg); }
+  .vsc-tab.active { background: var(--vsc-tab-active-bg); color: var(--vsc-tab-active-fg); font-weight: 600; }
+  .vsc-tab.active::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0;
+    height: 2px; background: var(--vsc-tab-active-top);
+  }
+  .tab-file-badge {
+    font-family: var(--font-code); font-size: 9.5px; font-weight: 800;
+    padding: 1px 4px; border-radius: 3px;
+  }
+  .tab-file-badge.txt { background: rgba(139, 233, 253, 0.18); color: var(--vsc-accent-cyan); }
+  .tab-file-badge.json { background: rgba(241, 250, 140, 0.18); color: var(--vsc-accent-orange); }
+  .tab-dirty-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--vsc-accent-orange); display: none;
+  }
+  .vsc-tab.dirty .tab-dirty-dot { display: inline-block; }
+
+  .vsc-tab-actions { display: flex; align-items: center; gap: 2px; padding: 0 8px; flex-shrink: 0; }
+  .tab-act-btn {
+    height: 24px; padding: 0 7px; border-radius: 4px; border: none;
+    background: transparent; color: var(--vsc-tab-inactive-fg);
+    font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .tab-act-btn:hover { background: var(--vsc-hover-bg); color: var(--vsc-tab-active-fg); }
+  .tab-act-btn.on { color: var(--vsc-accent-primary); }
+
+  /* Breadcrumbs */
+  .vsc-breadcrumbs {
+    height: 23px; background: var(--vsc-breadcrumb-bg);
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    padding: 0 12px; display: flex; align-items: center; gap: 5px;
+    font-size: 11.5px; color: var(--vsc-breadcrumb-fg);
+    flex-shrink: 0; overflow: hidden; white-space: nowrap;
+  }
+  .vsc-breadcrumbs.hidden { display: none; }
+  .bc-seg { cursor: pointer; padding: 1px 4px; border-radius: 3px; overflow: hidden; text-overflow: ellipsis; }
+  .bc-seg:hover { background: var(--vsc-hover-bg); color: var(--vsc-breadcrumb-focus); }
+  .bc-seg.current { color: var(--vsc-breadcrumb-focus); font-weight: 600; }
+  .bc-sep { opacity: 0.45; font-size: 10px; }
+
+  /* Monaco Editor Area */
+  .vsc-editor-area {
+    flex: 1; position: relative; overflow: hidden; min-height: 0;
+    background: var(--vsc-editor-bg); display: flex; flex-direction: column;
+  }
+  .monaco-host {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+  }
+  .monaco-host.hidden { visibility: hidden; pointer-events: none; z-index: -1; }
+  .json-wrap {
+    position: absolute; inset: 0; display: none; flex-direction: column;
+    background: var(--vsc-editor-bg); z-index: 5;
+  }
+  .json-wrap.active { display: flex; }
+  .json-toolbar {
+    height: 36px; padding: 0 12px; background: var(--vsc-widget-bg);
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    flex-shrink: 0;
+  }
+  .json-monaco-box { flex: 1; position: relative; min-height: 0; }
+
+  .fallback-editor {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    border: none; outline: none; resize: none; padding: 14px 18px;
+    background: var(--vsc-editor-bg); color: var(--vsc-editor-fg);
+    font-family: var(--font-code); font-size: 14px; line-height: 1.58;
+    display: none; user-select: text;
+  }
+
+  .monaco-loading-overlay {
+    position: absolute; inset: 0; z-index: 15;
+    background: var(--vsc-editor-bg);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    color: var(--vsc-sidebar-fg); font-size: 12.5px;
+  }
+  .monaco-loading-overlay.done { display: none; }
+  .spinner {
+    width: 24px; height: 24px; border-radius: 50%;
+    border: 2.5px solid var(--vsc-input-border);
+    border-top-color: var(--vsc-accent-primary);
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Bottom Panel */
+  .vsc-panel-sash {
+    height: 4px; cursor: row-resize; background: transparent;
+    flex-shrink: 0; z-index: 20;
+  }
+  .vsc-panel-sash:hover { background: var(--vsc-accent-primary); }
+  .vsc-panel-sash.hidden { display: none; }
+
+  .vsc-bottom-panel {
+    height: var(--panel-height); min-height: 110px; max-height: 360px;
+    background: var(--vsc-sidebar-bg); border-top: 1px solid var(--vsc-sidebar-border);
+    display: flex; flex-direction: column; flex-shrink: 0; overflow: hidden;
+  }
+  .vsc-bottom-panel.hidden { display: none; }
+  .panel-header {
+    height: 30px; padding: 0 10px; border-bottom: 1px solid var(--vsc-sidebar-border);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  }
+  .panel-tabs { display: flex; align-items: center; gap: 14px; height: 100%; }
+  .panel-tab {
+    height: 100%; border: none; background: transparent; color: var(--vsc-tab-inactive-fg);
+    font-family: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+    text-transform: uppercase; cursor: pointer; border-bottom: 2px solid transparent; padding: 0 2px;
+  }
+  .panel-tab:hover { color: var(--vsc-sidebar-fg); }
+  .panel-tab.active { color: var(--vsc-sidebar-fg); border-bottom-color: var(--vsc-accent-primary); }
+  .panel-body { flex: 1; overflow: auto; padding: 8px 12px; font-size: 12px; }
+  .panel-pane { display: none; height: 100%; }
+  .panel-pane.active { display: block; }
+  .txt-preview-pre {
+    margin: 0; font-family: var(--font-code); font-size: 11.5px; line-height: 1.45;
+    color: var(--vsc-editor-fg); opacity: 0.9; white-space: pre; user-select: text;
+  }
+  .log-list { display: flex; flex-direction: column; gap: 4px; font-family: var(--font-code); font-size: 11.5px; }
+  .log-row { display: flex; gap: 10px; }
+  .log-time { color: var(--vsc-gutter-fg); }
+  .log-ok { color: var(--vsc-accent-green); }
+  .log-info { color: var(--vsc-accent-cyan); }
+  .log-warn { color: var(--vsc-accent-orange); }
+
+  /* Optional Right Auxiliary Broadcast Bar */
+  .vsc-auxbar {
+    width: var(--auxbar-width); min-width: 240px; max-width: 400px;
+    background: var(--vsc-sidebar-bg); display: flex; flex-direction: column;
+    flex-shrink: 0; overflow-y: auto;
+  }
+  .vsc-auxbar.hidden { display: none; }
+
+  .lt-stage {
+    width: 100%; aspect-ratio: 16 / 9; border-radius: 6px;
+    background: radial-gradient(circle at 30% 25%, #1E293B 0%, #090D16 70%);
+    border: 1px solid var(--vsc-input-border); position: relative; overflow: hidden;
+    display: flex; align-items: flex-end; padding: 10px;
+  }
+  .lt-stage-badge {
+    position: absolute; top: 7px; right: 7px; font-size: 9.5px; font-weight: 800;
+    padding: 2px 7px; border-radius: 999px; background: rgba(15, 23, 42, 0.8);
+    color: #94A3B8; border: 1px solid rgba(148,163,184,0.3); letter-spacing: 0.05em;
+  }
+  .lt-stage.live .lt-stage-badge {
+    background: #DC2626; color: #fff; border-color: #FCA5A5;
+    box-shadow: 0 0 10px rgba(220,38,38,0.65);
+  }
+  .lt-graphic {
+    width: 92%; background: linear-gradient(90deg, rgba(15,23,42,0.92) 0%, rgba(30,41,59,0.78) 100%);
+    border-left: 4px solid #F59E0B; border-radius: 0 6px 6px 0;
+    padding: 7px 11px; box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+  }
+  .lt-stage:not(.live) .lt-graphic { opacity: 0.68; }
+  .lt-headline { font-size: 12px; font-weight: 800; color: #FFFFFF; line-height: 1.25; }
+  .lt-subhead { font-size: 10.5px; color: #FCD34D; margin-top: 2px; font-weight: 600; }
+
+  .quick-snip-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .quick-snip-chip {
+    padding: 5px 7px; border-radius: 4px; border: 1px solid var(--vsc-input-border);
+    background: var(--vsc-input-bg); color: var(--vsc-sidebar-fg);
+    font-size: 11px; font-weight: 600; cursor: pointer; text-align: left;
+    display: flex; align-items: center; justify-content: space-between; gap: 4px; overflow: hidden;
+  }
+  .quick-snip-chip:hover { border-color: var(--vsc-accent-primary); background: var(--vsc-list-active); }
+  .quick-snip-chip span.chip-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .quick-snip-chip code { font-size: 9.5px; color: var(--vsc-accent-cyan); font-family: var(--font-code); }
+
+  /* ---- 4. STATUS BAR (23px) ---- */
+  .vsc-statusbar {
+    height: 23px; background: var(--vsc-status-bg); border-top: 1px solid var(--vsc-status-border);
+    color: var(--vsc-status-fg); display: flex; align-items: stretch; justify-content: space-between;
+    font-size: 11.5px; flex-shrink: 0; overflow: hidden;
+  }
+  .vsc-statusbar.hidden { display: none; }
+  .status-left, .status-right { display: flex; align-items: stretch; min-width: 0; }
+  .status-remote {
+    background: var(--vsc-status-remote-bg); color: var(--vsc-status-remote-fg);
+    font-weight: 700; padding: 0 11px; display: inline-flex; align-items: center;
+    gap: 5px; cursor: pointer; white-space: nowrap;
+  }
+  .status-remote:hover { filter: brightness(1.08); }
+  .status-item {
+    padding: 0 8px; display: inline-flex; align-items: center; gap: 4px;
+    cursor: pointer; white-space: nowrap; transition: background 0.1s;
+  }
+  .status-item:hover { background: var(--vsc-hover-bg); }
+  .status-item.static { cursor: default; }
+  .status-item.static:hover { background: transparent; }
+  .status-item.accent-green { color: var(--vsc-accent-green); }
+  .status-item.accent-orange { color: var(--vsc-accent-orange); }
+  .status-item.accent-pink { color: var(--vsc-accent-secondary); font-weight: 700; }
+  .status-item.accent-cyan { color: var(--vsc-accent-cyan); font-weight: 600; }
+
+  /* ---- 5. MODAIS (SNIPPETS CRUD + ESCOLHA 3 OPÇÕES) ---- */
+  .vsc-overlay {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.50);
+    z-index: 300; display: none; align-items: center; justify-content: center;
+  }
+  .vsc-overlay.open { display: flex; }
+  .vsc-modal {
+    width: 780px; max-width: 94vw; max-height: 86vh;
+    background: var(--vsc-widget-bg); color: var(--vsc-editor-fg);
+    border: 1px solid var(--vsc-widget-border); border-radius: 8px;
+    box-shadow: var(--vsc-shadow); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .vsc-modal-sm { width: 470px; }
+  .vsc-modal-hdr {
+    padding: 11px 16px; background: var(--vsc-sidebar-bg);
+    border-bottom: 1px solid var(--vsc-sidebar-border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-weight: 700; font-size: 13px;
+  }
+  .vsc-modal-body { padding: 14px 16px; overflow-y: auto; flex: 1; line-height: 1.5; }
+  .vsc-modal-foot {
+    padding: 10px 16px; background: var(--vsc-sidebar-bg);
+    border-top: 1px solid var(--vsc-sidebar-border);
+    display: flex; justify-content: flex-end; gap: 8px;
+  }
+  .snip-crud-grid { display: grid; grid-template-columns: 230px 1fr; gap: 14px; min-height: 360px; }
+  .snip-crud-list {
+    border: 1px solid var(--vsc-input-border); border-radius: 5px;
+    background: var(--vsc-editor-bg); overflow-y: auto; max-height: 390px;
+  }
+
+  .kbd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 6px 14px; }
+  .kbd-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px 0; border-bottom: 1px dashed var(--vsc-sidebar-border); font-size: 11.5px;
+  }
+  .kbd-row kbd {
+    font-family: var(--font-code); font-size: 10.5px; padding: 1px 6px; border-radius: 3px;
+    background: var(--vsc-input-bg); border: 1px solid var(--vsc-input-border); color: var(--vsc-accent-cyan);
+  }
+
+  .vsc-toast-wrap {
+    position: fixed; bottom: 32px; right: 14px; z-index: 400;
+    display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+  }
+  .vsc-toast {
+    background: var(--vsc-widget-bg); color: var(--vsc-editor-fg);
+    border: 1px solid var(--vsc-widget-border); border-left: 3px solid var(--vsc-accent-primary);
+    border-radius: 4px; padding: 8px 12px; font-size: 12px; box-shadow: var(--vsc-shadow);
+    pointer-events: auto; max-width: 380px;
+  }
+  .vsc-toast.success { border-left-color: var(--vsc-accent-green); }
+  .vsc-toast.warn { border-left-color: var(--vsc-accent-orange); }
+  .vsc-toast.error { border-left-color: var(--vsc-accent-red); }
+</style>
+</head>
+<body>
+<div class="vsc-workbench" id="workbench">
+  <!-- 1. TITLE BAR -->
+  <header class="vsc-titlebar">
+    <div class="vsc-title-left">
+      <span class="vsc-brand-icon" title="DestaquesCad — VS Code Monaco Engine">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="16 18 22 12 16 6"></polyline>
+          <polyline points="8 6 2 12 8 18"></polyline>
+        </svg>
+      </span>
+      <nav class="vsc-menubar">
+        <button class="vsc-menu-item" onclick="saveDocument(true)">Arquivo</button>
+        <button class="vsc-menu-item" onclick="triggerMonacoAction('actions.find')">Editar</button>
+        <button class="vsc-menu-item" onclick="triggerMonacoAction('editor.action.selectHighlights')">Seleção</button>
+        <button class="vsc-menu-item" onclick="toggleBottomPanel()">Exibir</button>
+        <button class="vsc-menu-item" onclick="triggerMonacoAction('editor.action.gotoLine')">Ir</button>
+        <button class="vsc-menu-item" onclick="openShortcutsPanel()">Ajuda</button>
+      </nav>
+    </div>
+
+    <button class="vsc-command-center" onclick="openCommandPalette()" title="Abrir Paleta de Comandos do Monaco (F1 / Ctrl+Shift+P)">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <span class="cc-title" id="ccTitle">DestaquesCad — Carregando...</span>
+      <span class="cc-kbd">F1</span>
+    </button>
+
+    <div class="vsc-title-right">
+      <div class="vsc-layout-toggles">
+        <button class="vsc-icon-btn active" id="btnTogPrimary" onclick="toggleSideBar()" title="Alternar Barra Lateral Primária">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm0 1v10h3V3H2zm4 0v10h8V3H6z"/></svg>
+        </button>
+        <button class="vsc-icon-btn" id="btnTogPanel" onclick="toggleBottomPanel()" title="Alternar Painel Inferior — Prévia TXT / Lower-Third (Ctrl+J)">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm0 1v6h12V3H2zm0 7v3h12v-3H2z"/></svg>
+        </button>
+        <button class="vsc-icon-btn" id="btnTogAux" onclick="toggleAuxBar()" title="Alternar Painel Auxiliar de Broadcast (Lower-Third + Snippets 1-Clique)">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M2 2h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm0 1v10h8V3H2zm9 0v10h3V3h-3z"/></svg>
+        </button>
+      </div>
+
+      <button class="vsc-top-btn ovl3" id="btnTopOvl3" onclick="toggleLowerThird()" title="Projetar ou alternar Lower-Third no Overlay 3 (vMix)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
+        <span id="lblTopOvl3">Lower-Third (Ovl 3)</span>
+      </button>
+
+      <button class="vsc-top-btn save" onclick="saveDocument(true)" title="Salvar Destaque no Firebird e gerar TXT (Ctrl+S)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        <span>Salvar</span>
+      </button>
+
+      <button class="vsc-top-btn close-tab" onclick="requestCloseTab()" title="Fechar esta aba de destaque">
+        Fechar
+      </button>
+    </div>
+  </header>
+
+  <!-- 2. WORKSPACE BODY (FLOATING MODERN 2026 SURFACES) -->
+  <div class="vsc-body">
+
+    <!-- 2.1 ACTIVITY BAR -->
+    <aside class="vsc-activitybar vsc-surface" id="activityBar">
+      <div class="act-group">
+        <button class="act-item active" data-view="explorer" onclick="selectActivityView('explorer')" title="Explorer: Destaques Recentes e Outline">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+        </button>
+        <button class="act-item" data-view="search" onclick="selectActivityView('search')" title="Localizar e Substituir no Destaque">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </button>
+        <button class="act-item" data-view="snippets" onclick="selectActivityView('snippets')" title="Snippets de Culto (Modelos e Prefixos)">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></svg>
+          <span class="act-badge" id="actSnipBadge">0</span>
+        </button>
+        <button class="act-item" data-view="outline" onclick="selectActivityView('outline')" title="Outline: Seções e Tópicos do Destaque">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="act-group">
+        <button class="act-item" onclick="openShortcutsPanel()" title="Guia Completo de Atalhos VS Code">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="6" y1="9" x2="6.01" y2="9"/><line x1="10" y1="9" x2="10.01" y2="9"/><line x1="14" y1="9" x2="14.01" y2="9"/><line x1="18" y1="9" x2="18.01" y2="9"/><line x1="8" y1="15" x2="16" y2="15"/></svg>
+        </button>
+        <button class="act-item" data-view="settings" onclick="selectActivityView('settings')" title="Configurações VS Code (UI + settings.json)">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 2.2 PRIMARY SIDE BAR -->
+    <aside class="vsc-sidebar vsc-surface" id="primarySideBar">
+      <div class="side-header">
+        <span id="sideHeaderTitle">EXPLORER: DESTAQUES</span>
+        <button class="vsc-icon-btn" onclick="toggleSideBar()" title="Ocultar Side Bar">✕</button>
+      </div>
+
+      <!-- VIEW: EXPLORER (Árvore DESTAQUES/ + Outline) -->
+      <div class="side-view active" id="view-explorer">
+        <div class="vsc-section">
+          <div class="vsc-section-hdr" onclick="toggleSection(this)">
+            <div class="vsc-section-hdr-left">
+              <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 6l4 4 4-4H4z"/></svg>
+              <span>DESTAQUES (Recentes)</span>
+            </div>
+            <div style="display:flex;gap:2px;">
+              <button class="vsc-icon-btn" style="width:20px;height:20px" onclick="event.stopPropagation(); createNewDocument()" title="Novo Destaque (F2)">+</button>
+              <button class="vsc-icon-btn" style="width:20px;height:20px" onclick="event.stopPropagation(); openDestaquesFolder()" title="Abrir Pasta DESTAQUES">📁</button>
+            </div>
+          </div>
+          <div class="vsc-section-body" style="padding:6px 8px 4px;">
+            <input class="vsc-input" id="recentFilterInput" placeholder="Filtrar recentes..." oninput="renderRecentDocs()" style="height:24px;font-size:11.5px;" />
+          </div>
+          <div class="vsc-section-body tight" id="recentDocsList" style="max-height:310px;overflow-y:auto;"></div>
+        </div>
+
+        <div class="vsc-section" style="flex:1;">
+          <div class="vsc-section-hdr" onclick="toggleSection(this)">
+            <div class="vsc-section-hdr-left">
+              <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 6l4 4 4-4H4z"/></svg>
+              <span>OUTLINE</span>
+            </div>
+          </div>
+          <div class="vsc-section-body tight" id="explorerOutlineList" style="overflow-y:auto;"></div>
+        </div>
+      </div>
+
+      <!-- VIEW: SEARCH -->
+      <div class="side-view" id="view-search">
+        <div class="vsc-section-body">
+          <div class="vsc-field">
+            <label class="vsc-label">Localizar no destaque:</label>
+            <input class="vsc-input" id="sideFindInput" placeholder="Ex: Pr. Isaias, leitura, oferta..." oninput="runSideSearch()" onkeydown="if(event.key==='Enter') runSideSearch()" />
+          </div>
+          <div class="vsc-field">
+            <label class="vsc-label">Substituir por:</label>
+            <input class="vsc-input" id="sideReplaceInput" placeholder="Novo texto..." />
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="vsc-btn primary" style="flex:1" onclick="runSideSearch()">Buscar</button>
+            <button class="vsc-btn" style="flex:1" onclick="runSideReplaceAll()">Substituir Tudo</button>
+          </div>
+          <div class="vsc-label" id="sideSearchSummary" style="margin-top:4px;">Digite para listar ocorrências</div>
+        </div>
+        <div id="sideSearchResults" style="flex:1;overflow-y:auto;"></div>
+      </div>
+
+      <!-- VIEW: SNIPPETS -->
+      <div class="side-view" id="view-snippets">
+        <div class="vsc-section-body" style="padding-bottom:6px;">
+          <input class="vsc-input" id="snipFilterInput" placeholder="Filtrar snippet ou prefixo..." oninput="renderSnippetsView()" />
+          <div style="font-size:10.5px;opacity:0.65;">Clique para inserir no cursor · ou digite o prefixo + <b>Tab</b> no Monaco</div>
+        </div>
+        <div id="snippetsSideList" style="flex:1;overflow-y:auto;"></div>
+        <div style="padding:8px 10px;border-top:1px solid var(--vsc-sidebar-border);">
+          <button class="vsc-btn full" onclick="openSnippetsCrud()">+ Gerenciar Snippets</button>
+        </div>
+      </div>
+
+      <!-- VIEW: OUTLINE -->
+      <div class="side-view" id="view-outline">
+        <div class="vsc-section-body" style="padding-bottom:4px;">
+          <div style="font-size:11px;opacity:0.7;">Seções detectadas (<code>#</code>, <code>----</code>, <code>INTERVALO:</code> ou títulos):</div>
+        </div>
+        <div id="outlineMainList" style="flex:1;overflow-y:auto;"></div>
+      </div>
+
+      <!-- VIEW: SETTINGS -->
+      <div class="side-view" id="view-settings">
+        <div class="vsc-section-body" style="gap:7px;">
+          <div class="vsc-setting-group-title">Workbench &amp; Aparência</div>
+          <div class="vsc-field">
+            <label class="vsc-label">workbench.colorTheme</label>
+            <select class="vsc-select" id="setTheme" onchange="onSettingsControlChanged()">
+              <option value="dracula">Dracula Official</option>
+              <option value="2026dark">VS Code 2026 Dark</option>
+              <option value="darkmodern">Dark Modern</option>
+              <option value="lightmodern">Light Modern</option>
+              <option value="monokai">Monokai Classic</option>
+            </select>
+          </div>
+          <label class="vsc-check-row"><input type="checkbox" id="setBreadcrumbs" checked onchange="onSettingsControlChanged()"> breadcrumbs.enabled</label>
+          <label class="vsc-check-row"><input type="checkbox" id="setStatusBar" checked onchange="onSettingsControlChanged()"> workbench.statusBar.visible</label>
+          <label class="vsc-check-row"><input type="checkbox" id="setActivityBar" checked onchange="onSettingsControlChanged()"> workbench.activityBar.visible</label>
+
+          <div class="vsc-setting-group-title">Tipografia &amp; Monaco</div>
+          <div class="vsc-field">
+            <label class="vsc-label">editor.fontFamily</label>
+            <select class="vsc-select" id="setFontFamily" onchange="onSettingsControlChanged()">
+              <option value="Cascadia Code">Cascadia Code</option>
+              <option value="Consolas">Consolas</option>
+              <option value="Courier New">Courier New</option>
+              <option value="Segoe UI">Segoe UI</option>
+              <option value="Lucida Console">Lucida Console</option>
+            </select>
+          </div>
+          <div class="vsc-field">
+            <label class="vsc-label">editor.fontSize <span id="lblSetFontSize">14px</span></label>
+            <input type="range" id="setFontSize" min="9" max="32" value="14" oninput="onSettingsControlChanged()" style="accent-color:var(--vsc-accent-primary)" />
+          </div>
+          <div class="vsc-field">
+            <label class="vsc-label">editor.tabSize</label>
+            <select class="vsc-select" id="setTabSize" onchange="onSettingsControlChanged()">
+              <option value="2">2</option>
+              <option value="4">4</option>
+              <option value="8">8</option>
+            </select>
+          </div>
+          <label class="vsc-check-row"><input type="checkbox" id="setInsertSpaces" checked onchange="onSettingsControlChanged()"> editor.insertSpaces</label>
+          <label class="vsc-check-row"><input type="checkbox" id="setWordWrap" checked onchange="onSettingsControlChanged()"> editor.wordWrap (Alt+Z)</label>
+          <div class="vsc-field">
+            <label class="vsc-label">editor.lineNumbers</label>
+            <select class="vsc-select" id="setLineNumbers" onchange="onSettingsControlChanged()">
+              <option value="on">on</option>
+              <option value="relative">relative</option>
+              <option value="off">off</option>
+            </select>
+          </div>
+          <label class="vsc-check-row"><input type="checkbox" id="setLineHighlight" checked onchange="onSettingsControlChanged()"> editor.renderLineHighlight</label>
+          <label class="vsc-check-row"><input type="checkbox" id="setIndentGuides" checked onchange="onSettingsControlChanged()"> editor.guides.indentation</label>
+          <div class="vsc-field">
+            <label class="vsc-label">editor.renderWhitespace</label>
+            <select class="vsc-select" id="setWhitespace" onchange="onSettingsControlChanged()">
+              <option value="none">none</option>
+              <option value="boundary">boundary</option>
+              <option value="all">all</option>
+            </select>
+          </div>
+          <div class="vsc-field">
+            <label class="vsc-label">editor.rulerColumn</label>
+            <select class="vsc-select" id="setRuler" onchange="onSettingsControlChanged()">
+              <option value="0">0 (Desativado)</option>
+              <option value="80">80 colunas</option>
+              <option value="100">100 colunas</option>
+              <option value="120">120 colunas</option>
+            </select>
+          </div>
+          <div class="vsc-field">
+            <label class="vsc-label">editor.cursorStyle</label>
+            <select class="vsc-select" id="setCursorStyle" onchange="onSettingsControlChanged()">
+              <option value="line">line</option>
+              <option value="block">block</option>
+              <option value="underline">underline</option>
+            </select>
+          </div>
+
+          <div class="vsc-setting-group-title">Minimapa</div>
+          <label class="vsc-check-row"><input type="checkbox" id="setMinimap" checked onchange="onSettingsControlChanged()"> editor.minimap.enabled</label>
+          <div class="vsc-field">
+            <label class="vsc-label">editor.minimap.autohide</label>
+            <select class="vsc-select" id="setMinimapAuto" onchange="onSettingsControlChanged()">
+              <option value="mouseover">mouseover</option>
+              <option value="none">none</option>
+            </select>
+          </div>
+          <div class="vsc-field">
+            <label class="vsc-label">editor.minimap.size</label>
+            <select class="vsc-select" id="setMinimapSize" onchange="onSettingsControlChanged()">
+              <option value="fill">fill</option>
+              <option value="proportional">proportional</option>
+            </select>
+          </div>
+
+          <div class="vsc-setting-group-title">Digitação &amp; Auto Save</div>
+          <label class="vsc-check-row"><input type="checkbox" id="setAutoBrackets" checked onchange="onSettingsControlChanged()"> editor.autoClosingBrackets</label>
+          <label class="vsc-check-row"><input type="checkbox" id="setAutoQuotes" checked onchange="onSettingsControlChanged()"> editor.autoClosingQuotes</label>
+          <label class="vsc-check-row"><input type="checkbox" id="setAutoSurround" checked onchange="onSettingsControlChanged()"> editor.autoSurround</label>
+          <label class="vsc-check-row"><input type="checkbox" id="setAutoIndent" checked onchange="onSettingsControlChanged()"> editor.autoIndent</label>
+          <label class="vsc-check-row"><input type="checkbox" id="setQuickSuggest" checked onchange="onSettingsControlChanged()"> editor.quickSuggestions</label>
+          <label class="vsc-check-row"><input type="checkbox" id="setWheelZoom" checked onchange="onSettingsControlChanged()"> editor.mouseWheelZoom</label>
+          <label class="vsc-check-row"><input type="checkbox" id="setTrimOnSave" onchange="onSettingsControlChanged()"> files.trimTrailingWhitespace</label>
+          <div class="vsc-field">
+            <label class="vsc-label">files.autoSave</label>
+            <select class="vsc-select" id="setAutoSave" onchange="onSettingsControlChanged()">
+              <option value="afterDelay">afterDelay</option>
+              <option value="off">off</option>
+            </select>
+          </div>
+          <div class="vsc-field">
+            <label class="vsc-label">files.autoSaveDelay (ms)</label>
+            <input class="vsc-input" type="number" id="setAutoSaveDelay" min="300" max="15000" step="100" value="1000" onchange="onSettingsControlChanged()" />
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
+            <button class="vsc-btn primary full" onclick="switchEditorTab('json')">{ } Editar settings.json</button>
+            <button class="vsc-btn full" onclick="resetSettings()">Restaurar Padrão Dracula</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="vsc-sash" id="sashPrimary"></div>
+
+    <!-- 2.3 CENTER COLUMN -->
+    <main class="vsc-center-col vsc-surface">
+      <!-- Fixed Modern 2026 Metadata Ribbon -->
+      <div class="vsc-meta-ribbon">
+        <div class="meta-ribbon-field grow-title">
+          <span class="meta-ribbon-lbl">Título:</span>
+          <input class="vsc-input" id="inpTitulo" placeholder="Ex: quarta-feira 04.11.2026" oninput="onMetaInput('titulo', this.value)" />
+        </div>
+        <div class="meta-ribbon-field grow-preacher">
+          <span class="meta-ribbon-lbl">Pregador:</span>
+          <input class="vsc-input" id="inpPregador" placeholder="Ex: Pr. Isaias R. Siqueira" oninput="onMetaInput('pregador', this.value)" />
+        </div>
+        <div class="meta-ribbon-field grow-date">
+          <span class="meta-ribbon-lbl">Data:</span>
+          <input class="vsc-input" type="date" id="inpDataCulto" oninput="onMetaInput('dataCulto', this.value)" />
+        </div>
+        <div class="meta-ribbon-field grow-snip">
+          <span class="meta-ribbon-lbl">Snippet:</span>
+          <select class="vsc-select" id="selQuickSnippet" onchange="onQuickSnippetSelected(this)"></select>
+        </div>
+        <div class="meta-ribbon-actions">
+          <button class="vsc-icon-btn" onclick="openSnippetsCrud()" title="Gerenciar Snippets de Culto...">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          </button>
+          <button class="vsc-icon-btn" onclick="openCurrentTxt()" title="Abrir arquivo TXT gerado">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          </button>
+          <button class="vsc-icon-btn" onclick="openDestaquesFolder()" title="Abrir pasta DESTAQUES no Explorer">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Editor Tabs Bar -->
+      <div class="vsc-tabsbar">
+        <div class="vsc-tabs-list">
+          <div class="vsc-tab active" id="tabDoc" onclick="switchEditorTab('doc')">
+            <span class="tab-file-badge txt">TXT</span>
+            <span id="tabDocName">destaque_culto.txt</span>
+            <span class="tab-dirty-dot" title="Alterações não salvas"></span>
+          </div>
+          <div class="vsc-tab" id="tabJson" onclick="switchEditorTab('json')">
+            <span class="tab-file-badge json">{ }</span>
+            <span>settings.json</span>
+          </div>
+        </div>
+        <div class="vsc-tab-actions">
+          <button class="tab-act-btn" onclick="triggerMonacoAction('actions.find')" title="Localizar / Substituir (Ctrl+F / Ctrl+H)">Ctrl+F</button>
+          <button class="tab-act-btn on" id="btnTabWrap" onclick="toggleWordWrap()" title="Quebra de Linha (Alt+Z)">Wrap</button>
+          <button class="tab-act-btn on" id="btnTabMinimap" onclick="toggleMinimap()" title="Alternar Minimapa">Minimap</button>
+          <button class="tab-act-btn" onclick="openCommandPalette()" title="Paleta de Comandos Monaco (F1)">Paleta [F1]</button>
+        </div>
+      </div>
+
+      <!-- Breadcrumbs -->
+      <div class="vsc-breadcrumbs" id="breadcrumbsBar">
+        <span class="bc-seg" onclick="selectActivityView('explorer')">DESTAQUES</span>
+        <span class="bc-sep">›</span>
+        <span class="bc-seg" id="bcTitulo">Novo Destaque</span>
+        <span class="bc-sep">›</span>
+        <span class="bc-seg" id="bcPregador">Sem pregador</span>
+        <span class="bc-sep">›</span>
+        <span class="bc-seg current" id="bcSecao" onclick="selectActivityView('outline')">Início</span>
+      </div>
+
+      <!-- Editor Area (Monaco Document + Monaco settings.json) -->
+      <div class="vsc-editor-area">
+        <div class="monaco-loading-overlay" id="monacoLoading">
+          <div class="spinner"></div>
+          <div>Inicializando Monaco Editor (VS Code)...</div>
+        </div>
+
+        <div class="monaco-host" id="monacoDocHost"></div>
+        <textarea class="fallback-editor" id="fallbackEditor" spellcheck="false"></textarea>
+
+        <div class="json-wrap" id="paneJson">
+          <div class="json-toolbar">
+            <div style="display:flex;align-items:center;gap:8px;font-size:12px;">
+              <span style="color:var(--vsc-accent-cyan);font-weight:700;">LetrasConfig.ini ↔ settings.json</span>
+              <span style="opacity:0.68;">Validação JSON nativa do Monaco</span>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="vsc-btn primary" onclick="applyJsonSettings()">Aplicar settings.json</button>
+              <button class="vsc-btn" onclick="resetSettings()">Restaurar Padrão</button>
+            </div>
+          </div>
+          <div class="json-monaco-box" id="monacoJsonHost"></div>
+        </div>
+      </div>
+
+      <!-- Collapsible Bottom Panel -->
+      <div class="vsc-panel-sash hidden" id="sashPanel"></div>
+      <section class="vsc-bottom-panel hidden" id="bottomPanel">
+        <div class="panel-header">
+          <div class="panel-tabs">
+            <button class="panel-tab active" data-ptab="txt" onclick="switchBottomTab('txt')">Prévia TXT</button>
+            <button class="panel-tab" data-ptab="ovl3" onclick="switchBottomTab('ovl3')">Lower-Third (Ovl 3)</button>
+            <button class="panel-tab" data-ptab="log" onclick="switchBottomTab('log')">Saída &amp; Auto Save</button>
+            <button class="panel-tab" data-ptab="keys" onclick="switchBottomTab('keys')">Atalhos VS Code</button>
+          </div>
+          <button class="vsc-icon-btn" onclick="toggleBottomPanel()" title="Fechar Painel Inferior">✕</button>
+        </div>
+        <div class="panel-body">
+          <div class="panel-pane active" id="ppane-txt">
+            <pre class="txt-preview-pre" id="txtPreviewPre"></pre>
+          </div>
+          <div class="panel-pane" id="ppane-ovl3">
+            <div style="display:flex;gap:14px;align-items:center;height:100%;">
+              <div class="lt-stage" id="panelLtStage" style="max-width:250px;">
+                <span class="lt-stage-badge" id="panelLtBadge">PRONTO</span>
+                <div class="lt-graphic">
+                  <div class="lt-headline" id="panelLtHead">Destaque do Culto</div>
+                  <div class="lt-subhead" id="panelLtSub">—</div>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;max-width:440px;">
+                <div style="font-weight:700;color:var(--vsc-accent-orange);">Projeção GT Title / vMix Overlay 3</div>
+                <div style="font-size:11.5px;opacity:0.82;">Envia Título e Pregador ao <code>ProjectionManager</code> (Overlay 3) e registra automaticamente no Histórico do Culto.</div>
+                <div><button class="vsc-top-btn ovl3" onclick="toggleLowerThird()" id="btnPanelOvl3">▶ Projetar / Alternar Overlay 3</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="panel-pane" id="ppane-log">
+            <div class="log-list" id="outputLogList"></div>
+          </div>
+          <div class="panel-pane" id="ppane-keys">
+            <div class="kbd-grid" id="shortcutsGrid"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 2.4 OPTIONAL RIGHT AUXILIARY BAR (TOGGLEABLE BROADCAST PANEL) -->
+    <div class="vsc-sash hidden" id="sashAux"></div>
+    <aside class="vsc-auxbar vsc-surface hidden" id="auxSideBar">
+      <div class="side-header">
+        <span>BROADCAST &amp; SNIPPETS</span>
+        <button class="vsc-icon-btn" onclick="toggleAuxBar()" title="Ocultar Painel Auxiliar">✕</button>
+      </div>
+      <div class="vsc-section">
+        <div class="vsc-section-hdr" onclick="toggleSection(this)">
+          <div class="vsc-section-hdr-left">
+            <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 6l4 4 4-4H4z"/></svg>
+            <span>Lower-Third ao Vivo (Ovl 3)</span>
+          </div>
+        </div>
+        <div class="vsc-section-body">
+          <div class="lt-stage" id="auxLtStage">
+            <span class="lt-stage-badge" id="auxLtBadge">OFF AIR</span>
+            <div class="lt-graphic">
+              <div class="lt-headline" id="auxLtHead">Destaque do Culto</div>
+              <div class="lt-subhead" id="auxLtSub">—</div>
+            </div>
+          </div>
+          <button class="vsc-btn full" id="btnAuxOvl3" onclick="toggleLowerThird()" style="border-color:rgba(245,158,11,0.45);color:var(--vsc-accent-orange);">
+            ▶ Projetar Lower-Third (Ovl 3)
+          </button>
+        </div>
+      </div>
+      <div class="vsc-section">
+        <div class="vsc-section-hdr" onclick="toggleSection(this)">
+          <div class="vsc-section-hdr-left">
+            <svg class="chev" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M4 6l4 4 4-4H4z"/></svg>
+            <span>Snippets 1-Clique</span>
+          </div>
+        </div>
+        <div class="vsc-section-body">
+          <div class="quick-snip-grid" id="auxQuickSnipGrid"></div>
+          <button class="vsc-btn full" onclick="openSnippetsCrud()">Gerenciar Snippets...</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 3. STATUS BAR -->
+  <footer class="vsc-statusbar" id="statusBar">
+    <div class="status-left">
+      <div class="status-remote" onclick="cycleTheme()" title="Clique para alternar o Tema de Cores VS Code">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M5.5 3.5L1.5 7.5l4 4 .7-.7L2.9 7.5l3.3-3.3-.7-.7zm5 0l-.7.7 3.3 3.3-3.3 3.3.7.7 4-4-4-4z"/></svg>
+        <span id="stEngineLabel">VS Code Monaco</span>
+      </div>
+      <div class="status-item" id="stSaveMsg" onclick="saveDocument(false)" title="Estado do salvamento e Auto Save">Pronto para edição.</div>
+      <div class="status-item static" id="stWordCount">0 palavras | 0 chars</div>
+      <div class="status-item accent-pink" id="stMultiCursor" style="display:none;"></div>
+    </div>
+    <div class="status-right">
+      <div class="status-item" id="stLnCol" onclick="triggerMonacoAction('editor.action.gotoLine')" title="Ir para Linha (Ctrl+G)">Ln 1, Col 1</div>
+      <div class="status-item" id="stSpaces" onclick="toggleTabSize()" title="Alternar tabulação (2 / 4)">Spaces: 2</div>
+      <div class="status-item static">UTF-8 · CRLF</div>
+      <div class="status-item static">Destaques</div>
+      <div class="status-item" id="stWrap" onclick="toggleWordWrap()" title="Alternar Quebra de Linha (Alt+Z)">Wrap: On</div>
+      <div class="status-item" id="stMinimap" onclick="toggleMinimap()" title="Mostrar/Ocultar Minimapa">Minimap: On</div>
+      <div class="status-item accent-cyan" id="stTheme" onclick="cycleTheme()" title="Alternar Tema VS Code">Dracula</div>
+    </div>
+  </footer>
+</div>
+
+<!-- MODAL: CRUD SNIPPETS (FIREBIRD SNIPPETS_CULTOS) -->
+<div class="vsc-overlay" id="snippetsModalOverlay" onclick="if(event.target===this) closeSnippetsCrud()">
+  <div class="vsc-modal">
+    <div class="vsc-modal-hdr">
+      <span>Gerenciar Snippets de Cultos (SNIPPETS_CULTOS)</span>
+      <button class="vsc-icon-btn" onclick="closeSnippetsCrud()">✕</button>
+    </div>
+    <div class="vsc-modal-body">
+      <div class="snip-crud-grid">
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button class="vsc-btn primary full" onclick="crudNewSnippet()">+ Novo Snippet</button>
+          <div class="snip-crud-list" id="crudSnipList"></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div style="display:grid;grid-template-columns:1fr 140px;gap:10px;">
+            <div class="vsc-field">
+              <label class="vsc-label">Título do Snippet:</label>
+              <input class="vsc-input" id="crudSnipTitulo" />
+            </div>
+            <div class="vsc-field">
+              <label class="vsc-label">Prefixo (+ Tab):</label>
+              <input class="vsc-input" id="crudSnipPrefixo" style="font-family:var(--font-code)" />
+            </div>
+          </div>
+          <div class="vsc-field" style="flex:1;">
+            <label class="vsc-label">Conteúdo do Modelo:</label>
+            <textarea class="vsc-textarea" id="crudSnipConteudo" rows="13"></textarea>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <button class="vsc-btn" style="color:var(--vsc-accent-red);" onclick="crudDeleteSnippet()">Excluir Snippet</button>
+            <button class="vsc-btn primary" onclick="crudSaveSnippet()">Salvar no Banco</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="vsc-modal-foot">
+      <button class="vsc-btn" onclick="closeSnippetsCrud()">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: CONFIRMAÇÃO 3 OPÇÕES -->
+<div class="vsc-overlay" id="choiceModalOverlay" onclick="if(event.target===this) closeChoiceModal()">
+  <div class="vsc-modal vsc-modal-sm">
+    <div class="vsc-modal-hdr">
+      <span id="choiceTitle">Confirmar</span>
+      <button class="vsc-icon-btn" onclick="closeChoiceModal()">✕</button>
+    </div>
+    <div class="vsc-modal-body" id="choiceBody"></div>
+    <div class="vsc-modal-foot" id="choiceFoot"></div>
+  </div>
+</div>
+
+<div class="vsc-toast-wrap" id="toastWrap"></div>
+
+<script>
+/* ============================================================================
+   CONFIGURAÇÃO DE SESSÃO INJETADA PELO SERVIÇO DELPHI (uDestaquesCadService)
+   ============================================================================ */
+const SESSION_TOKEN = '__DEST_SESSION_TOKEN__';
+const INST_ID       = '__DEST_INST_ID__';
+const INITIAL_ID    = parseInt('__DEST_INITIAL_ID__', 10) || 0;
+const MONACO_OK     = ('__DEST_MONACO_OK__' === 'true');
+
+const $ = id => document.getElementById(id);
+
+const THEMES = {
+  dracula: {
+    name: 'Dracula Official', shortName: 'Dracula', monacoId: 'lu-dracula', base: 'vs-dark',
+    vars: {
+      '--vsc-editor-bg': '#282A36', '--vsc-editor-fg': '#F8F8F2', '--vsc-line-hl': '#44475A', '--vsc-gutter-fg': '#6272A4',
+      '--vsc-activity-bg': '#343746', '--vsc-activity-fg': '#F8F8F2', '--vsc-activity-inactive': '#6272A4', '--vsc-activity-border': '#FF79C6',
+      '--vsc-badge-bg': '#FF79C6', '--vsc-badge-fg': '#282A36',
+      '--vsc-sidebar-bg': '#21222C', '--vsc-sidebar-fg': '#F8F8F2', '--vsc-sidebar-border': '#191A21', '--vsc-sidebar-sec': '#282A36',
+      '--vsc-title-bg': '#21222C', '--vsc-title-fg': '#F8F8F2', '--vsc-title-border': '#191A21',
+      '--vsc-tabs-bg': '#191A21', '--vsc-tab-active-bg': '#282A36', '--vsc-tab-active-fg': '#F8F8F2', '--vsc-tab-active-top': '#FF79C6',
+      '--vsc-tab-inactive-bg': '#21222C', '--vsc-tab-inactive-fg': '#6272A4', '--vsc-tab-border': '#191A21',
+      '--vsc-breadcrumb-bg': '#282A36', '--vsc-breadcrumb-fg': '#6272A4', '--vsc-breadcrumb-focus': '#F8F8F2',
+      '--vsc-status-bg': '#191A21', '--vsc-status-fg': '#F8F8F2', '--vsc-status-border': '#191A21',
+      '--vsc-status-remote-bg': '#BD93F9', '--vsc-status-remote-fg': '#282A36',
+      '--vsc-widget-bg': '#21222C', '--vsc-widget-border': '#44475A',
+      '--vsc-input-bg': '#282A36', '--vsc-input-fg': '#F8F8F2', '--vsc-input-border': '#44475A',
+      '--vsc-btn-bg': '#44475A', '--vsc-btn-fg': '#F8F8F2',
+      '--vsc-hover-bg': 'rgba(255,255,255,0.07)', '--vsc-list-active': 'rgba(189,147,249,0.20)',
+      '--vsc-accent-primary': '#BD93F9', '--vsc-accent-secondary': '#FF79C6', '--vsc-accent-green': '#50FA7B',
+      '--vsc-accent-orange': '#FFB86C', '--vsc-accent-cyan': '#8BE9FD', '--vsc-accent-yellow': '#F1FA8C'
+    },
+    monacoColors: {
+      'editor.background': '#282A36', 'editor.foreground': '#F8F8F2', 'editor.lineHighlightBackground': '#44475A55',
+      'editor.selectionBackground': '#44475ACC', 'editorCursor.foreground': '#FF79C6',
+      'editorLineNumber.foreground': '#6272A4', 'editorLineNumber.activeForeground': '#F8F8F2',
+      'editorIndentGuide.background1': '#44475A77', 'editorIndentGuide.activeBackground1': '#BD93F999',
+      'editorWidget.background': '#21222C', 'editorWidget.border': '#6272A4',
+      'editorSuggestWidget.background': '#21222C', 'editorSuggestWidget.border': '#44475A',
+      'editorSuggestWidget.selectedBackground': '#44475A', 'minimap.background': '#282A36'
+    },
+    tokens: { section: 'BD93F9', divider: 'FF79C6', interval: 'FFB86C', quote: '8BE9FD', bullet: 'FF79C6', speaker: '50FA7B', bible: '8BE9FD', time: 'FFB86C', bold: 'F1FA8C', italic: '8BE9FD', placeholder: 'FFB86C' }
+  },
+  '2026dark': {
+    name: 'VS Code 2026 Dark', shortName: '2026 Dark', monacoId: 'lu-2026dark', base: 'vs-dark',
+    vars: {
+      '--vsc-editor-bg': '#121314', '--vsc-editor-fg': '#D4D7D9', '--vsc-line-hl': '#242526', '--vsc-gutter-fg': '#6B7280',
+      '--vsc-activity-bg': '#191A1B', '--vsc-activity-fg': '#E5E7EB', '--vsc-activity-inactive': '#7A7D80', '--vsc-activity-border': '#3994BC',
+      '--vsc-badge-bg': '#307E9F', '--vsc-badge-fg': '#FFFFFF',
+      '--vsc-sidebar-bg': '#191A1B', '--vsc-sidebar-fg': '#C9CCCE', '--vsc-sidebar-border': '#2A2B2C', '--vsc-sidebar-sec': '#1F2123',
+      '--vsc-title-bg': '#191A1B', '--vsc-title-fg': '#B0B4B8', '--vsc-title-border': '#2A2B2C',
+      '--vsc-tabs-bg': '#191A1B', '--vsc-tab-active-bg': '#121314', '--vsc-tab-active-fg': '#E5E7EB', '--vsc-tab-active-top': '#3994BC',
+      '--vsc-tab-inactive-bg': '#191A1B', '--vsc-tab-inactive-fg': '#858889', '--vsc-tab-border': '#2A2B2C',
+      '--vsc-breadcrumb-bg': '#121314', '--vsc-breadcrumb-fg': '#858889', '--vsc-breadcrumb-focus': '#E5E7EB',
+      '--vsc-status-bg': '#191A1B', '--vsc-status-fg': '#BBBEBF', '--vsc-status-border': '#2A2B2C',
+      '--vsc-status-remote-bg': '#307E9F', '--vsc-status-remote-fg': '#FFFFFF',
+      '--vsc-widget-bg': '#1E2022', '--vsc-widget-border': '#343638',
+      '--vsc-input-bg': '#161718', '--vsc-input-fg': '#D4D7D9', '--vsc-input-border': '#343638',
+      '--vsc-btn-bg': '#26292C', '--vsc-btn-fg': '#E5E7EB',
+      '--vsc-hover-bg': 'rgba(255,255,255,0.06)', '--vsc-list-active': 'rgba(57,148,188,0.22)',
+      '--vsc-accent-primary': '#3994BC', '--vsc-accent-secondary': '#56C2DF', '--vsc-accent-green': '#6BB884',
+      '--vsc-accent-orange': '#E5C07B', '--vsc-accent-cyan': '#56C2DF', '--vsc-accent-yellow': '#E5C07B'
+    },
+    monacoColors: {
+      'editor.background': '#121314', 'editor.foreground': '#D4D7D9', 'editor.lineHighlightBackground': '#24252688',
+      'editor.selectionBackground': '#276782BB', 'editorCursor.foreground': '#56C2DF',
+      'editorLineNumber.foreground': '#6B7280', 'editorLineNumber.activeForeground': '#E5E7EB',
+      'editorWidget.background': '#1E2022', 'editorWidget.border': '#343638',
+      'editorSuggestWidget.background': '#1E2022', 'editorSuggestWidget.selectedBackground': '#27678266',
+      'minimap.background': '#121314'
+    },
+    tokens: { section: '3994BC', divider: '56C2DF', interval: 'E5C07B', quote: '56C2DF', bullet: '3994BC', speaker: '6BB884', bible: '56C2DF', time: 'E5C07B', bold: 'E5C07B', italic: '56C2DF', placeholder: 'E5C07B' }
+  },
+  darkmodern: {
+    name: 'Dark Modern', shortName: 'Dark Modern', monacoId: 'lu-darkmodern', base: 'vs-dark',
+    vars: {
+      '--vsc-editor-bg': '#1F1F1F', '--vsc-editor-fg': '#CCCCCC', '--vsc-line-hl': '#2A2D2E', '--vsc-gutter-fg': '#6E7681',
+      '--vsc-activity-bg': '#181818', '--vsc-activity-fg': '#D7D7D7', '--vsc-activity-inactive': '#868686', '--vsc-activity-border': '#0078D4',
+      '--vsc-badge-bg': '#0078D4', '--vsc-badge-fg': '#FFFFFF',
+      '--vsc-sidebar-bg': '#181818', '--vsc-sidebar-fg': '#CCCCCC', '--vsc-sidebar-border': '#2B2B2B', '--vsc-sidebar-sec': '#202020',
+      '--vsc-title-bg': '#181818', '--vsc-title-fg': '#CCCCCC', '--vsc-title-border': '#2B2B2B',
+      '--vsc-tabs-bg': '#181818', '--vsc-tab-active-bg': '#1F1F1F', '--vsc-tab-active-fg': '#FFFFFF', '--vsc-tab-active-top': '#0078D4',
+      '--vsc-tab-inactive-bg': '#181818', '--vsc-tab-inactive-fg': '#9D9D9D', '--vsc-tab-border': '#2B2B2B',
+      '--vsc-breadcrumb-bg': '#1F1F1F', '--vsc-breadcrumb-fg': '#868686', '--vsc-breadcrumb-focus': '#CCCCCC',
+      '--vsc-status-bg': '#181818', '--vsc-status-fg': '#CCCCCC', '--vsc-status-border': '#2B2B2B',
+      '--vsc-status-remote-bg': '#0078D4', '--vsc-status-remote-fg': '#FFFFFF',
+      '--vsc-widget-bg': '#202020', '--vsc-widget-border': '#3C3C3C',
+      '--vsc-input-bg': '#313131', '--vsc-input-fg': '#CCCCCC', '--vsc-input-border': '#3C3C3C',
+      '--vsc-btn-bg': '#313131', '--vsc-btn-fg': '#FFFFFF',
+      '--vsc-hover-bg': 'rgba(255,255,255,0.07)', '--vsc-list-active': 'rgba(0,120,212,0.28)',
+      '--vsc-accent-primary': '#4DA6FE', '--vsc-accent-secondary': '#C586C0', '--vsc-accent-green': '#89D185',
+      '--vsc-accent-orange': '#CCA700', '--vsc-accent-cyan': '#4FCCFE', '--vsc-accent-yellow': '#DCDCAA'
+    },
+    monacoColors: {
+      'editor.background': '#1F1F1F', 'editor.foreground': '#CCCCCC', 'editor.lineHighlightBackground': '#2A2D2E88',
+      'editor.selectionBackground': '#264F78CC', 'editorCursor.foreground': '#4DA6FE',
+      'editorLineNumber.foreground': '#6E7681', 'editorLineNumber.activeForeground': '#CCCCCC',
+      'editorWidget.background': '#202020', 'editorWidget.border': '#3C3C3C',
+      'minimap.background': '#1F1F1F'
+    },
+    tokens: { section: '4DA6FE', divider: 'C586C0', interval: 'CCA700', quote: '4FCCFE', bullet: 'C586C0', speaker: '89D185', bible: '4FCCFE', time: 'CCA700', bold: 'DCDCAA', italic: '4FCCFE', placeholder: 'CCA700' }
+  },
+  lightmodern: {
+    name: 'Light Modern', shortName: 'Light Modern', monacoId: 'lu-lightmodern', base: 'vs',
+    vars: {
+      '--vsc-editor-bg': '#FFFFFF', '--vsc-editor-fg': '#1F2328', '--vsc-line-hl': '#EFF4FA', '--vsc-gutter-fg': '#6E7681',
+      '--vsc-activity-bg': '#F8F8F8', '--vsc-activity-fg': '#1E1E1E', '--vsc-activity-inactive': '#616161', '--vsc-activity-border': '#005FB8',
+      '--vsc-badge-bg': '#005FB8', '--vsc-badge-fg': '#FFFFFF',
+      '--vsc-sidebar-bg': '#F8F8F8', '--vsc-sidebar-fg': '#3B3B3B', '--vsc-sidebar-border': '#E5E5E5', '--vsc-sidebar-sec': '#EFEFEF',
+      '--vsc-title-bg': '#F8F8F8', '--vsc-title-fg': '#1E1E1E', '--vsc-title-border': '#E5E5E5',
+      '--vsc-tabs-bg': '#F8F8F8', '--vsc-tab-active-bg': '#FFFFFF', '--vsc-tab-active-fg': '#1E1E1E', '--vsc-tab-active-top': '#005FB8',
+      '--vsc-tab-inactive-bg': '#F3F3F3', '--vsc-tab-inactive-fg': '#616161', '--vsc-tab-border': '#E5E5E5',
+      '--vsc-breadcrumb-bg': '#FFFFFF', '--vsc-breadcrumb-fg': '#616161', '--vsc-breadcrumb-focus': '#1E1E1E',
+      '--vsc-status-bg': '#F8F8F8', '--vsc-status-fg': '#3B3B3B', '--vsc-status-border': '#E5E5E5',
+      '--vsc-status-remote-bg': '#005FB8', '--vsc-status-remote-fg': '#FFFFFF',
+      '--vsc-widget-bg': '#F3F3F3', '--vsc-widget-border': '#CECECE',
+      '--vsc-input-bg': '#FFFFFF', '--vsc-input-fg': '#1E1E1E', '--vsc-input-border': '#CECECE',
+      '--vsc-btn-bg': '#E5E7EB', '--vsc-btn-fg': '#1E1E1E',
+      '--vsc-hover-bg': 'rgba(0,0,0,0.055)', '--vsc-list-active': 'rgba(0,95,184,0.14)',
+      '--vsc-accent-primary': '#005FB8', '--vsc-accent-secondary': '#AF00DB', '--vsc-accent-green': '#107C10',
+      '--vsc-accent-orange': '#B45309', '--vsc-accent-cyan': '#006899', '--vsc-accent-yellow': '#795E26'
+    },
+    monacoColors: {
+      'editor.background': '#FFFFFF', 'editor.foreground': '#1F2328', 'editor.lineHighlightBackground': '#F2F4F7',
+      'editor.selectionBackground': '#ADD6FFAA', 'editorCursor.foreground': '#005FB8',
+      'editorLineNumber.foreground': '#6E7681', 'editorLineNumber.activeForeground': '#1E1E1E',
+      'minimap.background': '#FFFFFF'
+    },
+    tokens: { section: '005FB8', divider: 'AF00DB', interval: 'B45309', quote: '006899', bullet: 'AF00DB', speaker: '107C10', bible: '006899', time: 'B45309', bold: '795E26', italic: '006899', placeholder: 'B45309' }
+  },
+  monokai: {
+    name: 'Monokai Classic', shortName: 'Monokai', monacoId: 'lu-monokai', base: 'vs-dark',
+    vars: {
+      '--vsc-editor-bg': '#272822', '--vsc-editor-fg': '#F8F8F2', '--vsc-line-hl': '#3E3D32', '--vsc-gutter-fg': '#90908A',
+      '--vsc-activity-bg': '#272822', '--vsc-activity-fg': '#F8F8F2', '--vsc-activity-inactive': '#90908A', '--vsc-activity-border': '#F92672',
+      '--vsc-badge-bg': '#AC6218', '--vsc-badge-fg': '#FFFFFF',
+      '--vsc-sidebar-bg': '#1E1F1C', '--vsc-sidebar-fg': '#CCCCC7', '--vsc-sidebar-border': '#414339', '--vsc-sidebar-sec': '#272822',
+      '--vsc-title-bg': '#1E1F1C', '--vsc-title-fg': '#F8F8F2', '--vsc-title-border': '#414339',
+      '--vsc-tabs-bg': '#1E1F1C', '--vsc-tab-active-bg': '#272822', '--vsc-tab-active-fg': '#F8F8F2', '--vsc-tab-active-top': '#F92672',
+      '--vsc-tab-inactive-bg': '#34352F', '--vsc-tab-inactive-fg': '#CCCCC7', '--vsc-tab-border': '#1E1F1C',
+      '--vsc-breadcrumb-bg': '#272822', '--vsc-breadcrumb-fg': '#90908A', '--vsc-breadcrumb-focus': '#F8F8F2',
+      '--vsc-status-bg': '#414339', '--vsc-status-fg': '#F8F8F2', '--vsc-status-border': '#414339',
+      '--vsc-status-remote-bg': '#AC6218', '--vsc-status-remote-fg': '#FFFFFF',
+      '--vsc-widget-bg': '#1E1F1C', '--vsc-widget-border': '#414339',
+      '--vsc-input-bg': '#414339', '--vsc-input-fg': '#F8F8F2', '--vsc-input-border': '#75715E',
+      '--vsc-btn-bg': '#75715E', '--vsc-btn-fg': '#FFFFFF',
+      '--vsc-hover-bg': 'rgba(255,255,255,0.07)', '--vsc-list-active': 'rgba(249,38,114,0.20)',
+      '--vsc-accent-primary': '#A6E22E', '--vsc-accent-secondary': '#F92672', '--vsc-accent-green': '#A6E22E',
+      '--vsc-accent-orange': '#FD971F', '--vsc-accent-cyan': '#66D9EF', '--vsc-accent-yellow': '#E6DB74'
+    },
+    monacoColors: {
+      'editor.background': '#272822', 'editor.foreground': '#F8F8F2', 'editor.lineHighlightBackground': '#3E3D3288',
+      'editor.selectionBackground': '#49483ECC', 'editorCursor.foreground': '#F92672',
+      'editorLineNumber.foreground': '#90908A', 'editorLineNumber.activeForeground': '#F8F8F2',
+      'minimap.background': '#272822'
+    },
+    tokens: { section: 'A6E22E', divider: 'F92672', interval: 'FD971F', quote: '66D9EF', bullet: 'F92672', speaker: 'A6E22E', bible: '66D9EF', time: 'FD971F', bold: 'E6DB74', italic: '66D9EF', placeholder: 'FD971F' }
+  }
+};
+
+const SHORTCUTS = [
+  ['Ctrl + S', 'Salvar Destaque + TXT'],
+  ['F1 / Ctrl+Shift+P', 'Paleta de Comandos Monaco'],
+  ['Ctrl + F / H', 'Localizar / Substituir Monaco'],
+  ['Ctrl + G', 'Ir para Linha'],
+  ['Ctrl + Space', 'Autocompletar / Snippets'],
+  ['[prefixo] + Tab', 'Expandir Snippet de Culto'],
+  ['Ctrl + D', 'Multi-Cursor (Próxima Ocorrência)'],
+  ['Ctrl + Shift + L', 'Multi-Cursor (Todas Ocorrências)'],
+  ['Alt + Clique', 'Adicionar Cursor Extra'],
+  ['Alt + ↑ / ↓', 'Mover Linha Cima / Baixo'],
+  ['Shift + Alt + ↓', 'Duplicar Linha'],
+  ['Ctrl + Shift + K', 'Excluir Linha'],
+  ['Alt + Z', 'Alternar Quebra de Linha'],
+  ['Ctrl + B / Ctrl + I', 'Negrito (**) / Itálico (*)'],
+  ['Ctrl + Shift + Q / H', 'Citação (> ) / Seção (## )'],
+  ['Ctrl + Alt + ↑ / ↓', 'Incrementar / Decrementar nº ou dia'],
+  ['Ctrl + J', 'Alternar Painel Inferior'],
+  ['Ctrl + Roda', 'Zoom na Fonte']
+];
+
+const state = {
+  doc: { id: INITIAL_ID, isNew: INITIAL_ID <= 0, titulo: '', pregador: '', dataCulto: '', descricao: '', arquivoTxt: '' },
+  origSnap: '',
+  dirty: false,
+  recents: [],
+  snippets: [],
+  settings: {
+    colorTheme: 'dracula', activityBarVisible: true, sideBarVisible: true, sideBarWidth: 268,
+    statusBarVisible: true, breadcrumbsEnabled: true, fontFamily: 'Cascadia Code', fontSize: 14,
+    lineNumbers: 'on', renderLineHighlight: true, renderWhitespace: 'none', guidesIndentation: true,
+    rulerColumn: 0, minimapEnabled: true, minimapAutohide: 'mouseover', minimapSize: 'fill',
+    tabSize: 2, insertSpaces: true, wordWrap: true, autoClosingBrackets: true, autoClosingQuotes: true,
+    autoSurround: true, autoIndent: true, quickSuggestions: true, cursorStyle: 'line',
+    mouseWheelZoom: true, trimTrailingWhitespace: false, autoSave: 'afterDelay', autoSaveDelayMs: 1000
+  },
+  settingsJson: '{}',
+  operatorName: '',
+  operatorUser: '',
+  ovl3Active: false,
+  activeView: 'explorer',
+  activeTab: 'doc',
+  bottomPanelOpen: false,
+  bottomTab: 'txt',
+  auxBarOpen: false,
+  crudSnipId: 0,
+  syncingUI: false,
+  saving: false,
+  autoSaveTimer: null,
+  draftTimer: null,
+  logs: []
+};
+
+let monacoApi = null;
+let docEditor = null;
+let jsonEditor = null;
+let usingFallback = false;
+
+/* ============================================================================
+   API LOOPBACK DELPHI (AUTENTICADA POR X-Dest-Token)
+   ============================================================================ */
+async function apiCall(path, method = 'GET', payload = null) {
+  const opts = {
+    method,
+    headers: { 'X-Dest-Token': SESSION_TOKEN }
+  };
+  if (payload !== null) {
+    opts.headers['Content-Type'] = 'application/json; charset=utf-8';
+    opts.body = JSON.stringify(payload);
+  }
+  const resp = await fetch(path, opts);
+  const data = await resp.json();
+  if (!resp.ok || data.ok === false) {
+    throw new Error(data.error || ('Erro HTTP ' + resp.status));
+  }
+  return data;
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function showToast(msg, kind = 'info') {
+  const wrap = $('toastWrap');
+  const el = document.createElement('div');
+  el.className = 'vsc-toast ' + kind;
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.2s'; setTimeout(() => el.remove(), 220); }, 2800);
+}
+
+function addLog(msg, cls = 'log-info') {
+  const ts = new Date().toTimeString().slice(0, 8);
+  state.logs.unshift({ time: ts, cls, msg });
+  if (state.logs.length > 50) state.logs.pop();
+  $('outputLogList').innerHTML = state.logs.map(l =>
+    `<div class="log-row"><span class="log-time">[${l.time}]</span><span class="${l.cls}">${escapeHtml(l.msg)}</span></div>`
+  ).join('');
+}
+
+/* ============================================================================
+   GET / SET TEXTO DO EDITOR (MONACO OU FALLBACK)
+   ============================================================================ */
+function getEditorText() {
+  if (docEditor) return docEditor.getValue();
+  return $('fallbackEditor').value;
+}
+
+function setEditorText(text, preserveUndo = false) {
+  state.syncingUI = true;
+  try {
+    if (docEditor) {
+      if (preserveUndo) {
+        const model = docEditor.getModel();
+        docEditor.executeEdits('letras-set', [{ range: model.getFullModelRange(), text: text || '' }]);
+      } else {
+        docEditor.setValue(text || '');
+      }
+    } else {
+      $('fallbackEditor').value = text || '';
+    }
+  } finally {
+    state.syncingUI = false;
+  }
+}
+
+function insertTextAtCursor(text) {
+  switchEditorTab('doc');
+  if (docEditor) {
+    const sel = docEditor.getSelection();
+    docEditor.executeEdits('letras-snippet', [{
+      range: sel,
+      text: text,
+      forceMoveMarkers: true
+    }]);
+    docEditor.focus();
+  } else {
+    const ta = $('fallbackEditor');
+    const s = ta.selectionStart, e = ta.selectionEnd;
+    ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
+    ta.focus();
+    ta.setSelectionRange(s + text.length, s + text.length);
+    onDocumentEdited();
+  }
+}
+
+function focusEditor() {
+  if (state.activeTab === 'json' && jsonEditor) jsonEditor.focus();
+  else if (docEditor) docEditor.focus();
+  else if (usingFallback) $('fallbackEditor').focus();
+}
+
+function triggerMonacoAction(actionId) {
+  switchEditorTab('doc');
+  if (docEditor) {
+    docEditor.focus();
+    docEditor.trigger('letras-ui', actionId, null);
+  }
+}
+
+function openCommandPalette() {
+  switchEditorTab('doc');
+  if (docEditor) {
+    docEditor.focus();
+    docEditor.trigger('letras-ui', 'editor.action.quickCommand', null);
+  }
+}
+
+/* ============================================================================
+   INICIALIZAÇÃO DO MONACO EDITOR OFFLINE (/monaco/vs)
+   ============================================================================ */
+function loadMonacoOffline() {
+  return new Promise((resolve) => {
+    if (!MONACO_OK) { resolve(null); return; }
+    window.MonacoEnvironment = { baseUrl: window.location.origin + '/monaco/' };
+    const script = document.createElement('script');
+    script.src = '/monaco/vs/loader.js';
+    script.onload = () => {
+      try {
+        window.require.config({ paths: { vs: '/monaco/vs' } });
+        window.require(['vs/editor/editor.main'], () => {
+          resolve(window.monaco || null);
+        }, () => resolve(null));
+      } catch (e) {
+        resolve(null);
+      }
+    };
+    script.onerror = () => resolve(null);
+    document.head.appendChild(script);
+  });
+}
+
+function registerMonacoLanguageAndThemes(monaco) {
+  monaco.languages.register({ id: 'destaques-culto' });
+
+  monaco.languages.setMonarchTokensProvider('destaques-culto', {
+    tokenizer: {
+      root: [
+        [/^#{1,3}\s+.*$/, 'dest.section'],
+        [/^-{3,}.*-{3,}\s*$/, 'dest.divider'],
+        [/^--\s+.+\s+--\s*$/, 'dest.divider'],
+        [/^\s*INTERVALO:?\s*$/i, 'dest.interval'],
+        [/^\s*(?:FOI|É)\s+RODADO.*$/i, 'dest.interval'],
+        [/^\s*>\s.*$/, 'dest.quote'],
+        [/^\s*--\s/, 'dest.bullet'],
+        [/^\s*-\s/, 'dest.bullet'],
+        [/\b(?:Pr\.|Ir\.|Irmã|Irmãos)\s+[A-ZÀ-Ú][a-zà-ú.]+(?:\s+[A-ZÀ-Ú][a-zà-ú.]+)?/, 'dest.speaker'],
+        [/\b(?:[123I]{1,3}\s+)?(?:Aos\s+|São\s+)?(?:Gênesis|Êxodo|Salmos?|Isaías|Mateus|Marcos|Lucas|João|Atos|Romanos|Coríntios|Gálatas|Efésios|Hebreus|Timóteo|Apocalipse)\s+\d+(?::\d+(?:-\d+)?)?/, 'dest.bible'],
+        [/\b\d{2}:\d{2}(?::\d{2})?\b/, 'dest.time'],
+        [/\*\*[^*\n]+\*\*/, 'dest.bold'],
+        [/\*[^*\n]+\*/, 'dest.italic'],
+        [/\.\.\./, 'dest.placeholder']
+      ]
+    }
+  });
+
+  // Registra os 5 temas oficiais sincronizados com uVSCodeThemeConfig.pas
+  Object.values(THEMES).forEach(t => {
+    monaco.editor.defineTheme(t.monacoId, {
+      base: t.base,
+      inherit: true,
+      rules: [
+        { token: 'dest.section', foreground: t.tokens.section, fontStyle: 'bold' },
+        { token: 'dest.divider', foreground: t.tokens.divider, fontStyle: 'bold' },
+        { token: 'dest.interval', foreground: t.tokens.interval, fontStyle: 'bold' },
+        { token: 'dest.quote', foreground: t.tokens.quote, fontStyle: 'italic' },
+        { token: 'dest.bullet', foreground: t.tokens.bullet, fontStyle: 'bold' },
+        { token: 'dest.speaker', foreground: t.tokens.speaker, fontStyle: 'bold' },
+        { token: 'dest.bible', foreground: t.tokens.bible, fontStyle: 'underline' },
+        { token: 'dest.time', foreground: t.tokens.time },
+        { token: 'dest.bold', foreground: t.tokens.bold, fontStyle: 'bold' },
+        { token: 'dest.italic', foreground: t.tokens.italic, fontStyle: 'italic' },
+        { token: 'dest.placeholder', foreground: t.tokens.placeholder, fontStyle: 'bold' }
+      ],
+      colors: t.monacoColors
+    });
+  });
+
+  // Provider IntelliSense: Snippets do Firebird + Palavras do Título/Pregador/Documento
+  monaco.languages.registerCompletionItemProvider('destaques-culto', {
+    provideCompletionItems: (model, position) => {
+      const word = model.getWordUntilPosition(position);
+      const range = {
+        startLineNumber: position.lineNumber,
+        endLineNumber: position.lineNumber,
+        startColumn: word.startColumn,
+        endColumn: word.endColumn
+      };
+      const suggestions = [];
+
+      // 1. Snippets de Culto (SNIPPETS_CULTOS)
+      state.snippets.forEach(s => {
+        const trigger = (s.prefixo || s.titulo || '').trim();
+        if (!trigger || !s.conteudo) return;
+        suggestions.push({
+          label: { label: trigger, description: 'SNIPPET: ' + s.titulo },
+          kind: monaco.languages.CompletionItemKind.Snippet,
+          detail: 'Snippet de Culto — ' + s.titulo,
+          documentation: s.conteudo.slice(0, 600),
+          insertText: s.conteudo,
+          filterText: trigger + ' ' + s.titulo,
+          sortText: '0_' + trigger,
+          range
+        });
+      });
+
+      // 2. Palavras do Título, Pregador e Texto Atual
+      const pool = new Set();
+      const src = (state.doc.titulo + ' ' + state.doc.pregador + ' ' + model.getValue());
+      const curLow = (word.word || '').toLowerCase();
+      const matches = src.match(/[A-Za-zÀ-ú0-9_]{3,}/g) || [];
+      for (let i = 0; i < matches.length && pool.size < 160; i++) {
+        const w = matches[i];
+        if (w.toLowerCase() !== curLow) pool.add(w);
+      }
+      pool.forEach(w => {
+        suggestions.push({
+          label: w,
+          kind: monaco.languages.CompletionItemKind.Text,
+          detail: 'palavra do destaque',
+          insertText: w,
+          sortText: '1_' + w,
+          range
+        });
+      });
+
+      return { suggestions };
+    }
+  });
+}
+
+function registerCustomMonacoActions(monaco, editor) {
+  const KM = monaco.KeyMod;
+  const KC = monaco.KeyCode;
+
+  editor.addAction({
+    id: 'letras.save',
+    label: 'Letras Utility: Salvar Destaque e Gerar TXT',
+    keybindings: [KM.CtrlCmd | KC.KeyS],
+    run: () => saveDocument(true)
+  });
+
+  editor.addAction({
+    id: 'letras.newDoc',
+    label: 'Letras Utility: Novo Destaque do Culto',
+    keybindings: [KC.F2],
+    run: () => createNewDocument()
+  });
+
+  editor.addAction({
+    id: 'letras.lowerThird',
+    label: 'Broadcast: Alternar Lower-Third (Overlay 3 vMix)',
+    run: () => toggleLowerThird()
+  });
+
+  editor.addAction({
+    id: 'letras.bold',
+    label: 'Formatar: Negrito Markdown (**texto**)',
+    keybindings: [KM.CtrlCmd | KC.KeyB],
+    run: () => wrapMonacoSelection('**', '**')
+  });
+
+  editor.addAction({
+    id: 'letras.italic',
+    label: 'Formatar: Itálico Markdown (*texto*)',
+    keybindings: [KM.CtrlCmd | KC.KeyI],
+    run: () => wrapMonacoSelection('*', '*')
+  });
+
+  editor.addAction({
+    id: 'letras.quote',
+    label: 'Formatar: Alternar Citação (> )',
+    keybindings: [KM.CtrlCmd | KM.Shift | KC.KeyQ],
+    run: () => toggleMonacoLinePrefix('> ')
+  });
+
+  editor.addAction({
+    id: 'letras.header',
+    label: 'Formatar: Alternar Cabeçalho de Seção (## )',
+    keybindings: [KM.CtrlCmd | KM.Shift | KC.KeyH],
+    run: () => toggleMonacoLinePrefix('## ')
+  });
+
+  editor.addAction({
+    id: 'letras.divider',
+    label: 'Inserir: Separador ---- DESTAQUES ----',
+    run: () => insertTextAtCursor('---- DESTAQUES ----\n')
+  });
+
+  editor.addAction({
+    id: 'letras.wordWrap',
+    label: 'Exibir: Alternar Quebra de Linha (Word Wrap)',
+    keybindings: [KM.Alt | KC.KeyZ],
+    run: () => toggleWordWrap()
+  });
+
+  editor.addAction({
+    id: 'letras.minimap',
+    label: 'Exibir: Alternar Minimapa',
+    run: () => toggleMinimap()
+  });
+
+  editor.addAction({
+    id: 'letras.bottomPanel',
+    label: 'Exibir: Alternar Painel Inferior (Prévia TXT / Lower-Third)',
+    keybindings: [KM.CtrlCmd | KC.KeyJ],
+    run: () => toggleBottomPanel()
+  });
+
+  editor.addAction({
+    id: 'letras.toggleSideBar',
+    label: 'Exibir: Alternar Barra Lateral Primária',
+    keybindings: [KM.CtrlCmd | KM.Shift | KC.KeyE],
+    run: () => toggleSideBar()
+  });
+
+  editor.addAction({
+    id: 'letras.sortAsc',
+    label: 'Linhas: Ordenar Alfabeticamente (A-Z)',
+    keybindings: [KC.F9],
+    run: () => sortMonacoLines(false)
+  });
+
+  editor.addAction({
+    id: 'letras.sortDesc',
+    label: 'Linhas: Ordenar Reverso (Z-A)',
+    keybindings: [KM.CtrlCmd | KC.F9],
+    run: () => sortMonacoLines(true)
+  });
+
+  editor.addAction({
+    id: 'letras.trim',
+    label: 'Linhas: Remover Espaços no Fim (Trim)',
+    keybindings: [KM.CtrlCmd | KM.Shift | KC.KeyT],
+    run: () => editor.trigger('letras', 'editor.action.trimTrailingWhitespace', null)
+  });
+
+  editor.addAction({
+    id: 'letras.dedup',
+    label: 'Linhas: Remover Linhas Duplicadas',
+    run: () => deduplicateMonacoLines()
+  });
+
+  editor.addAction({
+    id: 'letras.upper',
+    label: 'Transformar: MAIÚSCULAS',
+    keybindings: [KM.CtrlCmd | KM.Shift | KC.KeyU],
+    run: () => editor.trigger('letras', 'editor.action.transformToUppercase', null)
+  });
+
+  editor.addAction({
+    id: 'letras.lower',
+    label: 'Transformar: minúsculas',
+    keybindings: [KM.CtrlCmd | KM.Shift | KC.KeyY],
+    run: () => editor.trigger('letras', 'editor.action.transformToLowercase', null)
+  });
+
+  editor.addAction({
+    id: 'letras.incVal',
+    label: 'Valor: Incrementar Número ou Dia da Semana (+1)',
+    keybindings: [KM.CtrlCmd | KM.Alt | KC.UpArrow],
+    run: () => stepValueAtCursor(1)
+  });
+
+  editor.addAction({
+    id: 'letras.decVal',
+    label: 'Valor: Decrementar Número ou Dia da Semana (-1)',
+    keybindings: [KM.CtrlCmd | KM.Alt | KC.DownArrow],
+    run: () => stepValueAtCursor(-1)
+  });
+
+  editor.addAction({
+    id: 'letras.cycleTheme',
+    label: 'Tema: Alternar Tema de Cores VS Code',
+    run: () => cycleTheme()
+  });
+
+  editor.addAction({
+    id: 'letras.snippetsCrud',
+    label: 'Snippets: Gerenciar Snippets de Culto...',
+    run: () => openSnippetsCrud()
+  });
+
+  editor.addAction({
+    id: 'letras.settingsJson',
+    label: 'Preferências: Abrir settings.json',
+    run: () => switchEditorTab('json')
+  });
+
+  editor.addAction({
+    id: 'letras.openFolder',
+    label: 'Arquivo: Abrir Pasta DESTAQUES no Explorer',
+    run: () => openDestaquesFolder()
+  });
+
+  // Auto-continua listas ("- ", " -- ", "> ", "1. ") ao pressionar Enter
+  editor.onKeyDown(e => {
+    if (e.keyCode === KC.Enter && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      // Verifica se suggest widget está aberto (deixa o Monaco aceitar o item)
+      const suggestOpen = document.querySelector('.suggest-widget.visible');
+      if (suggestOpen) return;
+      const sel = editor.getSelection();
+      if (!sel || !sel.isEmpty()) return;
+      const model = editor.getModel();
+      const lineText = model.getLineContent(sel.startLineNumber);
+      const beforeCursor = lineText.slice(0, sel.startColumn - 1);
+      const mBullet = beforeCursor.match(/^(\s*(?:--|[-*>])\s+)/);
+      const mNum = beforeCursor.match(/^(\s*)(\d+)\.\s+/);
+      if (mBullet && beforeCursor.trim().length > 2) {
+        e.preventDefault();
+        e.stopPropagation();
+        editor.executeEdits('letras-list', [{ range: sel, text: '\n' + mBullet[1], forceMoveMarkers: true }]);
+      } else if (mNum && beforeCursor.trim().length > (mNum[2].length + 1)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const nextPrefix = mNum[1] + (parseInt(mNum[2], 10) + 1) + '. ';
+        editor.executeEdits('letras-list', [{ range: sel, text: '\n' + nextPrefix, forceMoveMarkers: true }]);
+      }
+    }
+  });
+}
+
+function wrapMonacoSelection(open, close) {
+  if (!docEditor) return;
+  const model = docEditor.getModel();
+  const selections = docEditor.getSelections() || [];
+  const edits = selections.map(sel => {
+    const txt = model.getValueInRange(sel) || 'texto';
+    if (txt.startsWith(open) && txt.endsWith(close) && txt.length >= open.length + close.length) {
+      return { range: sel, text: txt.slice(open.length, txt.length - close.length), forceMoveMarkers: true };
+    }
+    return { range: sel, text: open + txt + close, forceMoveMarkers: true };
+  });
+  docEditor.executeEdits('letras-wrap', edits);
+  docEditor.focus();
+}
+
+function toggleMonacoLinePrefix(prefix) {
+  if (!docEditor) return;
+  const model = docEditor.getModel();
+  const sel = docEditor.getSelection();
+  const edits = [];
+  for (let ln = sel.startLineNumber; ln <= sel.endLineNumber; ln++) {
+    const content = model.getLineContent(ln);
+    const fullRange = new monacoApi.Range(ln, 1, ln, content.length + 1);
+    const next = content.startsWith(prefix) ? content.slice(prefix.length) : prefix + content;
+    edits.push({ range: fullRange, text: next });
+  }
+  docEditor.executeEdits('letras-prefix', edits);
+  docEditor.focus();
+}
+
+function sortMonacoLines(desc) {
+  if (!docEditor) return;
+  const model = docEditor.getModel();
+  const sel = docEditor.getSelection();
+  const startLn = sel.isEmpty() ? 1 : sel.startLineNumber;
+  const endLn = sel.isEmpty() ? model.getLineCount() : sel.endLineNumber;
+  const arr = [];
+  for (let i = startLn; i <= endLn; i++) arr.push(model.getLineContent(i));
+  arr.sort((a, b) => desc ? b.localeCompare(a, 'pt-BR') : a.localeCompare(b, 'pt-BR'));
+  const range = new monacoApi.Range(startLn, 1, endLn, model.getLineMaxColumn(endLn));
+  docEditor.executeEdits('letras-sort', [{ range, text: arr.join('\n') }]);
+  showToast(desc ? 'Linhas ordenadas Z-A.' : 'Linhas ordenadas A-Z.', 'info');
+}
+
+function deduplicateMonacoLines() {
+  if (!docEditor) return;
+  const model = docEditor.getModel();
+  const lines = model.getLinesContent();
+  const seen = new Set();
+  const out = [];
+  let removed = 0;
+  lines.forEach(l => {
+    const key = l.trim();
+    if (key !== '' && seen.has(key)) { removed++; return; }
+    if (key !== '') seen.add(key);
+    out.push(l);
+  });
+  docEditor.executeEdits('letras-dedup', [{ range: model.getFullModelRange(), text: out.join('\n') }]);
+  showToast(`${removed} linha(s) duplicada(s) removida(s).`, 'info');
+}
+
+function stepValueAtCursor(delta) {
+  if (!docEditor) return;
+  const model = docEditor.getModel();
+  const pos = docEditor.getPosition();
+  const word = model.getWordAtPosition(pos);
+  if (!word) return;
+  const dias = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  let replacement = null;
+  if (/^\d+$/.test(word.word)) {
+    const n = Math.max(0, parseInt(word.word, 10) + delta);
+    replacement = word.word.length > 1 && word.word.startsWith('0') ? String(n).padStart(word.word.length, '0') : String(n);
+  } else {
+    const idx = dias.indexOf(word.word.toLowerCase());
+    if (idx >= 0) replacement = dias[(idx + delta + dias.length) % dias.length];
+  }
+  if (replacement !== null) {
+    const range = new monacoApi.Range(pos.lineNumber, word.startColumn, pos.lineNumber, word.endColumn);
+    docEditor.executeEdits('letras-step', [{ range, text: replacement }]);
+  }
+}
+
+/* ============================================================================
+   APLICAR TEMAS, CONFIGURAÇÕES E TELEMETRIA
+   ============================================================================ */
+function applyThemeToDOM(themeId) {
+  const t = THEMES[themeId] || THEMES.dracula;
+  const root = document.documentElement;
+  Object.entries(t.vars).forEach(([k, v]) => root.style.setProperty(k, v));
+  $('stTheme').textContent = t.shortName;
+  if (monacoApi) monacoApi.editor.setTheme(t.monacoId);
+}
+
+function applySettingsToEditorAndUI() {
+  const s = state.settings;
+  state.syncingUI = true;
+  try {
+    applyThemeToDOM(s.colorTheme);
+    document.documentElement.style.setProperty('--sidebar-width', Math.max(190, Math.min(460, s.sideBarWidth || 268)) + 'px');
+
+    $('setTheme').value = s.colorTheme || 'dracula';
+    $('setBreadcrumbs').checked = !!s.breadcrumbsEnabled;
+    $('setStatusBar').checked = !!s.statusBarVisible;
+    $('setActivityBar').checked = !!s.activityBarVisible;
+    $('setFontFamily').value = s.fontFamily || 'Cascadia Code';
+    if (!$('setFontFamily').value) $('setFontFamily').value = 'Consolas';
+    $('setFontSize').value = s.fontSize || 14;
+    $('lblSetFontSize').textContent = (s.fontSize || 14) + 'px';
+    $('setTabSize').value = String(s.tabSize || 2);
+    $('setInsertSpaces').checked = !!s.insertSpaces;
+    $('setWordWrap').checked = !!s.wordWrap;
+    $('setLineNumbers').value = s.lineNumbers || 'on';
+    $('setLineHighlight').checked = !!s.renderLineHighlight;
+    $('setIndentGuides').checked = !!s.guidesIndentation;
+    $('setWhitespace').value = s.renderWhitespace || 'none';
+    $('setRuler').value = String(s.rulerColumn || 0);
+    $('setCursorStyle').value = s.cursorStyle || 'line';
+    $('setMinimap').checked = !!s.minimapEnabled;
+    $('setMinimapAuto').value = s.minimapAutohide || 'mouseover';
+    $('setMinimapSize').value = s.minimapSize || 'fill';
+    $('setAutoBrackets').checked = !!s.autoClosingBrackets;
+    $('setAutoQuotes').checked = !!s.autoClosingQuotes;
+    $('setAutoSurround').checked = !!s.autoSurround;
+    $('setAutoIndent').checked = !!s.autoIndent;
+    $('setQuickSuggest').checked = !!s.quickSuggestions;
+    $('setWheelZoom').checked = !!s.mouseWheelZoom;
+    $('setTrimOnSave').checked = !!s.trimTrailingWhitespace;
+    $('setAutoSave').value = s.autoSave || 'afterDelay';
+    $('setAutoSaveDelay').value = s.autoSaveDelayMs || 1000;
+
+    $('activityBar').classList.toggle('hidden', !s.activityBarVisible);
+    $('statusBar').classList.toggle('hidden', !s.statusBarVisible);
+    $('breadcrumbsBar').classList.toggle('hidden', !s.breadcrumbsEnabled || state.activeTab !== 'doc');
+    $('btnTabWrap').classList.toggle('on', !!s.wordWrap);
+    $('btnTabMinimap').classList.toggle('on', !!s.minimapEnabled);
+    $('stWrap').textContent = s.wordWrap ? 'Wrap: On' : 'Wrap: Off';
+    $('stMinimap').textContent = s.minimapEnabled ? 'Minimap: On' : 'Minimap: Off';
+    $('stSpaces').textContent = (s.insertSpaces ? 'Spaces: ' : 'Tab Size: ') + (s.tabSize || 2);
+
+    applyPanelsVisibility();
+
+    if (docEditor) {
+      docEditor.updateOptions({
+        fontFamily: `'${s.fontFamily}', 'Cascadia Code', 'Consolas', monospace`,
+        fontSize: s.fontSize || 14,
+        wordWrap: s.wordWrap ? 'on' : 'off',
+        lineNumbers: s.lineNumbers || 'on',
+        renderLineHighlight: s.renderLineHighlight ? 'all' : 'none',
+        guides: { indentation: !!s.guidesIndentation },
+        renderWhitespace: s.renderWhitespace || 'none',
+        rulers: s.rulerColumn > 0 ? [s.rulerColumn] : [],
+        cursorStyle: s.cursorStyle || 'line',
+        minimap: {
+          enabled: !!s.minimapEnabled,
+          autohide: s.minimapAutohide === 'mouseover',
+          size: s.minimapSize || 'fill'
+        },
+        autoClosingBrackets: s.autoClosingBrackets ? 'always' : 'never',
+        autoClosingQuotes: s.autoClosingQuotes ? 'always' : 'never',
+        autoSurround: s.autoSurround ? 'languageDefined' : 'never',
+        autoIndent: s.autoIndent ? 'full' : 'none',
+        quickSuggestions: !!s.quickSuggestions,
+        mouseWheelZoom: !!s.mouseWheelZoom
+      });
+      const model = docEditor.getModel();
+      if (model) model.updateOptions({ tabSize: s.tabSize || 2, insertSpaces: !!s.insertSpaces });
+      docEditor.layout();
+    }
+
+    if (jsonEditor) {
+      jsonEditor.updateOptions({
+        fontFamily: `'${s.fontFamily}', 'Consolas', monospace`,
+        fontSize: Math.max(12, Math.min(18, s.fontSize || 13))
+      });
+      if (state.activeTab === 'json') jsonEditor.setValue(state.settingsJson || '{}');
+      jsonEditor.layout();
+    }
+  } finally {
+    state.syncingUI = false;
+  }
+}
+
+async function persistSettingsToDelphi(extraPatch = null) {
+  if (extraPatch) Object.assign(state.settings, extraPatch);
+  applySettingsToEditorAndUI();
+  try {
+    const res = await apiCall('/api/settings/save', 'POST', { settings: state.settings });
+    state.settings = res.settings;
+    state.settingsJson = res.settingsJson;
+    if (jsonEditor && state.activeTab === 'json') jsonEditor.setValue(state.settingsJson);
+  } catch (e) {
+    showToast('Erro ao salvar configurações: ' + e.message, 'error');
+  }
+}
+
+function onSettingsControlChanged() {
+  if (state.syncingUI) return;
+  persistSettingsToDelphi({
+    colorTheme: $('setTheme').value,
+    breadcrumbsEnabled: $('setBreadcrumbs').checked,
+    statusBarVisible: $('setStatusBar').checked,
+    activityBarVisible: $('setActivityBar').checked,
+    fontFamily: $('setFontFamily').value,
+    fontSize: parseInt($('setFontSize').value, 10) || 14,
+    tabSize: parseInt($('setTabSize').value, 10) || 2,
+    insertSpaces: $('setInsertSpaces').checked,
+    wordWrap: $('setWordWrap').checked,
+    lineNumbers: $('setLineNumbers').value,
+    renderLineHighlight: $('setLineHighlight').checked,
+    guidesIndentation: $('setIndentGuides').checked,
+    renderWhitespace: $('setWhitespace').value,
+    rulerColumn: parseInt($('setRuler').value, 10) || 0,
+    cursorStyle: $('setCursorStyle').value,
+    minimapEnabled: $('setMinimap').checked,
+    minimapAutohide: $('setMinimapAuto').value,
+    minimapSize: $('setMinimapSize').value,
+    autoClosingBrackets: $('setAutoBrackets').checked,
+    autoClosingQuotes: $('setAutoQuotes').checked,
+    autoSurround: $('setAutoSurround').checked,
+    autoIndent: $('setAutoIndent').checked,
+    quickSuggestions: $('setQuickSuggest').checked,
+    mouseWheelZoom: $('setWheelZoom').checked,
+    trimTrailingWhitespace: $('setTrimOnSave').checked,
+    autoSave: $('setAutoSave').value,
+    autoSaveDelayMs: Math.max(300, Math.min(15000, parseInt($('setAutoSaveDelay').value, 10) || 1000))
+  });
+}
+
+async function applyJsonSettings() {
+  if (!jsonEditor) return;
+  try {
+    const res = await apiCall('/api/settings/save', 'POST', { json: jsonEditor.getValue() });
+    state.settings = res.settings;
+    state.settingsJson = res.settingsJson;
+    applySettingsToEditorAndUI();
+    showToast('settings.json aplicado e salvo no LetrasConfig.ini!', 'success');
+    addLog('Configurações JSON aplicadas e salvas.', 'log-ok');
+  } catch (e) {
+    showToast(e.message, 'warn');
+  }
+}
+
+async function resetSettings() {
+  try {
+    const res = await apiCall('/api/settings/reset', 'POST', {});
+    state.settings = res.settings;
+    state.settingsJson = res.settingsJson;
+    applySettingsToEditorAndUI();
+    if (jsonEditor) jsonEditor.setValue(state.settingsJson);
+    showToast('Configurações restauradas para o padrão Dracula.', 'info');
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
+}
+
+function cycleTheme() {
+  const keys = Object.keys(THEMES);
+  const next = keys[(keys.indexOf(state.settings.colorTheme) + 1) % keys.length];
+  persistSettingsToDelphi({ colorTheme: next });
+  showToast('Tema alterado: ' + THEMES[next].name);
+}
+
+function toggleWordWrap() { persistSettingsToDelphi({ wordWrap: !state.settings.wordWrap }); }
+function toggleMinimap() { persistSettingsToDelphi({ minimapEnabled: !state.settings.minimapEnabled }); }
+function toggleTabSize() { persistSettingsToDelphi({ tabSize: state.settings.tabSize === 2 ? 4 : 2 }); }
+
+/* ============================================================================
+   PAINÉIS, ABAS, SIDEBAR & RESIZE
+   ============================================================================ */
+function applyPanelsVisibility() {
+  const sideOpen = !!state.settings.sideBarVisible;
+  $('primarySideBar').classList.toggle('hidden', !sideOpen);
+  $('sashPrimary').classList.toggle('hidden', !sideOpen);
+  $('btnTogPrimary').classList.toggle('active', sideOpen);
+
+  $('bottomPanel').classList.toggle('hidden', !state.bottomPanelOpen);
+  $('sashPanel').classList.toggle('hidden', !state.bottomPanelOpen);
+  $('btnTogPanel').classList.toggle('active', state.bottomPanelOpen);
+
+  $('auxSideBar').classList.toggle('hidden', !state.auxBarOpen);
+  $('sashAux').classList.toggle('hidden', !state.auxBarOpen);
+  $('btnTogAux').classList.toggle('active', state.auxBarOpen);
+
+  document.querySelectorAll('.act-item[data-view]').forEach(el => {
+    el.classList.toggle('active', sideOpen && el.dataset.view === state.activeView);
+  });
+
+  requestAnimationFrame(() => {
+    if (docEditor) docEditor.layout();
+    if (jsonEditor) jsonEditor.layout();
+  });
+}
+
+function selectActivityView(view) {
+  if (state.activeView === view && state.settings.sideBarVisible) {
+    state.settings.sideBarVisible = false;
+  } else {
+    state.activeView = view;
+    state.settings.sideBarVisible = true;
+  }
+  const titles = {
+    explorer: 'EXPLORER: DESTAQUES',
+    search: 'BUSCAR & SUBSTITUIR',
+    snippets: 'SNIPPETS DE CULTO',
+    outline: 'OUTLINE (SEÇÕES)',
+    settings: 'CONFIGURAÇÕES VS CODE'
+  };
+  $('sideHeaderTitle').textContent = titles[view] || 'EXPLORER';
+  document.querySelectorAll('.side-view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
+  persistSettingsToDelphi({ sideBarVisible: state.settings.sideBarVisible });
+  if (state.settings.sideBarVisible && view === 'search') setTimeout(() => $('sideFindInput').focus(), 20);
+}
+
+function toggleSideBar() { persistSettingsToDelphi({ sideBarVisible: !state.settings.sideBarVisible }); }
+function toggleBottomPanel() { state.bottomPanelOpen = !state.bottomPanelOpen; applyPanelsVisibility(); if (state.bottomPanelOpen) updateTxtPreview(); }
+function toggleAuxBar() { state.auxBarOpen = !state.auxBarOpen; applyPanelsVisibility(); }
+function toggleSection(hdr) { hdr.parentElement.classList.toggle('collapsed'); }
+
+function switchBottomTab(tab) {
+  state.bottomTab = tab;
+  document.querySelectorAll('.panel-tab').forEach(b => b.classList.toggle('active', b.dataset.ptab === tab));
+  document.querySelectorAll('.panel-pane').forEach(p => p.classList.toggle('active', p.id === 'ppane-' + tab));
+  if (tab === 'txt') updateTxtPreview();
+}
+
+function openShortcutsPanel() {
+  state.bottomPanelOpen = true;
+  applyPanelsVisibility();
+  switchBottomTab('keys');
+}
+
+function switchEditorTab(tab) {
+  state.activeTab = tab;
+  $('tabDoc').classList.toggle('active', tab === 'doc');
+  $('tabJson').classList.toggle('active', tab === 'json');
+  $('monacoDocHost').classList.toggle('hidden', tab !== 'doc');
+  $('paneJson').classList.toggle('active', tab === 'json');
+  $('breadcrumbsBar').classList.toggle('hidden', tab !== 'doc' || !state.settings.breadcrumbsEnabled);
+  if (tab === 'json' && jsonEditor) {
+    jsonEditor.setValue(state.settingsJson || '{}');
+    jsonEditor.layout();
+    jsonEditor.focus();
+  } else if (docEditor) {
+    docEditor.layout();
+    docEditor.focus();
+  }
+}
+
+/* ============================================================================
+   GESTÃO DO DOCUMENTO, DRAFT SYNC, AUTO SAVE & FIREBIRD
+   ============================================================================ */
+function makeSnapshot() {
+  return JSON.stringify({
+    t: state.doc.titulo, p: state.doc.pregador, d: state.doc.dataCulto, x: getEditorText()
+  });
+}
+
+function hydrateDocument(docObj) {
+  state.doc = {
+    id: docObj.id || 0,
+    isNew: !!docObj.isNew,
+    titulo: docObj.titulo || '',
+    pregador: docObj.pregador || '',
+    dataCulto: docObj.dataCulto || new Date().toISOString().slice(0, 10),
+    descricao: docObj.descricao || '',
+    arquivoTxt: docObj.arquivoTxt || ''
+  };
+  $('inpTitulo').value = state.doc.titulo;
+  $('inpPregador').value = state.doc.pregador;
+  $('inpDataCulto').value = state.doc.dataCulto;
+  setEditorText(state.doc.descricao, false);
+
+  state.origSnap = makeSnapshot();
+  state.dirty = false;
+  clearTimeout(state.autoSaveTimer);
+  updateHeaderAndBreadcrumbs();
+  updateTelemetryAndOutline();
+  updateTxtPreview();
+  updateLowerThirdUI();
+  renderRecentDocs();
+
+  $('tabDoc').classList.remove('dirty');
+  $('stSaveMsg').className = 'status-item';
+  $('stSaveMsg').textContent = state.doc.arquivoTxt
+    ? ('Arquivo: ' + state.doc.arquivoTxt)
+    : (state.doc.id > 0 ? ('Registro #' + state.doc.id + ' carregado.') : 'Novo registro em edição (não salvo)');
+}
+
+function updateHeaderAndBreadcrumbs() {
+  const tit = (state.doc.titulo || 'Novo Destaque').trim();
+  const preg = (state.doc.pregador || 'Sem pregador').trim();
+  $('ccTitle').textContent = 'DestaquesCad — ' + tit;
+  $('tabDocName').textContent = (state.doc.arquivoTxt || (tit.replace(/[\\/:*?"<>|]/g, '_') + '.txt'));
+  $('bcTitulo').textContent = tit;
+  $('bcPregador').textContent = preg;
+}
+
+function onMetaInput(field, val) {
+  state.doc[field] = val;
+  updateHeaderAndBreadcrumbs();
+  updateLowerThirdUI();
+  if (state.bottomPanelOpen && state.bottomTab === 'txt') updateTxtPreview();
+  onDocumentEdited();
+}
+
+function onDocumentEdited() {
+  if (state.syncingUI) return;
+  state.doc.descricao = getEditorText();
+  const isDirtyNow = makeSnapshot() !== state.origSnap;
+  state.dirty = isDirtyNow;
+  $('tabDoc').classList.toggle('dirty', state.dirty);
+
+  if (state.dirty) {
+    $('stSaveMsg').className = 'status-item accent-orange';
+    $('stSaveMsg').textContent = state.settings.autoSave === 'afterDelay'
+      ? '● Modificado (Auto Save ativo...)'
+      : '● Não salvo (Ctrl+S para salvar)';
+  } else {
+    $('stSaveMsg').className = 'status-item';
+    $('stSaveMsg').textContent = 'Sem alterações pendentes.';
+  }
+
+  scheduleDraftSync();
+
+  clearTimeout(state.autoSaveTimer);
+  if (state.dirty && state.settings.autoSave === 'afterDelay') {
+    state.autoSaveTimer = setTimeout(() => {
+      if (state.dirty && state.doc.titulo.trim() && !state.saving) {
+        saveDocument(false, true);
+      }
+    }, Math.max(300, state.settings.autoSaveDelayMs || 1000));
+  }
+}
+
+function scheduleDraftSync(immediate = false) {
+  clearTimeout(state.draftTimer);
+  const run = () => {
+    apiCall('/api/destaque/draft', 'POST', {
+      inst: INST_ID,
+      id: state.doc.id,
+      dirty: state.dirty,
+      titulo: state.doc.titulo,
+      pregador: state.doc.pregador,
+      dataCulto: state.doc.dataCulto,
+      descricao: getEditorText(),
+      arquivoTxt: state.doc.arquivoTxt
+    }).catch(() => {});
+  };
+  if (immediate) run();
+  else state.draftTimer = setTimeout(run, 300);
+}
+
+async function saveDocument(showNotify = false, isAuto = false) {
+  if (state.saving) return false;
+  if (!state.doc.titulo.trim()) {
+    if (!isAuto) {
+      showToast('Informe o Título do Culto antes de salvar.', 'warn');
+      $('inpTitulo').focus();
+    }
+    return false;
+  }
+
+  state.saving = true;
+  clearTimeout(state.autoSaveTimer);
+  try {
+    const res = await apiCall('/api/destaque/save', 'POST', {
+      inst: INST_ID,
+      id: state.doc.id,
+      titulo: state.doc.titulo,
+      pregador: state.doc.pregador,
+      dataCulto: state.doc.dataCulto,
+      descricao: getEditorText(),
+      isAutoSave: isAuto
+    });
+    state.doc.id = res.id;
+    state.doc.isNew = false;
+    state.doc.arquivoTxt = res.arquivoTxt || state.doc.arquivoTxt;
+    if (Array.isArray(res.recents)) state.recents = res.recents;
+    state.origSnap = makeSnapshot();
+    state.dirty = false;
+    $('tabDoc').classList.remove('dirty');
+    $('stSaveMsg').className = 'status-item accent-green';
+    $('stSaveMsg').textContent = (isAuto ? 'Auto Save às ' : 'Salvo às ') + res.savedAt + ' · ' + state.doc.arquivoTxt;
+    updateHeaderAndBreadcrumbs();
+    renderRecentDocs();
+    updateTxtPreview();
+    addLog(`${isAuto ? '[AutoSave] ' : ''}Salvo (#${res.id}) -> ${state.doc.arquivoTxt}`, 'log-ok');
+    if (showNotify) showToast('Destaque salvo e TXT atualizado!', 'success');
+    return true;
+  } catch (e) {
+    $('stSaveMsg').className = 'status-item accent-orange';
+    $('stSaveMsg').textContent = 'Erro ao salvar!';
+    showToast('Erro ao salvar: ' + e.message, 'error');
+    addLog('Erro ao salvar: ' + e.message, 'log-warn');
+    return false;
+  } finally {
+    state.saving = false;
+  }
+}
+
+async function loadDocumentById(id) {
+  if (id === state.doc.id && !state.doc.isNew) return;
+  const doLoad = async () => {
+    try {
+      const res = await apiCall('/api/destaque/load', 'POST', { inst: INST_ID, id });
+      hydrateDocument(res.destaque);
+      addLog(`Destaque #${id} carregado ("${res.destaque.titulo}").`, 'log-info');
+      focusEditor();
+    } catch (e) {
+      showToast('Erro ao carregar destaque: ' + e.message, 'error');
+    }
+  };
+  if (state.dirty) {
+    openChoiceModal(
+      'Salvar Alterações antes de trocar?',
+      `Existem alterações não salvas em <strong>"${escapeHtml(state.doc.titulo || 'Sem título')}"</strong>.`,
+      [
+        { label: 'Salvar e Abrir', primary: true, fn: async () => { if (await saveDocument(false)) doLoad(); } },
+        { label: 'Descartar', fn: doLoad },
+        { label: 'Cancelar', fn: () => {} }
+      ]
+    );
+  } else {
+    doLoad();
+  }
+}
+
+async function createNewDocument() {
+  const doNew = async () => {
+    try {
+      const res = await apiCall('/api/destaque/new', 'POST', { inst: INST_ID });
+      hydrateDocument(res.destaque);
+      addLog('Novo destaque iniciado.', 'log-info');
+      $('inpTitulo').focus();
+      $('inpTitulo').select();
+    } catch (e) {
+      showToast(e.message, 'error');
+    }
+  };
+  if (state.dirty) {
+    openChoiceModal(
+      'Salvar Destaque atual?',
+      `Deseja salvar <strong>"${escapeHtml(state.doc.titulo || 'Sem título')}"</strong> antes de iniciar um novo destaque?`,
+      [
+        { label: 'Salvar e Novo', primary: true, fn: async () => { if (await saveDocument(false)) doNew(); } },
+        { label: 'Descartar', fn: doNew },
+        { label: 'Cancelar', fn: () => {} }
+      ]
+    );
+  } else {
+    doNew();
+  }
+}
+
+function requestCloseTab() {
+  if (!state.dirty) {
+    apiCall('/api/tab/close', 'POST', { inst: INST_ID, force: true }).catch(() => {});
+    return;
+  }
+  openChoiceModal(
+    'Salvar Alterações do Destaque?',
+    `Existem alterações não salvas em <strong>"${escapeHtml(state.doc.titulo || 'Sem título')}"</strong>. Deseja salvar antes de fechar a aba?`,
+    [
+      { label: 'Salvar e Fechar', primary: true, fn: async () => { if (await saveDocument(false)) apiCall('/api/tab/close', 'POST', { inst: INST_ID, force: true }).catch(() => {}); } },
+      { label: 'Descartar', fn: () => apiCall('/api/tab/close', 'POST', { inst: INST_ID, force: true }).catch(() => {}) },
+      { label: 'Cancelar', fn: () => {} }
+    ]
+  );
+}
+
+/* ============================================================================
+   TELEMETRIA, OUTLINE, RECENTES, BUSCA LATERAL, TXT & LOWER-THIRD
+   ============================================================================ */
+function updateTelemetryAndOutline() {
+  const txt = getEditorText();
+  const words = txt.trim() ? txt.trim().split(/\s+/).length : 0;
+  $('stWordCount').textContent = `${words} palavras | ${txt.length} chars`;
+
+  let curLine = 1, curCol = 1;
+  if (docEditor) {
+    const pos = docEditor.getPosition();
+    if (pos) { curLine = pos.lineNumber; curCol = pos.column; }
+    const sels = docEditor.getSelections() || [];
+    if (sels.length > 1) {
+      $('stMultiCursor').style.display = 'inline-flex';
+      $('stMultiCursor').textContent = `${sels.length} cursores ativos`;
+    } else {
+      $('stMultiCursor').style.display = 'none';
+    }
+  }
+  $('stLnCol').textContent = `Ln ${curLine}, Col ${curCol}`;
+
+  const lines = txt.split('\n');
+  const sections = [];
+  let curSec = 'Início';
+  lines.forEach((raw, idx) => {
+    const s = raw.trim();
+    if (!s) return;
+    if (/^#{1,3}\s+/.test(s) || /^-{3,}.*-{3,}$/.test(s) || /^-- .+ --$/.test(s) ||
+        /^INTERVALO:?$/i.test(s) || (s.length >= 4 && s.length <= 44 && s === s.toUpperCase() && !s.includes(':') && /[A-ZÀ-Ú]/.test(s))) {
+      const clean = s.replace(/^[#\- ]+|[ \-]+$/g, '').trim() || s;
+      sections.push({ line: idx + 1, label: clean });
+      if (idx + 1 <= curLine) curSec = clean;
+    }
+  });
+  $('bcSecao').textContent = curSec;
+
+  const html = sections.length
+    ? sections.map(sec => `
+        <div class="vsc-tree-item${sec.label === curSec ? ' active' : ''}" onclick="jumpToLine(${sec.line})">
+          <div class="tree-left">
+            <span style="color:var(--vsc-accent-primary);font-weight:800;">§</span>
+            <span class="tree-name">${escapeHtml(sec.label)}</span>
+          </div>
+          <span class="tree-line-num">Ln ${sec.line}</span>
+        </div>`).join('')
+    : '<div style="padding:8px 12px;font-size:11px;opacity:0.6;">Use ## Título ou ---- DESTAQUES ---- para criar seções.</div>';
+
+  $('explorerOutlineList').innerHTML = html;
+  $('outlineMainList').innerHTML = html;
+}
+
+function jumpToLine(lineNum) {
+  switchEditorTab('doc');
+  if (docEditor) {
+    docEditor.revealLineInCenter(lineNum);
+    docEditor.setPosition({ lineNumber: lineNum, column: 1 });
+    docEditor.focus();
+  }
+}
+
+function renderRecentDocs() {
+  const q = ($('recentFilterInput').value || '').toLowerCase().trim();
+  const list = state.recents.filter(d => !q || (d.titulo || '').toLowerCase().includes(q) || (d.pregador || '').toLowerCase().includes(q));
+  $('recentDocsList').innerHTML = list.map(d => `
+    <div class="vsc-tree-item${d.id === state.doc.id ? ' active' : ''}" onclick="loadDocumentById(${d.id})" title="${escapeHtml(d.arquivoTxt || d.titulo)}">
+      <div class="tree-left">
+        <span class="tab-file-badge txt">TXT</span>
+        <div style="min-width:0;">
+          <div class="tree-name">${escapeHtml(d.titulo || ('#' + d.id))}</div>
+          <div class="tree-sub">${escapeHtml(d.pregador || 'Sem pregador')}</div>
+        </div>
+      </div>
+    </div>`).join('') || '<div style="padding:10px 12px;opacity:0.6;font-size:11.5px;">Nenhum destaque encontrado.</div>';
+}
+
+function runSideSearch() {
+  const q = ($('sideFindInput').value || '').trim();
+  if (!q) {
+    $('sideSearchSummary').textContent = 'Digite para listar ocorrências';
+    $('sideSearchResults').innerHTML = '';
+    return;
+  }
+  const lines = getEditorText().split('\n');
+  const qLow = q.toLowerCase();
+  const hits = [];
+  lines.forEach((ln, idx) => {
+    if (ln.toLowerCase().includes(qLow)) hits.push({ line: idx + 1, text: ln.trim() });
+  });
+  $('sideSearchSummary').textContent = `${hits.length} linha(s) encontrada(s)`;
+  $('sideSearchResults').innerHTML = hits.map(h => `
+    <div class="vsc-tree-item" onclick="jumpToLine(${h.line})">
+      <div class="tree-left"><span class="tree-name" style="font-family:var(--font-code);font-size:11.5px;">${escapeHtml(h.text)}</span></div>
+      <span class="tree-line-num">Ln ${h.line}</span>
+    </div>`).join('');
+}
+
+function runSideReplaceAll() {
+  const q = $('sideFindInput').value;
+  if (!q) return;
+  const rep = $('sideReplaceInput').value;
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  const txt = getEditorText();
+  const count = (txt.match(re) || []).length;
+  if (!count) { showToast('Nenhuma ocorrência encontrada.', 'warn'); return; }
+  setEditorText(txt.replace(re, rep), true);
+  onDocumentEdited();
+  runSideSearch();
+  showToast(`${count} substituição(ões) aplicada(s) (Ctrl+Z desfaz).`, 'success');
+}
+
+function updateTxtPreview() {
+  const eq = '='.repeat(80);
+  const dash = '-'.repeat(80);
+  const dtFmt = state.doc.dataCulto ? state.doc.dataCulto.split('-').reverse().join('/') : '';
+  $('txtPreviewPre').textContent = [
+    eq,
+    '  IGREJA EVANGÉLICA TABERNÁCULO CRISTÃO - UBERLÂNDIA/MG',
+    '  LETRAS UTILITY - DESTAQUES DO CULTO',
+    eq,
+    'Título: ' + state.doc.titulo,
+    'Data do Culto: ' + dtFmt,
+    'Pregador / Obreiro: ' + state.doc.pregador,
+    `Operador de Letras: ${state.operatorName} (${state.operatorUser})`,
+    dash,
+    'DESTAQUES E RESUMO DO CULTO:',
+    dash,
+    getEditorText(),
+    '',
+    eq
+  ].join('\n');
+}
+
+function updateLowerThirdUI() {
+  const head = (state.doc.titulo || 'Destaque do Culto').trim();
+  const sub = (state.doc.pregador || getEditorText().split('\n')[0] || 'Tabernáculo Cristão').trim().slice(0, 72);
+  ['auxLtHead', 'panelLtHead'].forEach(id => $(id).textContent = head);
+  ['auxLtSub', 'panelLtSub'].forEach(id => $(id).textContent = sub);
+
+  const live = !!state.ovl3Active;
+  $('btnTopOvl3').classList.toggle('live', live);
+  $('lblTopOvl3').textContent = live ? '● NO AR (Ovl 3)' : 'Lower-Third (Ovl 3)';
+  ['auxLtStage', 'panelLtStage'].forEach(id => $(id).classList.toggle('live', live));
+  $('auxLtBadge').textContent = live ? '● NO AR' : 'OFF AIR';
+  $('panelLtBadge').textContent = live ? '● NO AR' : 'PRONTO';
+  $('btnAuxOvl3').textContent = live ? '■ Tirar do Ar (Ovl 3)' : '▶ Projetar Lower-Third (Ovl 3)';
+  $('btnPanelOvl3').textContent = live ? '■ Tirar Overlay 3 do Ar' : '▶ Projetar / Alternar Overlay 3';
+}
+
+async function toggleLowerThird() {
+  try {
+    const res = await apiCall('/api/lowerthird', 'POST', {
+      id: state.doc.id,
+      titulo: state.doc.titulo,
+      pregador: state.doc.pregador,
+      descricao: getEditorText()
+    });
+    state.ovl3Active = !!res.ovl3Active;
+    updateLowerThirdUI();
+    addLog(state.ovl3Active ? `Lower-Third Ovl 3 PROJETADO ("${state.doc.titulo}").` : 'Lower-Third Ovl 3 removido do ar.', state.ovl3Active ? 'log-warn' : 'log-info');
+    showToast(state.ovl3Active ? 'Lower-Third (Ovl 3) NO AR!' : 'Lower-Third (Ovl 3) alternado.', state.ovl3Active ? 'warn' : 'info');
+  } catch (e) {
+    showToast('Erro Lower-Third: ' + e.message, 'error');
+  }
+}
+
+async function openDestaquesFolder() {
+  try { await apiCall('/api/open-folder', 'POST', {}); }
+  catch (e) { showToast(e.message, 'error'); }
+}
+
+async function openCurrentTxt() {
+  try { await apiCall('/api/open-txt', 'POST', { arquivoTxt: state.doc.arquivoTxt }); }
+  catch (e) { showToast(e.message, 'warn'); }
+}
+
+/* ============================================================================
+   SNIPPETS DE CULTO (SIDEBAR, RIBBON, 1-CLIQUE, MODAL CRUD FIREBIRD)
+   ============================================================================ */
+function renderAllSnippetsUI() {
+  $('actSnipBadge').textContent = state.snippets.length;
+  $('selQuickSnippet').innerHTML = `<option value="">-- Aplicar Snippet --</option>` +
+    state.snippets.map(s => `<option value="${s.id}">${escapeHtml(s.titulo)}${s.prefixo ? ' [' + escapeHtml(s.prefixo) + ']' : ''}</option>`).join('');
+
+  renderSnippetsView();
+  $('auxQuickSnipGrid').innerHTML = state.snippets.slice(0, 12).map(s => `
+    <button class="quick-snip-chip" onclick="insertSnippetById(${s.id})" title="Inserir no cursor: ${escapeHtml(s.titulo)}">
+      <span class="chip-lbl">${escapeHtml(s.titulo)}</span>
+      <code>${escapeHtml(s.prefixo || '')}</code>
+    </button>`).join('');
+}
+
+function renderSnippetsView() {
+  const q = ($('snipFilterInput').value || '').toLowerCase().trim();
+  const list = state.snippets.filter(s => !q || (s.titulo || '').toLowerCase().includes(q) || (s.prefixo || '').toLowerCase().includes(q));
+  $('snippetsSideList').innerHTML = list.map(s => `
+    <div class="snip-item" onclick="insertSnippetById(${s.id})" title="Clique para inserir no cursor do Monaco">
+      <div class="snip-top">
+        <span class="snip-title">${escapeHtml(s.titulo)}</span>
+        ${s.prefixo ? `<span class="snip-pref">${escapeHtml(s.prefixo)}</span>` : ''}
+      </div>
+      <div class="snip-preview">${escapeHtml((s.conteudo || '').split('\n')[0] || '')}</div>
+    </div>`).join('') || '<div style="padding:12px;opacity:0.6;font-size:11.5px;">Nenhum snippet encontrado.</div>';
+}
+
+function insertSnippetById(id) {
+  const snip = state.snippets.find(s => s.id === id);
+  if (!snip || !snip.conteudo) return;
+  insertTextAtCursor(snip.conteudo);
+  showToast(`Snippet "${snip.titulo}" inserido!`, 'success');
+  addLog(`Snippet "${snip.titulo}" inserido no cursor.`, 'log-ok');
+}
+
+function onQuickSnippetSelected(sel) {
+  const id = parseInt(sel.value, 10);
+  sel.value = '';
+  if (!id) return;
+  const snip = state.snippets.find(s => s.id === id);
+  if (!snip) return;
+
+  if (!getEditorText().trim()) {
+    setEditorText(snip.conteudo, true);
+    onDocumentEdited();
+    focusEditor();
+    showToast(`Snippet "${snip.titulo}" aplicado.`, 'success');
+  } else {
+    openChoiceModal(
+      `Inserir Snippet "${snip.titulo}"`,
+      'O campo de destaques já possui anotações. Como deseja aplicar o modelo selecionado?',
+      [
+        { label: 'Substituir Tudo', primary: true, fn: () => { setEditorText(snip.conteudo, true); onDocumentEdited(); focusEditor(); showToast(`Snippet "${snip.titulo}" aplicado.`, 'success'); } },
+        { label: 'Adicionar ao Final', fn: () => { setEditorText(getEditorText().trimEnd() + '\n\n' + snip.conteudo, true); onDocumentEdited(); focusEditor(); showToast(`Snippet "${snip.titulo}" adicionado ao final.`, 'success'); } },
+        { label: 'Cancelar', fn: () => {} }
+      ]
+    );
+  }
+}
+
+/* Modal CRUD Snippets */
+function openSnippetsCrud() {
+  renderCrudSnippetsList();
+  if (state.snippets.length) selectCrudSnippet(state.crudSnipId || state.snippets[0].id);
+  else crudNewSnippet();
+  $('snippetsModalOverlay').classList.add('open');
+}
+function closeSnippetsCrud() { $('snippetsModalOverlay').classList.remove('open'); focusEditor(); }
+
+function renderCrudSnippetsList() {
+  $('crudSnipList').innerHTML = state.snippets.map(s => `
+    <div class="vsc-tree-item${s.id === state.crudSnipId ? ' active' : ''}" onclick="selectCrudSnippet(${s.id})">
+      <div class="tree-left"><span class="tree-name">${escapeHtml(s.titulo)}</span></div>
+      ${s.prefixo ? `<span class="tree-pill">${escapeHtml(s.prefixo)}</span>` : ''}
+    </div>`).join('');
+}
+
+function selectCrudSnippet(id) {
+  const s = state.snippets.find(x => x.id === id);
+  if (!s) return;
+  state.crudSnipId = s.id;
+  $('crudSnipTitulo').value = s.titulo || '';
+  $('crudSnipPrefixo').value = s.prefixo || '';
+  $('crudSnipConteudo').value = s.conteudo || '';
+  renderCrudSnippetsList();
+}
+
+function crudNewSnippet() {
+  state.crudSnipId = 0;
+  $('crudSnipTitulo').value = '';
+  $('crudSnipPrefixo').value = '';
+  $('crudSnipConteudo').value = '';
+  renderCrudSnippetsList();
+  $('crudSnipTitulo').focus();
+}
+
+async function crudSaveSnippet() {
+  const titulo = $('crudSnipTitulo').value.trim();
+  const prefixo = $('crudSnipPrefixo').value.trim();
+  const conteudo = $('crudSnipConteudo').value;
+  if (!titulo) { showToast('Informe o Título do Snippet.', 'warn'); $('crudSnipTitulo').focus(); return; }
+  try {
+    const res = await apiCall('/api/snippets/save', 'POST', {
+      id: state.crudSnipId, titulo, prefixo, conteudo, descricao: ''
+    });
+    state.snippets = res.snippets || [];
+    state.crudSnipId = res.id;
+    renderAllSnippetsUI();
+    renderCrudSnippetsList();
+    showToast(`Snippet "${titulo}" salvo no Firebird!`, 'success');
+  } catch (e) {
+    showToast('Erro ao salvar snippet: ' + e.message, 'error');
+  }
+}
+
+async function crudDeleteSnippet() {
+  if (!state.crudSnipId) return;
+  const s = state.snippets.find(x => x.id === state.crudSnipId);
+  const nome = s ? s.titulo : ('#' + state.crudSnipId);
+  openChoiceModal(
+    'Excluir Snippet de Culto?',
+    `Deseja realmente excluir o snippet <strong>"${escapeHtml(nome)}"</strong> do banco de dados?`,
+    [
+      {
+        label: 'Sim, Excluir', primary: true,
+        fn: async () => {
+          try {
+            const res = await apiCall('/api/snippets/delete', 'POST', { id: state.crudSnipId });
+            state.snippets = res.snippets || [];
+            renderAllSnippetsUI();
+            if (state.snippets.length) selectCrudSnippet(state.snippets[0].id);
+            else crudNewSnippet();
+            showToast('Snippet excluído.', 'warn');
+          } catch (e) { showToast(e.message, 'error'); }
+        }
+      },
+      { label: 'Cancelar', fn: () => {} }
+    ]
+  );
+}
+
+function openChoiceModal(title, bodyHtml, buttons) {
+  $('choiceTitle').textContent = title;
+  $('choiceBody').innerHTML = bodyHtml;
+  const foot = $('choiceFoot');
+  foot.innerHTML = '';
+  buttons.forEach(b => {
+    const btn = document.createElement('button');
+    btn.className = 'vsc-btn' + (b.primary ? ' primary' : '');
+    btn.textContent = b.label;
+    btn.onclick = () => { closeChoiceModal(); b.fn(); };
+    foot.appendChild(btn);
+  });
+  $('choiceModalOverlay').classList.add('open');
+}
+function closeChoiceModal() { $('choiceModalOverlay').classList.remove('open'); }
+
+/* ============================================================================
+   SASHES REDIMENSIONÁVEIS + ATALHOS GLOBAIS + HOOKS DELPHI
+   ============================================================================ */
+function setupSash(sashEl, onDrag, onEnd) {
+  let active = false;
+  sashEl.addEventListener('mousedown', e => {
+    e.preventDefault(); active = true; sashEl.classList.add('dragging');
+    document.body.style.cursor = sashEl.id === 'sashPanel' ? 'row-resize' : 'col-resize';
+  });
+  window.addEventListener('mousemove', e => { if (active) onDrag(e); });
+  window.addEventListener('mouseup', () => {
+    if (!active) return;
+    active = false; sashEl.classList.remove('dragging'); document.body.style.cursor = '';
+    if (onEnd) onEnd();
+    if (docEditor) docEditor.layout();
+    if (jsonEditor) jsonEditor.layout();
+  });
+}
+
+setupSash($('sashPrimary'), e => {
+  const actW = $('activityBar').offsetWidth;
+  const w = Math.max(190, Math.min(460, e.clientX - actW - 14));
+  state.settings.sideBarWidth = Math.round(w);
+  document.documentElement.style.setProperty('--sidebar-width', state.settings.sideBarWidth + 'px');
+}, () => persistSettingsToDelphi({ sideBarWidth: state.settings.sideBarWidth }));
+
+setupSash($('sashAux'), e => {
+  const w = Math.max(240, Math.min(400, window.innerWidth - e.clientX - 10));
+  document.documentElement.style.setProperty('--auxbar-width', Math.round(w) + 'px');
+});
+
+setupSash($('sashPanel'), e => {
+  const statusH = $('statusBar').offsetHeight;
+  const h = Math.max(110, Math.min(360, window.innerHeight - statusH - e.clientY));
+  document.documentElement.style.setProperty('--panel-height', Math.round(h) + 'px');
+});
+
+window.addEventListener('resize', () => {
+  if (docEditor) docEditor.layout();
+  if (jsonEditor) jsonEditor.layout();
+});
+
+window.addEventListener('blur', () => {
+  if (state.dirty) scheduleDraftSync(true);
+});
+
+document.addEventListener('contextmenu', e => {
+  const el = e.target;
+  if (!el) return;
+  if (el.closest('.monaco-editor') || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return;
+  e.preventDefault();
+});
+
+document.addEventListener('keydown', e => {
+  const k = (e.key || '').toLowerCase();
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 's') { e.preventDefault(); saveDocument(true); }
+  else if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'p') { e.preventDefault(); openCommandPalette(); }
+  else if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'f') {
+    if (!e.target || !e.target.closest('.monaco-editor')) { e.preventDefault(); triggerMonacoAction('actions.find'); }
+  }
+  else if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'h') {
+    if (!e.target || !e.target.closest('.monaco-editor')) { e.preventDefault(); triggerMonacoAction('editor.action.startFindReplaceAction'); }
+  }
+  else if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'g') {
+    if (!e.target || !e.target.closest('.monaco-editor')) { e.preventDefault(); triggerMonacoAction('editor.action.gotoLine'); }
+  }
+  else if (e.key === 'F1' || (e.ctrlKey && e.shiftKey && k === 'p')) {
+    if (!e.target || !e.target.closest('.monaco-editor')) { e.preventDefault(); openCommandPalette(); }
+  }
+  else if (e.key === 'F5' || (e.ctrlKey && k === 'r')) { e.preventDefault(); }
+  else if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'j') { e.preventDefault(); toggleBottomPanel(); }
+});
+
+/* Hooks chamados diretamente pelo TFormCadDestaque via WebView2 ExecuteScript */
+window.__destReloadDoc = async function(id) {
+  try {
+    const res = await apiCall('/api/destaque/load', 'POST', { inst: INST_ID, id: Number(id) || 0 });
+    hydrateDocument(res.destaque);
+    focusEditor();
+  } catch (e) { showToast(e.message, 'error'); }
+};
+
+window.__destNewDoc = async function() {
+  try {
+    const res = await apiCall('/api/destaque/new', 'POST', { inst: INST_ID });
+    hydrateDocument(res.destaque);
+    $('inpTitulo').focus();
+    $('inpTitulo').select();
+  } catch (e) { showToast(e.message, 'error'); }
+};
+
+window.__destReloadSnippets = async function() {
+  try {
+    const res = await apiCall('/api/snippets', 'GET');
+    state.snippets = res.snippets || [];
+    renderAllSnippetsUI();
+  } catch (e) {}
+};
+
+window.__destSetOvl3 = function(active) {
+  state.ovl3Active = !!active;
+  updateLowerThirdUI();
+};
+
+/* ============================================================================
+   BOOT COMPLETO: CARREGA MONACO OFFLINE + BOOTSTRAP FIREBIRD
+   ============================================================================ */
+async function boot() {
+  $('shortcutsGrid').innerHTML = SHORTCUTS.map(([k, d]) =>
+    `<div class="kbd-row"><span>${escapeHtml(d)}</span><kbd>${escapeHtml(k)}</kbd></div>`
+  ).join('');
+
+  const [monaco, bootRes] = await Promise.all([
+    loadMonacoOffline(),
+    apiCall(`/api/bootstrap?inst=${encodeURIComponent(INST_ID)}&id=${INITIAL_ID}`, 'GET')
+  ]);
+
+  state.recents = bootRes.recents || [];
+  state.snippets = bootRes.snippets || [];
+  state.settings = Object.assign(state.settings, bootRes.settings || {});
+  state.settingsJson = bootRes.settingsJson || '{}';
+  state.operatorName = bootRes.operatorName || '';
+  state.operatorUser = bootRes.operatorUser || '';
+  state.ovl3Active = !!bootRes.ovl3Active;
+
+  applyThemeToDOM(state.settings.colorTheme);
+
+  if (monaco) {
+    monacoApi = monaco;
+    registerMonacoLanguageAndThemes(monaco);
+
+    const themeObj = THEMES[state.settings.colorTheme] || THEMES.dracula;
+    docEditor = monaco.editor.create($('monacoDocHost'), {
+      value: '',
+      language: 'destaques-culto',
+      theme: themeObj.monacoId,
+      automaticLayout: true,
+      smoothScrolling: true,
+      cursorBlinking: 'smooth',
+      cursorSmoothCaretAnimation: 'on',
+      multiCursorModifier: 'alt',
+      bracketPairColorization: { enabled: true },
+      padding: { top: 10, bottom: 32 },
+      scrollBeyondLastLine: false,
+      wordBasedSuggestions: 'currentDocument',
+      suggestOnTriggerCharacters: true
+    });
+
+    jsonEditor = monaco.editor.create($('monacoJsonHost'), {
+      value: state.settingsJson,
+      language: 'json',
+      theme: themeObj.monacoId,
+      automaticLayout: true,
+      minimap: { enabled: false },
+      scrollBeyondLastLine: false,
+      padding: { top: 10, bottom: 20 }
+    });
+
+    registerCustomMonacoActions(monaco, docEditor);
+
+    docEditor.onDidChangeModelContent(() => {
+      onDocumentEdited();
+      updateTelemetryAndOutline();
+      if (state.bottomPanelOpen && state.bottomTab === 'txt') updateTxtPreview();
+    });
+    docEditor.onDidChangeCursorSelection(() => updateTelemetryAndOutline());
+
+    addLog('Monaco Editor 0.52.2 carregado offline com sucesso (ASSETS\\monaco).', 'log-ok');
+  } else {
+    usingFallback = true;
+    $('stEngineLabel').textContent = 'Web Editor (Fallback)';
+    $('fallbackEditor').style.display = 'block';
+    $('fallbackEditor').addEventListener('input', () => { onDocumentEdited(); updateTelemetryAndOutline(); });
+    addLog('ASSETS\\monaco não encontrado; modo fallback ativado.', 'log-warn');
+  }
+
+  $('monacoLoading').classList.add('done');
+
+  renderAllSnippetsUI();
+  applySettingsToEditorAndUI();
+  hydrateDocument(bootRes.destaque || {});
+  addLog(`Conectado ao Firebird · ${state.snippets.length} snippets · ${state.recents.length} recentes.`, 'log-info');
+  focusEditor();
+}
+
+boot().catch(err => {
+  $('monacoLoading').innerHTML = `<div style="color:#FF5555;font-weight:700;">Erro ao inicializar DestaquesCad Web: ${escapeHtml(err.message)}</div>`;
+});
+</script>
+</body>
+</html>

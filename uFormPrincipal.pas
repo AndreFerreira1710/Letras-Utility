@@ -333,7 +333,8 @@ uses
   uFormStatusApiMobile,
   uAtemSwitcher,
   uDocumentosIgrejaService,
-  uFormDocumentosIgreja;
+  uFormDocumentosIgreja,
+  uDestaquesCadService;
 
 {$R *.dfm}
 
@@ -3722,6 +3723,12 @@ begin
   if DocumentosIgrejaServiceAtivo then
   try
     DocumentosIgrejaService.Parar;
+  except
+  end;
+
+  if DestaquesCadServiceAtivo then
+  try
+    DestaquesCadService.Parar;
   except
   end;
 

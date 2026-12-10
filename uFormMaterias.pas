@@ -578,6 +578,7 @@ type
     function FormatarTempoSegundos(TotalSeg: Double): string;
     function FormatarTempoCurto(TotalSeg: Double): string;
     function FormatarTempoTriplo(PosSeg, DurSeg: Double): string;
+    function EnsureFormExibicao: Boolean;
     function ValidarArquivoMidia(const Caminho: string; out MsgErro: string): Boolean;
 
     procedure GarantirContainerPreview;
@@ -1506,7 +1507,7 @@ var
   Sz: TSize;
   WPath: WideString;
   Pic: TPicture;
-  TmpBmp: TBitmap;
+  TmpBmp, TempBmp: TBitmap;
 begin
   Result := nil;
   DurSeg := 0;
@@ -1561,7 +1562,7 @@ begin
         HBmp := 0;
         if Succeeded(Factory.GetImage(Sz, SIIGBF_RESIZETOFIT, HBmp)) and (HBmp <> 0) then
         begin
-          var TempBmp := TBitmap.Create;
+          TempBmp := TBitmap.Create;
           try
             TempBmp.Handle := HBmp;
             Result := TBitmap.Create;
@@ -1802,7 +1803,7 @@ procedure TFormMaterias.WMMateriaThumbDone(var Msg: TMessage);
 var
   Payload: TMateriaThumbPayload;
   Idx, I, P: Integer;
-  Bmp: TBitmap;
+  Bmp, TempBmp: TBitmap;
   qrUpd: TIB_Query;
   PrecisaRedrawPreview: Boolean;
 begin
@@ -1840,7 +1841,7 @@ begin
     Bmp := nil;
     if Payload.HBmp <> 0 then
     begin
-      var TempBmp := TBitmap.Create;
+      TempBmp := TBitmap.Create;
       try
         TempBmp.Handle := Payload.HBmp;
         Bmp := TBitmap.Create;
@@ -7196,8 +7197,6 @@ var
   DbTipo, SubTipo, CaminhoAnsi, TituloLimpo, UltimoTitulo: string;
   ProxOrdem, NewId, FirstNewId, DurSeg, AddedCount, IgnoredCount, IdxFirst: Integer;
   OldCarregando: Boolean;
-begin
-  if (csDestroying in ComponentState) or (not HandleAllocated) then Exit;
 
   procedure AppendExpandedFile(const AFileW: WideString);
   begin
@@ -7208,7 +7207,7 @@ begin
   end;
 
 begin
-  if (csDestroying in ComponentState) or (Length(FPendingDropPaths) = 0) then
+  if (csDestroying in ComponentState) or (not HandleAllocated) or (Length(FPendingDropPaths) = 0) then
     Exit;
 
   DropOnPrev := FPendingDropOnPreview;
