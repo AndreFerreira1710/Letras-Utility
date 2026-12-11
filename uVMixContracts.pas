@@ -836,7 +836,102 @@ begin
   Result := StringReplace(AStr, '|NL|', #13#10, [rfReplaceAll]);
 end;
 
+{ Cache em memoria dos perfis Pro por input.
+  Antes cada chamada abria o VMixInputsPro.ini e lia ~50 chaves (GetPrivateProfileString),
+  o que acontecia por item em toda recarga da lista e a cada take/VU.
+  O cache e invalidado quando o arquivo muda (data/tamanho) ou quando SaveInputProProfile grava. }
+type
+  TInputProCacheEntry = record
+    InputId: Integer;
+    Profile: TInputProProfile;
+  end;
+
+var
+  G_ProfCacheCS: TRTLCriticalSection;
+  G_ProfCacheCSOk: Boolean = False;
+  G_ProfCachePath: string = '';
+  G_ProfCacheStampLo: DWORD = 0;
+  G_ProfCacheStampHi: DWORD = 0;
+  G_ProfCacheSize: DWORD = 0;
+  G_ProfCacheExists: Boolean = False;
+  G_ProfCacheItems: array of TInputProCacheEntry;
+
+procedure InvalidarCacheInputPro;
+begin
+  if not G_ProfCacheCSOk then Exit;
+  EnterCriticalSection(G_ProfCacheCS);
+  try
+    SetLength(G_ProfCacheItems, 0);
+    G_ProfCachePath := '';
+  finally
+    LeaveCriticalSection(G_ProfCacheCS);
+  end;
+end;
+
+function LoadInputProProfileFromIni(AInputId: Integer; const ABaseDir: string): TInputProProfile; forward;
+
 function LoadInputProProfile(AInputId: Integer; const ABaseDir: string): TInputProProfile;
+var
+  Path: string;
+  FAD: TWin32FileAttributeData;
+  Existe: Boolean;
+  I, N: Integer;
+begin
+  Result := DefaultInputProProfile(AInputId);
+  if AInputId <= 0 then Exit;
+  if not G_ProfCacheCSOk then
+  begin
+    Result := LoadInputProProfileFromIni(AInputId, ABaseDir);
+    Exit;
+  end;
+
+  Path := ResolveInputsProIniPath(ABaseDir);
+  FillChar(FAD, SizeOf(FAD), 0);
+  Existe := GetFileAttributesEx(PChar(Path), GetFileExInfoStandard, @FAD) and
+            ((FAD.dwFileAttributes and FILE_ATTRIBUTE_DIRECTORY) = 0);
+
+  EnterCriticalSection(G_ProfCacheCS);
+  try
+    if (not SameText(G_ProfCachePath, Path)) or (Existe <> G_ProfCacheExists) or
+       (FAD.ftLastWriteTime.dwLowDateTime <> G_ProfCacheStampLo) or
+       (FAD.ftLastWriteTime.dwHighDateTime <> G_ProfCacheStampHi) or
+       (FAD.nFileSizeLow <> G_ProfCacheSize) then
+    begin
+      SetLength(G_ProfCacheItems, 0);
+      G_ProfCachePath := Path;
+      G_ProfCacheExists := Existe;
+      G_ProfCacheStampLo := FAD.ftLastWriteTime.dwLowDateTime;
+      G_ProfCacheStampHi := FAD.ftLastWriteTime.dwHighDateTime;
+      G_ProfCacheSize := FAD.nFileSizeLow;
+    end;
+    for I := 0 to High(G_ProfCacheItems) do
+      if G_ProfCacheItems[I].InputId = AInputId then
+      begin
+        Result := G_ProfCacheItems[I].Profile;
+        Exit;
+      end;
+  finally
+    LeaveCriticalSection(G_ProfCacheCS);
+  end;
+
+  if Existe then
+    Result := LoadInputProProfileFromIni(AInputId, ABaseDir);
+
+  EnterCriticalSection(G_ProfCacheCS);
+  try
+    if SameText(G_ProfCachePath, Path) then
+    begin
+      N := Length(G_ProfCacheItems);
+      SetLength(G_ProfCacheItems, N + 1);
+      G_ProfCacheItems[N].InputId := AInputId;
+      G_ProfCacheItems[N].Profile := Result;
+    end;
+  finally
+    LeaveCriticalSection(G_ProfCacheCS);
+  end;
+end;
+
+function LoadInputProProfileFromIni(AInputId: Integer; const ABaseDir: string): TInputProProfile;
 var
   Ini: TIniFile;
   Sec, Path: string;
@@ -913,6 +1008,7 @@ var
   Sec: string;
 begin
   if AProfile.InputId <= 0 then Exit;
+  InvalidarCacheInputPro;
   Sec := 'INPUT_' + IntToStr(AProfile.InputId);
   Ini := TIniFile.Create(ResolveInputsProIniPath(ABaseDir));
   try
@@ -972,6 +1068,7 @@ begin
     IniFloatSafeWrite(Ini, Sec, 'EqHighDb', AProfile.EqHighDb);
   finally
     Ini.Free;
+    InvalidarCacheInputPro;
   end;
 end;
 
@@ -999,5 +1096,14 @@ begin
   if Pos('D', S) > 0 then Result := Result or VMIX_BUS_BIT_D;
   if Result = 0 then Result := VMIX_BUS_BIT_MASTER;
 end;
+
+initialization
+  InitializeCriticalSection(G_ProfCacheCS);
+  G_ProfCacheCSOk := True;
+
+finalization
+  G_ProfCacheCSOk := False;
+  SetLength(G_ProfCacheItems, 0);
+  DeleteCriticalSection(G_ProfCacheCS);
 
 end.

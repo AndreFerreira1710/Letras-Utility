@@ -846,6 +846,16 @@ begin
     end;
   end;
 
+  { Ja existe copia local integra: na thread da interface NUNCA consulta o servidor SMB
+    (um NAS lento/dormindo travava o take por varios segundos). A revalidacao de
+    metadados remotos continua acontecendo nas threads de copia/prefetch. }
+  if IsNet and HasLocalReady and (GetCurrentThreadId = MainThreadID) and
+     ArquivoLocalExisteSimples(LocalP, LocalSz) then
+  begin
+    Result := True;
+    Exit;
+  end;
+
   if ObterInfoArquivoFast(S, Attrs, Size, MTime) then
   begin
     if (Attrs and FILE_ATTRIBUTE_DIRECTORY) <> 0 then

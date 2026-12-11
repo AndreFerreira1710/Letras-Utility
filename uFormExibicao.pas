@@ -17,7 +17,8 @@ uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, ExtCtrls, Jpeg, Math, MMSystem,
   uWebIcons, uWebButton, uWebLabel, uWebPanel, uWebDialog,
-  uDirectShowPlayer, uTransicao, uVMixContracts, uCaptureDevice, uWebBrowserEngine;
+  uDirectShowPlayer, uTransicao, uVMixContracts, uCaptureDevice, uWebBrowserEngine,
+  uEspelhoCaptura;
 
 type
   TPlayerEngine = (peAutoGPU, peMediaFoundationGPU, peDirectShowEVR);
@@ -53,6 +54,7 @@ type
     procedure btnHudFwd10Click(Sender: TObject);
     procedure btnHudFecharClick(Sender: TObject);
   private
+    FEspelhoCaptura: TEspelhoCaptura; { captura do espelho do Program fora da thread da UI }
     FVideoAberto: Boolean;
     FModoControles: string;
     FPlayerEngine: TPlayerEngine;
@@ -77,7 +79,13 @@ type
     FMonitorRect: TRect;
     FHostPainel: TWinControl;
     FHostPainelPadrao: TWinControl;
+    { Compositor GPU "docado" no monitor do Program (saida fullscreen desligada sem reabrir
+      o video, como no vMix). 0 = compositor no proprio telao. }
+    FStageDocadoEm: HWND;
+    FPainelDocado: TWinControl;
+    FPainelDocadoOldProc: TWndMethod;
     FOnKeyDownExibicao: TKeyEvent;
+    FOnPedirRecolherTelao: TNotifyEvent;
 
     { Compositor de Transicoes e 4 Canais de Overlay vMix Pro }
     FOverlayTransicao: TOverlayPreto;
@@ -136,6 +144,10 @@ type
     procedure FecharWebBrowser;
     procedure OnWebBrowserInternalState(Sender: TObject);
     procedure SincronizarPosicaoSlideStage;
+    function DocarStageNoPainel(APainel: TWinControl): Boolean;
+    procedure DesdocarStage;
+    procedure AjustarStageDocado;
+    procedure PainelDocadoWndProc(var Msg: TMessage);
     procedure ReposicionarOverlaysAtivos;
     function AlgumOverlayCanalAtivo: Boolean;
     procedure AtualizarTimerAltaPrecisao;
@@ -172,6 +184,7 @@ type
     procedure ExibirVideoEmPainel(const ACaminho: string; APainelDestino: TWinControl; AStartSec: Double = 0);
     procedure TransferirVideoParaTelao;
     procedure TransferirVideoParaPainel(APainelDestino: TWinControl);
+    function StageDocado: Boolean;
     procedure PararExibicao(ALimparOverlays: Boolean = True);
     procedure AtualizarEstadoPlayer;
     procedure AtualizarEstadoVLC; { Mantido por compatibilidade de assinatura }
@@ -200,6 +213,7 @@ type
     function TituloOverlayCanal(ACanal: Integer): string;
     function IdMateriaOverlayCanal(ACanal: Integer): Integer;
     function CopiarQuadroAtualProgram(ADest: TBitmap; MaxW, MaxH: Integer): Boolean;
+    procedure DescartarQuadrosEspelho;
 
     { Captura ao Vivo (UVC / Tela / Janela) & MultiView }
     procedure ExibirCapturaLive(const ADeviceSpec: string);
@@ -265,6 +279,10 @@ type
 
     property UltimoCaminhoVideo: string read FUltimoCaminhoVideo;
     property OnKeyDownExibicao: TKeyEvent read FOnKeyDownExibicao write FOnKeyDownExibicao;
+    { Se atribuido, fechar o telao (Esc, duplo clique, HUD, Alt+F4) com o Program do
+      switcher de Materias no ar NAO para nada: pede ao dono para recolher a saida para o
+      monitor do Program, como desligar a saida fullscreen no vMix. }
+    property OnPedirRecolherTelao: TNotifyEvent read FOnPedirRecolherTelao write FOnPedirRecolherTelao;
   end;
 
 var
@@ -491,6 +509,12 @@ var
   HudH, W, H: Integer;
 begin
   if FSlideStage = nil then Exit;
+  if FStageDocadoEm <> 0 then
+  begin
+    { Docado no monitor do Program: o tamanho segue o painel, nao o telao }
+    AjustarStageDocado;
+    Exit;
+  end;
   FSlideStage.DefinirMonitorRect(FMonitorRect);
   if (pnlHud <> nil) and pnlHud.Visible then
     HudH := pnlHud.Height
@@ -504,6 +528,112 @@ begin
     H := (FMonitorRect.Bottom - FMonitorRect.Top) - HudH;
   if (W > 0) and (H > 0) then
     FSlideStage.SetBounds(0, 0, W, H);
+end;
+
+{ ---------------------------------------------------------------------------
+  Compositor GPU docado no monitor do Program
+  O video do telao roda no compositor GPU (TSlideGpuStage, janela filha com device
+  Direct3D e thread de render propria). Para desligar a saida fullscreen SEM reabrir o
+  video, a janela do compositor e movida pela API do Windows para dentro do painel do
+  Program. Nao usa Parent da VCL: no Delphi 7 isso destruiria o HWND (e o device D3D).
+  Toda troca de conteudo passa por FecharTodosDecks, que devolve o compositor ao telao.
+  --------------------------------------------------------------------------- }
+
+function TFormExibicao.StageDocado: Boolean;
+begin
+  Result := FStageDocadoEm <> 0;
+end;
+
+procedure TFormExibicao.AjustarStageDocado;
+var
+  R: TRect;
+begin
+  if (FStageDocadoEm = 0) or (FSlideStage = nil) or (not FSlideStage.HandleAllocated) then Exit;
+  if not IsWindow(FStageDocadoEm) then Exit;
+  if not Windows.GetClientRect(FStageDocadoEm, R) then Exit;
+  if (R.Right <= 0) or (R.Bottom <= 0) then Exit;
+  { WM_SIZE resultante faz o compositor marcar o reset do device no novo tamanho }
+  SetWindowPos(FSlideStage.Handle, HWND_TOP, 0, 0, R.Right, R.Bottom,
+    SWP_SHOWWINDOW or SWP_NOACTIVATE);
+end;
+
+procedure TFormExibicao.PainelDocadoWndProc(var Msg: TMessage);
+var
+  OldProc: TWndMethod;
+begin
+  OldProc := FPainelDocadoOldProc;
+  case Msg.Msg of
+    WM_DESTROY:
+      { A VCL vai destruir o HWND do painel (e todas as filhas): tira o compositor antes }
+      DesdocarStage;
+    WM_SIZE:
+      begin
+        if Assigned(OldProc) then OldProc(Msg);
+        AjustarStageDocado;
+        Exit;
+      end;
+  end;
+  if Assigned(OldProc) then
+    OldProc(Msg);
+end;
+
+function TFormExibicao.DocarStageNoPainel(APainel: TWinControl): Boolean;
+begin
+  Result := False;
+  if (APainel = nil) or (FSlideStage = nil) or (not FSlideStage.HandleAllocated) then Exit;
+  if FStageDocadoEm <> 0 then
+    DesdocarStage;
+  APainel.HandleNeeded;
+  if not APainel.HandleAllocated then Exit;
+
+  FHostPainel := APainel;
+  FStageDocadoEm := APainel.Handle;
+  FPainelDocado := APainel;
+  FPainelDocadoOldProc := APainel.WindowProc;
+  APainel.WindowProc := PainelDocadoWndProc;
+
+  { Esconde o telao primeiro: a VCL esconde junto as janelas filhas (inclusive o
+    compositor). So depois o compositor e movido e mostrado dentro do painel. }
+  Hide;
+  Windows.SetParent(FSlideStage.Handle, FStageDocadoEm);
+  AjustarStageDocado;
+  ReposicionarOverlaysAtivos;
+  Result := True;
+end;
+
+procedure TFormExibicao.DesdocarStage;
+var
+  MeuProc, ProcAtual: TWndMethod;
+begin
+  if FStageDocadoEm = 0 then Exit;
+  FStageDocadoEm := 0;
+
+  if FPainelDocado <> nil then
+  begin
+    { So devolve o WindowProc original se o gancho ainda for o nosso }
+    MeuProc := PainelDocadoWndProc;
+    ProcAtual := FPainelDocado.WindowProc;
+    if (TMethod(ProcAtual).Code = TMethod(MeuProc).Code) and
+       (TMethod(ProcAtual).Data = TMethod(MeuProc).Data) then
+      FPainelDocado.WindowProc := FPainelDocadoOldProc;
+    FPainelDocado := nil;
+  end;
+  FPainelDocadoOldProc := nil;
+
+  if (FSlideStage <> nil) and FSlideStage.HandleAllocated and HandleAllocated then
+  begin
+    Windows.SetParent(FSlideStage.Handle, Handle);
+    { Esconder o telao nao muda o estado "visivel" que a VCL guarda do compositor, entao
+      ao mostrar o telao ela NAO reexibe a janela dele. Deixa a janela no estado que a VCL
+      espera (filha de um telao oculto nao aparece na tela de qualquer forma). }
+    if FSlideStage.Visible then
+      ShowWindow(FSlideStage.Handle, SW_SHOWNOACTIVATE)
+    else
+      ShowWindow(FSlideStage.Handle, SW_HIDE);
+  end;
+  if FHostPainel <> nil then
+    FHostPainel := nil;
+  SincronizarPosicaoSlideStage;
 end;
 
 function TFormExibicao.ObterRectAlvoAtivo: TRect;
@@ -688,6 +818,8 @@ end;
 
 procedure TFormExibicao.FecharTodosDecks;
 begin
+  { Qualquer troca de conteudo comeca aqui: o compositor volta para o telao antes }
+  DesdocarStage;
   if FSlideStage <> nil then
   begin
     FSlideStage.PararTransicoes(False);
@@ -753,7 +885,8 @@ begin
 
   if not NetMediaCache.TentarObterLocalPronto(ACaminho, Efetivo) then
   begin
-    if not NetMediaCache.GarantirLocalParaUso(ACaminho, 8000, Efetivo) then
+    { Espera curta: a interface nao pode congelar 8s esperando a copia de rede }
+    if not NetMediaCache.GarantirLocalParaUso(ACaminho, 500, Efetivo) then
       Efetivo := ACaminho;
   end;
 
@@ -1592,27 +1725,61 @@ procedure TFormExibicao.TransferirVideoParaTelao;
 var
   PosAtual: Double;
   Caminho: string;
+  EraTocando: Boolean;
 begin
   if (not FVideoAberto) or (FUltimoCaminhoVideo = '') then Exit;
+
+  { Compositor docado no Program: so volta para o telao, sem reabrir (video continua
+    exatamente de onde esta, no mesmo estado). }
+  if (FStageDocadoEm <> 0) and FUsandoSlideStage and (FSlideStage <> nil) then
+  begin
+    DesdocarStage;
+    FHostPainel := nil;
+    Show;
+    SetWindowPos(Handle, HWND_TOP, FMonitorRect.Left, FMonitorRect.Top,
+      Max(1, MonitorWidth), Max(1, MonitorHeight), SWP_SHOWWINDOW or SWP_NOACTIVATE);
+    SincronizarPosicaoSlideStage;
+    ReposicionarOverlaysAtivos;
+    Exit;
+  end;
+
   PosAtual := ObterPosicaoSegundos;
+  EraTocando := EstaReproduzindo;
   Caminho := FUltimoCaminhoVideo;
   ExibirVideo(Caminho, PosAtual);
+  { ExibirVideo sempre da Play: video pausado continua pausado ao trocar de saida }
+  if FVideoAberto and (not EraTocando) then
+    PausarVideo;
 end;
 
 procedure TFormExibicao.TransferirVideoParaPainel(APainelDestino: TWinControl);
 var
   PosAtual: Double;
   Caminho: string;
+  EraTocando: Boolean;
 begin
   if (not FVideoAberto) or (FUltimoCaminhoVideo = '') or (APainelDestino = nil) then
   begin
     Hide;
     Exit;
   end;
+  { Video no compositor GPU do telao e sem transicao em andamento: move o compositor para
+    o monitor do Program em vez de reabrir o arquivo (sem piscar, como no vMix). }
+  if Visible and FUsandoSlideStage and (FSlideStage <> nil) and FSlideStage.Visible and
+     (not FTransAtiva) and (not FTransicaoPreparada) and (not FSlideTransPreparada) and
+     (FPendingDestIdx < 0) then
+  begin
+    if DocarStageNoPainel(APainelDestino) then
+      Exit;
+  end;
+
   PosAtual := ObterPosicaoSegundos;
+  EraTocando := EstaReproduzindo;
   Caminho := FUltimoCaminhoVideo;
   Hide;
   ExibirVideoEmPainel(Caminho, APainelDestino, PosAtual);
+  if FVideoAberto and (not EraTocando) then
+    PausarVideo;
 end;
 
 { Transicoes Reais de Video vMix Pro }
@@ -2166,9 +2333,15 @@ begin
     Result := 0;
 end;
 
+procedure TFormExibicao.DescartarQuadrosEspelho;
+begin
+  if FEspelhoCaptura <> nil then
+    FEspelhoCaptura.Descartar;
+end;
+
 function TFormExibicao.CopiarQuadroAtualProgram(ADest: TBitmap; MaxW, MaxH: Integer): Boolean;
 var
-  TmpBmp: TBitmap;
+  RTela: TRect;
   TW, TH: Integer;
 begin
   Result := False;
@@ -2184,21 +2357,15 @@ begin
 
   if Visible and (pnlVideo <> nil) and pnlVideo.Visible and pnlVideo.HandleAllocated then
   begin
-    TmpBmp := CapturarJanela(pnlVideo.Handle);
-    if TmpBmp <> nil then
-    try
-      if (TmpBmp.Width > 4) and (TmpBmp.Height > 4) then
-      begin
-        ADest.PixelFormat := pf24bit;
-        ADest.Width := TW;
-        ADest.Height := TH;
-        SetStretchBltMode(ADest.Canvas.Handle, HALFTONE);
-        StretchBlt(ADest.Canvas.Handle, 0, 0, TW, TH,
-          TmpBmp.Canvas.Handle, 0, 0, TmpBmp.Width, TmpBmp.Height, SRCCOPY);
-        Result := True;
-      end;
-    finally
-      TmpBmp.Free;
+    { Copiar a tela custa ~33 ms por quadro (espera o compositor do Windows). Isso agora
+      roda na thread TEspelhoCaptura: aqui so pede o proximo quadro e devolve o ultimo
+      pronto, sem travar a interface. O primeiro pedido ainda nao tem quadro (False). }
+    if GetWindowRect(pnlVideo.Handle, RTela) then
+    begin
+      if FEspelhoCaptura = nil then
+        FEspelhoCaptura := TEspelhoCaptura.Create;
+      FEspelhoCaptura.Solicitar(RTela, TW, TH);
+      Result := FEspelhoCaptura.CopiarUltimoQuadro(ADest);
     end;
   end
   else if Visible and (imgExibicao <> nil) and imgExibicao.Visible and
@@ -2217,6 +2384,7 @@ end;
 
 procedure TFormExibicao.PararExibicao(ALimparOverlays: Boolean);
 begin
+  DescartarQuadrosEspelho; { o espelho nunca mostra o que acabou de sair do ar }
   FecharWebBrowser;
   tmrLiveCapture.Enabled := False;
   if FTmrTransicao <> nil then
@@ -2548,6 +2716,15 @@ begin
   Action := caHide;
   if ProjectionManagerAtivo and (not ProjectionManager.EncerrandoSilencioso) then
   begin
+    { Program do switcher de Materias no ar: sair do fullscreen nao tira nada do ar.
+      O dono recolhe a saida para o monitor do Program (de forma assincrona, fora deste
+      evento) e e ele quem esconde o telao, mantendo video/web/progresso. }
+    if Assigned(FOnPedirRecolherTelao) and ProjectionManager.EstaNoArComo(poMateria, nil) then
+    begin
+      Action := caNone;
+      FOnPedirRecolherTelao(Self);
+      Exit;
+    end;
     PararExibicao(True);
     ProjectionManager.NotificarUsuarioFechouTelao;
   end;
@@ -2561,6 +2738,7 @@ begin
     PararExibicao(True);
   except
   end;
+  FreeAndNil(FEspelhoCaptura); { encerra e espera a thread de captura }
   FreeAndNil(tmrLiveCapture);
   FreeAndNil(FTmrTransicao);
   FreeAndNil(FTmrFTB);

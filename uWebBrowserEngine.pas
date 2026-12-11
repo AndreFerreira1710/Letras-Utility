@@ -258,6 +258,7 @@ type
   TVMixWebBrowserHost = class(TComponent)
   private
     FHostPanel: TPanel;
+    FParkingWnd: HWND; { janela oculta onde o WebView2 fica durante a troca de pai }
     FAutoReloadTimer: TTimer;
     FController: ICoreWebView2Controller;
     FWebView: ICoreWebView2;
@@ -307,12 +308,14 @@ type
     procedure OnInternalTitleChanged;
     function GetCanGoBack: Boolean;
     function GetCanGoForward: Boolean;
+    function GetParkingWnd: HWND;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     function AttachAndLoad(AParent: TWinControl; const ASpec: string; const ACfg: TInputBrowserCfg): Boolean;
     procedure ReparentTo(ANewParent: TWinControl);
+    procedure FocusBrowser;
     procedure Navigate(const AUrlOrSpec: string);
     procedure GoBack;
     procedure GoForward;
@@ -910,6 +913,11 @@ begin
   CloseBrowser;
   FreeAndNil(FAutoReloadTimer);
   FreeAndNil(FHostPanel);
+  if FParkingWnd <> 0 then
+  begin
+    DestroyWindow(FParkingWnd);
+    FParkingWnd := 0;
+  end;
   inherited Destroy;
 end;
 
@@ -1201,6 +1209,9 @@ begin
   if FCfg.ZoomPct < 25 then FCfg.ZoomPct := 100;
 
   FHostPanel.Color := RGB(10, 15, 28);
+  { Mesma protecao de ReparentTo: a troca de Parent destroi o HWND do painel }
+  if (FController <> nil) and (FHostPanel.Parent <> AParent) and (GetParkingWnd <> 0) then
+    FController.put_ParentWindow(FParkingWnd);
   FHostPanel.Parent := AParent;
   FHostPanel.Align := alClient;
   FHostPanel.Visible := True;
@@ -1244,16 +1255,44 @@ begin
   NotifyStateChanged;
 end;
 
+function TVMixWebBrowserHost.GetParkingWnd: HWND;
+begin
+  { Janela popup oculta, fora da hierarquia da VCL: a VCL nunca a destroi. }
+  if (FParkingWnd = 0) or (not IsWindow(FParkingWnd)) then
+    FParkingWnd := CreateWindowEx(WS_EX_TOOLWINDOW, 'STATIC', 'VMixWebBrowserParking',
+      WS_POPUP, 0, 0, 16, 16, 0, 0, HInstance, nil);
+  Result := FParkingWnd;
+end;
+
 procedure TVMixWebBrowserHost.ReparentTo(ANewParent: TWinControl);
+var
+  Parking: HWND;
 begin
   if ANewParent = nil then Exit;
+
+  { Trocar o Parent de um TWinControl faz a VCL (Delphi 7) DESTRUIR o HWND dele
+    (TWinControl.RemoveControl -> DestroyHandle). O Windows destroi junto a janela do
+    WebView2, que e filha desse HWND: o navegador ficava em branco e sem teclado depois
+    de "Ampliar" ou de ir/voltar do telao. Por isso o WebView2 e estacionado numa janela
+    propria antes da troca e so depois e preso ao novo HWND do painel. }
+  if (FController <> nil) and (FHostPanel.Parent <> ANewParent) then
+  begin
+    Parking := GetParkingWnd;
+    if Parking <> 0 then
+      FController.put_ParentWindow(Parking);
+  end;
+
   FHostPanel.Parent := ANewParent;
   FHostPanel.Align := alClient;
   FHostPanel.Visible := True;
   ANewParent.Realign;
   FHostPanel.HandleNeeded;
   if FHostPanel.HandleAllocated then
+  begin
+    { HWND novo nasce habilitado: reaplica a politica de mouse do input }
+    EnableWindow(FHostPanel.Handle, FCfg.MouseEnabled);
     UpdateWindow(FHostPanel.Handle);
+  end;
   if FController <> nil then
   begin
     if FHostPanel.HandleAllocated then
@@ -1261,6 +1300,13 @@ begin
     FController.put_IsVisible(WV2_TRUE);
     UpdateBounds;
   end;
+end;
+
+procedure TVMixWebBrowserHost.FocusBrowser;
+begin
+  { COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC = 0 }
+  if (FController <> nil) and FCfg.KeyboardEnabled then
+    FController.MoveFocus(0);
 end;
 
 procedure TVMixWebBrowserHost.Navigate(const AUrlOrSpec: string);
@@ -1644,7 +1690,13 @@ type
     Frm: TForm;
     EdtUrl: TEdit;
     BtnAudio: TButton;
+    BtnGo: TButton;
+    BtnClose: TButton;
+    TmrUi: TTimer;
+    FocoInicialFeito: Boolean;
     procedure SyncUi;
+    procedure TopResize(Sender: TObject);
+    procedure TmrUiTick(Sender: TObject);
     procedure BackClick(Sender: TObject);
     procedure FwdClick(Sender: TObject);
     procedure ReloadClick(Sender: TObject);
@@ -1665,6 +1717,34 @@ begin
     else
       BtnAudio.Caption := 'Som: ATIVO';
   end;
+end;
+
+procedure TPopoutBrowserHelper.TopResize(Sender: TObject);
+var
+  W: Integer;
+begin
+  { Layout calculado a partir da largura real da barra. Com Anchors, a regra era gravada
+    antes do form ter tamanho final e os botoes da direita (Ir, Som, Voltar ao Studio)
+    acabavam fora da janela. }
+  if (Sender = nil) or (not (Sender is TControl)) then Exit;
+  W := TControl(Sender).Width;
+  if BtnClose <> nil then BtnClose.SetBounds(W - 154, 5, 146, 26);
+  if BtnAudio <> nil then BtnAudio.SetBounds(W - 270, 5, 108, 26);
+  if BtnGo <> nil then BtnGo.SetBounds(W - 320, 5, 42, 26);
+  if EdtUrl <> nil then EdtUrl.SetBounds(164, 6, Max(120, W - 320 - 8 - 164), 24);
+end;
+
+procedure TPopoutBrowserHelper.TmrUiTick(Sender: TObject);
+begin
+  if Host = nil then Exit;
+  { Foco inicial no site (so funciona com a janela ja visivel), depois mantem a barra
+    de endereco em dia com a navegacao. }
+  if (not FocoInicialFeito) and (Frm <> nil) and Frm.Visible then
+  begin
+    FocoInicialFeito := True;
+    Host.FocusBrowser;
+  end;
+  SyncUi;
 end;
 
 procedure TPopoutBrowserHelper.BackClick(Sender: TObject);
@@ -1715,7 +1795,7 @@ procedure AbrirJanelaInterativaWebBrowser(AHost: TVMixWebBrowserHost; const ATit
 var
   Helper: TPopoutBrowserHelper;
   PnlTop, PnlBody: TPanel;
-  BtnBack, BtnFwd, BtnRel, BtnGo, BtnClose: TButton;
+  BtnBack, BtnFwd, BtnRel: TButton;
   OrigParent: TWinControl;
   OrigMouse, OrigKb: Boolean;
 begin
@@ -1764,30 +1844,26 @@ begin
       Helper.EdtUrl := TEdit.Create(Helper.Frm);
       Helper.EdtUrl.Parent := PnlTop;
       Helper.EdtUrl.SetBounds(164, 6, 680, 24);
-      Helper.EdtUrl.Anchors := [akLeft, akTop, akRight];
       Helper.EdtUrl.Color := RGB(30, 41, 59);
       Helper.EdtUrl.Font.Color := clWhite;
       Helper.EdtUrl.OnKeyPress := Helper.UrlKeyPress;
 
-      BtnGo := TButton.Create(Helper.Frm);
-      BtnGo.Parent := PnlTop;
-      BtnGo.SetBounds(852, 5, 42, 26);
-      BtnGo.Anchors := [akTop, akRight];
-      BtnGo.Caption := 'Ir';
-      BtnGo.OnClick := Helper.GoClick;
+      Helper.BtnGo := TButton.Create(Helper.Frm);
+      Helper.BtnGo.Parent := PnlTop;
+      Helper.BtnGo.Caption := 'Ir';
+      Helper.BtnGo.OnClick := Helper.GoClick;
 
       Helper.BtnAudio := TButton.Create(Helper.Frm);
       Helper.BtnAudio.Parent := PnlTop;
-      Helper.BtnAudio.SetBounds(902, 5, 108, 26);
-      Helper.BtnAudio.Anchors := [akTop, akRight];
       Helper.BtnAudio.OnClick := Helper.AudioClick;
 
-      BtnClose := TButton.Create(Helper.Frm);
-      BtnClose.Parent := PnlTop;
-      BtnClose.SetBounds(1018, 5, 146, 26);
-      BtnClose.Anchors := [akTop, akRight];
-      BtnClose.Caption := 'Voltar ao Studio';
-      BtnClose.OnClick := Helper.CloseClick;
+      Helper.BtnClose := TButton.Create(Helper.Frm);
+      Helper.BtnClose.Parent := PnlTop;
+      Helper.BtnClose.Caption := 'Voltar ao Studio';
+      Helper.BtnClose.OnClick := Helper.CloseClick;
+
+      PnlTop.OnResize := Helper.TopResize;
+      Helper.TopResize(PnlTop);
 
       PnlBody := TPanel.Create(Helper.Frm);
       PnlBody.Parent := Helper.Frm;
@@ -1796,18 +1872,28 @@ begin
       PnlBody.Color := clBlack;
       PnlBody.ParentBackground := False;
 
+      { Reparenta primeiro e so depois libera mouse/teclado: o HWND do painel e recriado
+        na troca e a politica precisa valer para o HWND novo. }
+      AHost.ReparentTo(PnlBody);
       AHost.SetMouseEnabled(True);
       AHost.SetKeyboardEnabled(True);
-      AHost.ReparentTo(PnlBody);
       Helper.SyncUi;
+
+      Helper.TmrUi := TTimer.Create(Helper.Frm);
+      Helper.TmrUi.Interval := 400;
+      Helper.TmrUi.OnTimer := Helper.TmrUiTick;
+      Helper.TmrUi.Enabled := True;
 
       Helper.Frm.ShowModal;
     finally
+      if Helper.TmrUi <> nil then
+        Helper.TmrUi.Enabled := False;
       try
-        AHost.SetMouseEnabled(OrigMouse);
-        AHost.SetKeyboardEnabled(OrigKb);
+        { Volta ao Studio antes de restaurar a politica, pelo mesmo motivo acima }
         if OrigParent <> nil then
           AHost.ReparentTo(OrigParent);
+        AHost.SetMouseEnabled(OrigMouse);
+        AHost.SetKeyboardEnabled(OrigKb);
       except
       end;
       Helper.Frm.Free;
