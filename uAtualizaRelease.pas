@@ -7,9 +7,9 @@ uses
 
 const
   // Versao atual do sistema / executavel
-  VERSAO_SISTEMA_ATUAL  = '1.2.1';
+  VERSAO_SISTEMA_ATUAL  = '1.2.2';
   // Codigo numerico sequencial da ultima release implementada no codigo-fonte
-  ULTIMA_RELEASE_CODIGO = 25;
+  ULTIMA_RELEASE_CODIGO = 26;
 
 { Execucao de comandos SQL no banco de dados }
 function ExecutarComandoSQL(const ASQL: string; out AErro: string): Boolean; overload;
@@ -2051,6 +2051,23 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 025 concluida com sucesso.'#13#10;
 end;
 
+{ Release 26: Estabilidade do modulo Materias (sem alteracao de estrutura no banco) }
+function AplicarRelease_026(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) +
+    ' - Aplicando Release 026: Correcoes de estabilidade do modulo Materias (somente executavel).'#13#10;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 026 concluida com sucesso.'#13#10;
+end;
+
 
 { ----------------------------------------------------------------------------
   Rotina orquestradora: executa todas as releases pendentes em sequencia
@@ -2650,6 +2667,27 @@ begin
       begin
         RegistrarRelease(25, '1.2.1', 'Modulo Documentos da Igreja: Tabela de Passes, Escala Diaconos e Envelopes', LogRelease + ' ERRO: ' + Erro, 'ERRO');
         AMensagens := 'Falha na Release 025: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 26 ---
+    if (iReleaseBanco < 26) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_026(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(26, '1.2.2', 'Estabilidade do modulo Materias (Take, miniaturas, arrastar arquivos, espelho de captura)', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(26, '1.2.2', 'Estabilidade do modulo Materias');
+        iReleaseBanco := 26;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(26, '1.2.2', 'Estabilidade do modulo Materias (Take, miniaturas, arrastar arquivos, espelho de captura)', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 026: ' + Erro;
         Result := False;
         Exit;
       end;

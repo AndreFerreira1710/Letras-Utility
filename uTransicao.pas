@@ -1679,8 +1679,11 @@ begin
         Exit;
       end;
 
+      { Present estica o back buffer para a area da janela: mesmo com tamanho diferente
+        (logo apos redimensionar, antes do reset do device) desenha a cena em vez de pintar
+        preto por cima do que a thread de render acabou de apresentar. }
       if FGpuAtivo and (PState <> nil) and (PState^.Device <> nil) and
-         (FBackW = W) and (FBackH = H) then
+         (FBackW > 0) and (FBackH > 0) then
       begin
         RenderizarAtualLocked(False);
         PState^.Device.Present(nil, nil, 0, nil);
@@ -1708,10 +1711,17 @@ begin
   try
     if (ClientWidth > 0) and (ClientHeight > 0) and
        ((ClientWidth <> FBackW) or (ClientHeight <> FBackH)) then
+    begin
       FDeviceNeedsReset := True;
+      { Redesenha ja no novo tamanho, mesmo sem quadro novo (video pausado, imagem
+        parada). Sem isso o reset do device so acontecia no proximo quadro e a area
+        ficava preta (ex.: compositor levado para o monitor do Program). }
+      FForcePresent := True;
+    end;
   finally
     LeaveCriticalSection(FCritSec);
   end;
+  SinalizarThreadRender;
 end;
 
 procedure TSlideGpuStage.RecarregarConfig;

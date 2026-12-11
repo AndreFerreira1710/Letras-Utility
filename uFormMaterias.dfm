@@ -583,7 +583,7 @@ object FormMaterias: TFormMaterias
           Height = 12
           Alignment = taCenter
           AutoSize = False
-          Caption = 'T-BAR FADER'
+          Caption = 'T-BAR 0%'
           Font.Charset = DEFAULT_CHARSET
           Font.Color = 14869218
           Font.Height = -10
@@ -656,7 +656,7 @@ object FormMaterias: TFormMaterias
         Top = 234
         Width = 112
         Height = 16
-        Caption = 'Fade de '#225'udio'
+        Caption = 'Fade '#225'udio'
         Checked = True
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
@@ -673,7 +673,7 @@ object FormMaterias: TFormMaterias
         Top = 252
         Width = 112
         Height = 16
-        Caption = 'Repetir (Loop)'
+        Caption = 'Repetir'
         Font.Charset = DEFAULT_CHARSET
         Font.Color = clWhite
         Font.Height = -11
@@ -780,7 +780,7 @@ object FormMaterias: TFormMaterias
           Width = 90
           Height = 15
           Alignment = taRightJustify
-          Caption = #9679' NO TEL'#195'O'
+          Caption = #8226' NO TEL'#195'O'
           Font.Charset = DEFAULT_CHARSET
           Font.Color = clWhite
           Font.Height = -11
