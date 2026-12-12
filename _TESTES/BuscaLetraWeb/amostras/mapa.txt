@@ -1,0 +1,12 @@
+# arquivo|URL exata que o app pede (termo de teste: "castelo forte")
+solr_h2.json|https://solr.sscdn.co/cc/h2/?q=castelo%20forte
+solr_s1.json|https://solr.sscdn.co/cc/s1/?q=castelo%20forte
+solr_m1.json|https://solr.sscdn.co/letras/m1/?q=castelo%20forte
+letrascombr_api.json|https://www.letras.com.br/api/search?q=castelo%20forte
+harpa_wp.json|https://louvoresdaharpa.com.br/wp-json/wp/v2/search?per_page=20&search=castelo%20forte
+genius_api.json|https://genius.com/api/search/song?per_page=10&q=castelo%20forte
+lrclib_api.json|https://lrclib.net/api/search?q=castelo%20forte
+harpa_pagina.html|https://louvoresdaharpa.com.br/hino-581-da-harpa-castelo-forte-letra/
+letrascombr_pagina.html|https://www.letras.com.br/harpa-crista/castelo-forte-581
+vagalume_pagina.html|https://www.vagalume.com.br/harpa-crista/castelo-forte.html
+genius_pagina.html|https://genius.com/Novo-canto-castelo-forte-lyrics

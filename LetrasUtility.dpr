@@ -19,6 +19,7 @@ uses
   uFormEditorBiblia in 'uFormEditorBiblia.pas' {FormEditorBiblia},
   uFormGeradorHino in 'uFormGeradorHino.pas' {FormGeradorHino},
   uFormBuscaLetraWeb in 'uFormBuscaLetraWeb.pas' {FormBuscaLetraWeb},
+  uLetraWebProvedores in 'uLetraWebProvedores.pas',
   uFormMaterias in 'uFormMaterias.pas' {FormMaterias},
   uFormExibicao in 'uFormExibicao.pas' {FormExibicao},
   uFormDestaques in 'uFormDestaques.pas' {FormDestaques},

@@ -1,0 +1,74 @@
+({
+  "response":{"numFound":162,"start":0,"maxScore":158.19092,"numFoundExact":true,"docs":[
+      {
+        "t":"2",
+        "s":158.19092,
+        "b":0,
+        "m":"Castelo Forte",
+        "a":"Ipalpha",
+        "i":"3/f/c/3/3fc3c9dd522aaf1a7007d6cc426d4ab7-tb.jpg",
+        "d":"ipalpha",
+        "u":"castelo-forte"},
+      {
+        "t":"2",
+        "s":94.66565,
+        "b":0,
+        "m":"Castelo Forte",
+        "a":"Projeto Sola",
+        "i":"e/2/f/f/e2ffc0a67096ab15d25a206a8b1b3828-tb.jpg",
+        "d":"projeto-sola",
+        "u":"castelo-forte"},
+      {
+        "t":"2",
+        "s":91.12122,
+        "b":0,
+        "m":"323 - Castelo Forte",
+        "a":"Cantor Cristão",
+        "i":"a/a/0/e/aa0e388156fcfcc35a4ebe704cb34f3b-tb.jpg",
+        "d":"cantor-cristao",
+        "u":"castelo-forte"},
+      {
+        "t":"2",
+        "s":90.606766,
+        "b":0,
+        "m":"Castelo Forte",
+        "a":"Hinário Presbiteriano Novo Cântico",
+        "i":"",
+        "d":"hinario-presbiteriano-novo-cantico",
+        "u":"castelo-forte"},
+      {
+        "t":"2",
+        "s":90.48294,
+        "b":0,
+        "m":"Castelo Forte",
+        "a":"Castelo Forte",
+        "i":"",
+        "d":"castelo-forte",
+        "u":"castelo-forte"},
+      {
+        "t":"1",
+        "s":96.290344,
+        "m":"Castelo Forte",
+        "a":"Castelo Forte",
+        "i":"",
+        "d":"castelo-forte"},
+      {
+        "t":"1",
+        "s":70.82506,
+        "m":"Quarteto Castelo Forte",
+        "a":"Quarteto Castelo Forte",
+        "i":"4/6/e/d/46edd4da03cd9f6fb9eebf18eede6c46-tb.jpg",
+        "d":"quarteto-castelo-forte"}]
+  },
+  "highlighting":{
+    "mus468582":{
+      "letra":["<b>Castelo</b> <b>forte</b> é o nosso Deus  Escudo e boa espada  Com Seu poder defende os Seus  A Sua Igreja amada    Com força e com furor  nos prova o tentador  Com artimanhas tais e astúcias infernais  Iguais não há na Terra    A nossa força nada faz  Estamos nós perdidos  Mas nosso Deus socorro traz  E somos protegidos    Defende-nos  Jesus  O que venceu na cruz  Senhor dos altos céus  Que  sendo o próprio Deus  Triunfa na batalha    Sim que a palavra ficará  Sabemos com certeza  Pois ela nos ajudará  Com armas de defesa    Se temos de perder família  bens  poder  E  embora a vida vá  por"]},
+    "mus3293822":{
+      "letra":["<b>Castelo</b> <b>forte</b> é o nosso Deus Escudo e boa espada Com seu poder defende os seus A sua igreja amada  Com força e com furor Nos prova o tentador  com artimanhas tais E astúcias infernais Iguais não há na terra  A nossa força nada faz Estamos nós perdidos  mas nosso Deus socorros traz E somos protegidos  Defende-nos Jesus  o que venceu na cruz Senhor dos altos céus  que sendo o próprio Deus Triunfa na batalha  Sim que a palavra ficará Sabemos com certeza  pois ela nos ajudará Com armas de defesa  Se temos que perder Famílias  bens e poder Embora vida vá  por nós Jesus está E nos"]},
+    "mus245155":{
+      "letra":["<b>Castelo</b> <b>forte</b> é nosso Deus Espada e bom escudo Com seu poder defende os seus Em todo transe agudo  Com fúria pertinaz Persegue Satanás Com artimanhas tais E astúcias tão cruéis Que iguais não há na terra  A nossa força nada faz Estamos  sim  perdidos Mas nosso Deus socorro traz E somos protegidos  Defende-nos Jesus O que venceu na cruz Senhor dos altos céus E sendo o próprio Deus Triunfa na batalha  Se nos quisessem devorar Demônios não contados Não nos podiam assustar Nem somos derrotados  O grande acusador Dos servos do Senhor Já condenado está Vencido cairá Por uma só palavra"]},
+    "mus429470":{
+      "letra":["<b>Castelo</b> <b>forte</b> é nosso Deus   Espada e bom escudo!  "]},
+    "mus69509":{},
+    "art30126":{},
+    "art87504":{}}})
