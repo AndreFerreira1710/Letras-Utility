@@ -112,9 +112,10 @@ object FormBuscaLetraWeb: TFormBuscaLetraWeb
     object chkLetrasMusBr: TWebToggle
       Left = 20
       Top = 58
-      Width = 345
+      Width = 140
       Height = 20
-      Caption = 'Pesquisar em https://www.letras.mus.br (Recomendado)'
+      Hint = 'Pesquisa no '#237'ndice do letras.mus.br (recomendado)'
+      Caption = 'letras.mus.br'
       Checked = True
       Font.Charset = DEFAULT_CHARSET
       Font.Color = 2957086
@@ -122,16 +123,19 @@ object FormBuscaLetraWeb: TFormBuscaLetraWeb
       Font.Name = 'Inter'
       Font.Style = [fsBold]
       ParentFont = False
+      ParentShowHint = False
+      ShowHint = True
       State = cbChecked
       TabOrder = 3
-      OnClick = chkLetrasMusBrClick
+      OnClick = FonteToggleClick
     end
-    object chkBuscaComplementar: TWebToggle
-      Left = 385
+    object chkFonteLetrasComBr: TWebToggle
+      Left = 170
       Top = 58
-      Width = 285
+      Width = 140
       Height = 20
-      Caption = 'Busca complementar (Vagalume / LRCLIB)'
+      Hint = 'Pesquisa e letra completa do letras.com.br'
+      Caption = 'letras.com.br'
       Checked = True
       Font.Charset = DEFAULT_CHARSET
       Font.Color = 2957086
@@ -139,15 +143,19 @@ object FormBuscaLetraWeb: TFormBuscaLetraWeb
       Font.Name = 'Inter'
       Font.Style = []
       ParentFont = False
+      ParentShowHint = False
+      ShowHint = True
       State = cbChecked
       TabOrder = 4
+      OnClick = FonteToggleClick
     end
-    object chkBuscaConteudo: TWebToggle
-      Left = 690
+    object chkFonteHarpa: TWebToggle
+      Left = 320
       Top = 58
-      Width = 360
+      Width = 165
       Height = 20
-      Caption = 'Buscar por T'#237'tulo e tamb'#233'm pelo Conte'#250'do da Letra'
+      Hint = 'Hinos da Harpa Crist'#227' (louvoresdaharpa.com.br)'
+      Caption = 'Louvores da Harpa'
       Checked = True
       Font.Charset = DEFAULT_CHARSET
       Font.Color = 2957086
@@ -155,8 +163,71 @@ object FormBuscaLetraWeb: TFormBuscaLetraWeb
       Font.Name = 'Inter'
       Font.Style = []
       ParentFont = False
+      ParentShowHint = False
+      ShowHint = True
       State = cbChecked
       TabOrder = 5
+      OnClick = FonteToggleClick
+    end
+    object chkFonteVagalume: TWebToggle
+      Left = 495
+      Top = 58
+      Width = 110
+      Height = 20
+      Hint = 'Usado para obter a letra (o Vagalume n'#227'o tem pesquisa aberta)'
+      Caption = 'Vagalume'
+      Checked = True
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = 2957086
+      Font.Height = -12
+      Font.Name = 'Inter'
+      Font.Style = []
+      ParentFont = False
+      ParentShowHint = False
+      ShowHint = True
+      State = cbChecked
+      TabOrder = 6
+      OnClick = FonteToggleClick
+    end
+    object chkFonteGenius: TWebToggle
+      Left = 615
+      Top = 58
+      Width = 100
+      Height = 20
+      Hint = 'Pesquisa e letra do Genius (louvor contempor'#226'neo)'
+      Caption = 'Genius'
+      Checked = True
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = 2957086
+      Font.Height = -12
+      Font.Name = 'Inter'
+      Font.Style = []
+      ParentFont = False
+      ParentShowHint = False
+      ShowHint = True
+      State = cbChecked
+      TabOrder = 7
+      OnClick = FonteToggleClick
+    end
+    object chkFonteLrcLib: TWebToggle
+      Left = 725
+      Top = 58
+      Width = 100
+      Height = 20
+      Hint = 'Base aberta de letras (pouca cobertura de hinos)'
+      Caption = 'LRCLIB'
+      Checked = True
+      Font.Charset = DEFAULT_CHARSET
+      Font.Color = 2957086
+      Font.Height = -12
+      Font.Name = 'Inter'
+      Font.Style = []
+      ParentFont = False
+      ParentShowHint = False
+      ShowHint = True
+      State = cbChecked
+      TabOrder = 8
+      OnClick = FonteToggleClick
     end
   end
   object pnlCorpo: TWebPanel

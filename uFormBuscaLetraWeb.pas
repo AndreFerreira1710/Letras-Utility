@@ -5,22 +5,21 @@ interface
 uses
   Windows, Messages, SysUtils, Classes, Graphics, Controls, Forms, Dialogs,
   StdCtrls, ExtCtrls, ShellAPI, WinInet, uWebButton, uWebLabel, uWebPanel,
-  uWebInput, uWebToggle, uWebListBox;
+  uWebInput, uWebToggle, uWebListBox, uLetraWebProvedores;
 
 const
   WM_WEB_BUSCA_DONE = WM_APP + 245;
   WM_WEB_LETRA_DONE = WM_APP + 246;
 
 type
-  TResultadoLetraWeb = record
+  { Hino do acervo local (tabela HINOS), para o aviso "ja existe no seu acervo" (I7). }
+  TItemAcervoLocal = record
+    IdHino: Integer;
+    Numero: Integer;
     Titulo: string;
     Autor: string;
-    ArtistaSlug: string;
-    MusicaSlug: string;
-    UrlCompleta: string;
-    FonteBadge: string;
-    LetraBruta: string;
-    LetraFormatada: string;
+    Pasta: string;
+    ChaveTitulo: string;
   end;
 
   TEstrofePreviewWeb = record
@@ -38,8 +37,11 @@ type
     edtBuscaWeb: TWebEdit;
     btnPesquisarWeb: TWebButton;
     chkLetrasMusBr: TWebToggle;
-    chkBuscaComplementar: TWebToggle;
-    chkBuscaConteudo: TWebToggle;
+    chkFonteLetrasComBr: TWebToggle;
+    chkFonteHarpa: TWebToggle;
+    chkFonteVagalume: TWebToggle;
+    chkFonteGenius: TWebToggle;
+    chkFonteLrcLib: TWebToggle;
     pnlCorpo: TWebPanel;
     pnlEsquerda: TWebPanel;
     pnlHeaderResultados: TWebPanel;
@@ -66,7 +68,7 @@ type
     procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure edtBuscaWebKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure btnPesquisarWebClick(Sender: TObject);
-    procedure chkLetrasMusBrClick(Sender: TObject);
+    procedure FonteToggleClick(Sender: TObject);
     procedure lstResultadosDrawItem(Control: TWinControl; Index: Integer;
       Rect: TRect; State: TOwnerDrawState);
     procedure lstResultadosClick(Sender: TObject);
@@ -90,13 +92,52 @@ type
     FLetraEscolhida: string;
     FFormatarDuasLinhas: Boolean;
     FBuscaGeneration: Integer;
-    FLetraGeneration: Integer;
     FBuscaEmAndamento: Boolean;
+    FConsulta: TConsultaHino;
+    FBuscasPendentes: Integer;
+    FBuscaFinalizada: Boolean;
+    FFontesAtrasadas: Integer;
+    FTimerBusca: TTimer;
+    FProximoId: Integer;
+    FFavoritos: TStringList;
+    FAcervo: array of TItemAcervoLocal;
+    FAcervoCarregado: Boolean;
+    FUsuarioEscolheu: Boolean;
+    FPastaCache: string;
+    FTogglesFonte: array of TWebToggle;
+    FIdsFonte: array of string;
+    FCarregandoFontes: Boolean;
+    procedure RegistrarToggleFonte(AToggle: TWebToggle; const AId: string);
+    procedure CarregarFontesSalvas;
+    procedure SalvarFontes;
+    procedure AtualizarBadgeFontes;
+    function ProvedoresAtivos: string;
+    function AlgumaFonteComPesquisaAtiva: Boolean;
     procedure WMWebBuscaDone(var Msg: TMessage); message WM_WEB_BUSCA_DONE;
     procedure WMWebLetraDone(var Msg: TMessage); message WM_WEB_LETRA_DONE;
     procedure ExecutarPesquisaWeb;
+    procedure PesquisarTermo(const ATermo: string);
+    procedure TimerBuscaTimer(Sender: TObject);
+    procedure MesclarResultadosWeb(const AItems: array of TResultadoLetraWeb);
+    procedure ReordenarResultados;
+    procedure AtualizarListaResultados;
+    procedure AtualizarCabecalhoResultados;
+    procedure FinalizarBusca(APorTempo: Boolean);
+    procedure RemoverSugestoes;
+    function ContarTipo(ATipo: TTipoResultadoWeb): Integer;
+    function IndicePorId(AId: Integer): Integer;
+    procedure IniciarCargaLetra(AIndex: Integer);
+    procedure PreCarregarLetras;
+    procedure CarregarAcervoLocal;
+    procedure PesquisarAcervoLocal;
+    procedure CarregarLetraDoAcervo(AIndex: Integer);
+    procedure CarregarFavoritos;
+    procedure RegistrarFavorito(const AArtista: string);
+    procedure AcionarItemSelecionado;
     procedure CarregarLetraDoItem(AIndex: Integer);
-    procedure AplicarLetraNaPreview(AIndex: Integer; const ALetraObtida: string);
+    procedure AplicarLetraNaPreview(AIndex: Integer; const ALetraObtida, AFonteLetra: string;
+      AReconstruida: Boolean);
+    procedure MostrarLetraIndisponivel(AIndex: Integer);
     procedure MontarEstrofesPreview(const ALetraBase: string);
     function GerarTextoFinalParaGerador: string;
     function ReconstruirEstrofesLetrasMusBr(const ALetraSolr: string): string;
@@ -113,238 +154,9 @@ var
 
 implementation
 
-uses uWebDialog, uFormAguarde, uTextoUtils;
+uses IniFiles, IB_Components, IB_Access, uWebDialog, uFormAguarde, uTextoUtils, udmDados;
 
 {$R *.dfm}
-
-{ ============================================================================
-  Utilitarios de Codificacao UTF-8 / JSON / HTML para Windows-1252 (Delphi 7)
-  ============================================================================ }
-
-function UrlEncodeUTF8(const S: string): string;
-var
-  UTF8Str: UTF8String;
-  I: Integer;
-  B: Byte;
-begin
-  Result := '';
-  UTF8Str := AnsiToUtf8(S);
-  for I := 1 to Length(UTF8Str) do
-  begin
-    B := Byte(UTF8Str[I]);
-    if Chr(B) in ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.'] then
-      Result := Result + Chr(B)
-    else if Chr(B) = ' ' then
-      Result := Result + '%20'
-    else
-      Result := Result + '%' + IntToHex(B, 2);
-  end;
-end;
-
-function ConverterCodePointParaAnsi(ACodePoint: Integer): string;
-var
-  WChar: WideString;
-begin
-  case ACodePoint of
-    0..31:
-      if ACodePoint in [9, 10, 13] then
-        Result := Chr(ACodePoint)
-      else
-        Result := '';
-    32..170, 172..186, 188..255:
-      Result := Chr(ACodePoint);
-    $2018, $2019, $201A, $2032:
-      Result := '''';
-    $201C, $201D, $201E, $00AB, $00BB:
-      Result := '"';
-    $2013, $2014, $2212:
-      Result := '-';
-    $2026:
-      Result := '...';
-    $2022:
-      Result := #149;
-  else
-    SetLength(WChar, 1);
-    WChar[1] := WideChar(ACodePoint);
-    Result := WideCharToString(PWideChar(WChar));
-  end;
-end;
-
-function DecodificarUTF8Seguro(const S: string): string;
-begin
-  Result := ConverterUTF8ParaAnsi(S);
-end;
-
-function DecodificarJsonString(const S: string): string;
-var
-  I, CodeVal: Integer;
-  Hex4: string;
-begin
-  Result := '';
-  I := 1;
-  while I <= Length(S) do
-  begin
-    if (S[I] = '\') and (I < Length(S)) then
-    begin
-      Inc(I);
-      case S[I] of
-        '"': Result := Result + '"';
-        '\': Result := Result + '\';
-        '/': Result := Result + '/';
-        'n': Result := Result + #13#10;
-        'r': ;
-        't': Result := Result + ' ';
-        'u':
-          if I + 4 <= Length(S) then
-          begin
-            Hex4 := '$' + Copy(S, I + 1, 4);
-            CodeVal := StrToIntDef(Hex4, 32);
-            Result := Result + ConverterCodePointParaAnsi(CodeVal);
-            Inc(I, 4);
-          end;
-      else
-        Result := Result + S[I];
-      end;
-    end
-    else
-      Result := Result + S[I];
-    Inc(I);
-  end;
-  Result := DecodificarUTF8Seguro(Result);
-end;
-
-function LimparTagsEEntidadesHTML(const S: string): string;
-var
-  T, NumEnt: string;
-  I, P1, P2, CodeVal, NextPos: Integer;
-  InTag: Boolean;
-begin
-  T := DecodificarUTF8Seguro(S);
-  T := StringReplace(T, '<br/>', #13#10, [rfReplaceAll, rfIgnoreCase]);
-  T := StringReplace(T, '<br />', #13#10, [rfReplaceAll, rfIgnoreCase]);
-  T := StringReplace(T, '<br>', #13#10, [rfReplaceAll, rfIgnoreCase]);
-  T := StringReplace(T, '</p>', #13#10#13#10, [rfReplaceAll, rfIgnoreCase]);
-  T := StringReplace(T, '<p>', '', [rfReplaceAll, rfIgnoreCase]);
-
-  Result := '';
-  InTag := False;
-  for I := 1 to Length(T) do
-  begin
-    if T[I] = '<' then
-      InTag := True
-    else if T[I] = '>' then
-      InTag := False
-    else if not InTag then
-      Result := Result + T[I];
-  end;
-
-  { Entidades nomeadas comuns em Portugues }
-  Result := StringReplace(Result, '&amp;', '&', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&quot;', '"', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&#39;', '''', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&apos;', '''', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&nbsp;', ' ', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&lt;', '<', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&gt;', '>', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&ldquo;', '"', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&rdquo;', '"', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&lsquo;', '''', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&rsquo;', '''', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&ndash;', '-', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&mdash;', '-', [rfReplaceAll, rfIgnoreCase]);
-  Result := StringReplace(Result, '&aacute;', #225, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Aacute;', #193, [rfReplaceAll]);
-  Result := StringReplace(Result, '&agrave;', #224, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Agrave;', #192, [rfReplaceAll]);
-  Result := StringReplace(Result, '&acirc;', #226, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Acirc;', #194, [rfReplaceAll]);
-  Result := StringReplace(Result, '&atilde;', #227, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Atilde;', #195, [rfReplaceAll]);
-  Result := StringReplace(Result, '&eacute;', #233, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Eacute;', #201, [rfReplaceAll]);
-  Result := StringReplace(Result, '&ecirc;', #234, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Ecirc;', #202, [rfReplaceAll]);
-  Result := StringReplace(Result, '&iacute;', #237, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Iacute;', #205, [rfReplaceAll]);
-  Result := StringReplace(Result, '&oacute;', #243, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Oacute;', #211, [rfReplaceAll]);
-  Result := StringReplace(Result, '&ocirc;', #244, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Ocirc;', #212, [rfReplaceAll]);
-  Result := StringReplace(Result, '&otilde;', #245, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Otilde;', #213, [rfReplaceAll]);
-  Result := StringReplace(Result, '&uacute;', #250, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Uacute;', #218, [rfReplaceAll]);
-  Result := StringReplace(Result, '&ccedil;', #231, [rfReplaceAll]);
-  Result := StringReplace(Result, '&Ccedil;', #199, [rfReplaceAll]);
-  Result := StringReplace(Result, '&ordf;', #170, [rfReplaceAll]);
-  Result := StringReplace(Result, '&ordm;', #186, [rfReplaceAll]);
-
-  { Entidades numericas decimais/hexadecimais como &#225; ou &#xE1; }
-  P1 := Pos('&#', Result);
-  while P1 > 0 do
-  begin
-    P2 := Pos(';', Copy(Result, P1, 12));
-    if P2 > 2 then
-    begin
-      NumEnt := Copy(Result, P1 + 2, P2 - 3);
-      if (NumEnt <> '') and (UpCase(NumEnt[1]) = 'X') then
-        CodeVal := StrToIntDef('$' + Copy(NumEnt, 2, MaxInt), -1)
-      else
-        CodeVal := StrToIntDef(NumEnt, -1);
-      if CodeVal > 0 then
-      begin
-        Delete(Result, P1, P2);
-        Insert(ConverterCodePointParaAnsi(CodeVal), Result, P1);
-      end;
-    end;
-    NextPos := Pos('&#', Copy(Result, P1 + 2, MaxInt));
-    if NextPos > 0 then
-      P1 := P1 + 1 + NextPos
-    else
-      P1 := 0;
-  end;
-
-  Result := DecodificarUTF8Seguro(Result);
-end;
-
-function ExtrairCampoJson(const ABloco, AChave: string): string;
-var
-  Padrao: string;
-  P, I: Integer;
-  Escapado: Boolean;
-begin
-  Result := '';
-  Padrao := '"' + AChave + '":"';
-  P := Pos(Padrao, ABloco);
-  if P = 0 then
-  begin
-    Padrao := '"' + AChave + '": "';
-    P := Pos(Padrao, ABloco);
-  end;
-  if P = 0 then Exit;
-
-  I := P + Length(Padrao);
-  Escapado := False;
-  while I <= Length(ABloco) do
-  begin
-    if Escapado then
-    begin
-      Result := Result + ABloco[I];
-      Escapado := False;
-    end
-    else if ABloco[I] = '\' then
-    begin
-      Result := Result + '\';
-      Escapado := True;
-    end
-    else if ABloco[I] = '"' then
-      Break
-    else
-      Result := Result + ABloco[I];
-    Inc(I);
-  end;
-  Result := Trim(DecodificarJsonString(Result));
-end;
 
 function NormalizarParaComparacao(const S: string): string;
 var
@@ -386,155 +198,11 @@ begin
   Result := (C in ['A'..'Z']) or (C in [#192..#221]);
 end;
 
-function BaixarUrlUTF8Http(const AUrl: string): string;
-var
-  hInet, hUrl: HINTERNET;
-  Buffer: array[0..32767] of Byte;
-  BytesRead, TimeoutMs, Flags: DWORD;
-  MS: TMemoryStream;
-  RawUTF8, Headers: string;
-begin
-  Result := '';
-  hInet := InternetOpen('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-    INTERNET_OPEN_TYPE_PRECONFIG, nil, nil, 0);
-  if hInet = nil then Exit;
-  try
-    TimeoutMs := 10000;
-    InternetSetOption(hInet, INTERNET_OPTION_CONNECT_TIMEOUT, @TimeoutMs, SizeOf(TimeoutMs));
-    InternetSetOption(hInet, INTERNET_OPTION_SEND_TIMEOUT, @TimeoutMs, SizeOf(TimeoutMs));
-    InternetSetOption(hInet, INTERNET_OPTION_RECEIVE_TIMEOUT, @TimeoutMs, SizeOf(TimeoutMs));
-
-    Headers := 'Accept: application/json, text/html, */*'#13#10 +
-               'Accept-Language: pt-BR,pt;q=0.9,en-US;q=0.8'#13#10;
-    Flags := INTERNET_FLAG_RELOAD or INTERNET_FLAG_NO_CACHE_WRITE;
-    if Pos('https://', LowerCase(AUrl)) = 1 then
-      Flags := Flags or INTERNET_FLAG_SECURE;
-
-    hUrl := InternetOpenUrl(hInet, PChar(AUrl), PChar(Headers), Length(Headers), Flags, 0);
-    if hUrl <> nil then
-    try
-      MS := TMemoryStream.Create;
-      try
-        repeat
-          BytesRead := 0;
-          if not InternetReadFile(hUrl, @Buffer[0], SizeOf(Buffer), BytesRead) then
-            Break;
-          if BytesRead > 0 then
-            MS.WriteBuffer(Buffer[0], BytesRead);
-        until BytesRead = 0;
-        if MS.Size > 0 then
-        begin
-          SetString(RawUTF8, PChar(MS.Memory), MS.Size);
-          Result := DecodificarUTF8Seguro(RawUTF8);
-        end;
-      finally
-        MS.Free;
-      end;
-    finally
-      InternetCloseHandle(hUrl);
-    end;
-  finally
-    InternetCloseHandle(hInet);
-  end;
-end;
-
-function BuscarLetraNoLetrasSolrHttp(const ATitulo, AAutor,
-  AArtistaSlug, AMusicaSlug: string): string;
-var
-  Consulta, JsonResp, Resto, Bloco, LetraCand, DnsCand: string;
-  P1, P2: Integer;
-begin
-  Result := '';
-  Consulta := StringReplace(ATitulo + ' ' + AAutor, '-', ' ', [rfReplaceAll]);
-  Consulta := StringReplace(Consulta, '/', ' ', [rfReplaceAll]);
-  Consulta := StringReplace(Consulta, '(', ' ', [rfReplaceAll]);
-  Consulta := StringReplace(Consulta, ')', ' ', [rfReplaceAll]);
-
-  JsonResp := BaixarUrlUTF8Http('https://solr.sscdn.co/cc/s1/?q=' + UrlEncodeUTF8(Consulta));
-  Resto := JsonResp;
-  while True do
-  begin
-    P1 := Pos('"t":', Resto);
-    if P1 = 0 then Break;
-    P2 := Pos('},', Copy(Resto, P1, MaxInt));
-    if P2 = 0 then P2 := Pos('}]', Copy(Resto, P1, MaxInt));
-    if P2 = 0 then Break;
-    Bloco := Copy(Resto, P1, P2);
-    Delete(Resto, 1, P1 + P2 - 1);
-
-    LetraCand := ExtrairCampoJson(Bloco, 'letra');
-    DnsCand := ExtrairCampoJson(Bloco, 'dns');
-    if LetraCand <> '' then
-    begin
-      if (AArtistaSlug <> '') and SameText(DnsCand, AArtistaSlug) then
-      begin
-        Result := LetraCand;
-        Exit;
-      end;
-      if Result = '' then
-        Result := LetraCand;
-    end;
-  end;
-end;
-
-function BuscarLetraNoVagalumeHttp(const AArtistaSlug, AMusicaSlug: string): string;
-var
-  UrlVag, Html, SlugSemNum: string;
-  P1, P2, HifenPos: Integer;
-begin
-  Result := '';
-  if (AArtistaSlug = '') or (AMusicaSlug = '') then Exit;
-
-  UrlVag := 'https://www.vagalume.com.br/' + AArtistaSlug + '/' + AMusicaSlug + '.html';
-  Html := BaixarUrlUTF8Http(UrlVag);
-  if (Html = '') or (Pos('lyrics', Html) = 0) then
-  begin
-    HifenPos := LastDelimiter('-', AMusicaSlug);
-    if (HifenPos > 1) and (StrToIntDef(Copy(AMusicaSlug, HifenPos + 1, MaxInt), -1) >= 0) then
-    begin
-      SlugSemNum := Copy(AMusicaSlug, 1, HifenPos - 1);
-      UrlVag := 'https://www.vagalume.com.br/' + AArtistaSlug + '/' + SlugSemNum + '.html';
-      Html := BaixarUrlUTF8Http(UrlVag);
-    end;
-  end;
-
-  P1 := Pos('id=lyrics', Html);
-  if P1 = 0 then P1 := Pos('id="lyrics"', Html);
-  if P1 > 0 then
-  begin
-    Delete(Html, 1, P1);
-    P1 := Pos('>', Html);
-    P2 := Pos('</div>', Html);
-    if (P1 > 0) and (P2 > P1) then
-      Result := Trim(LimparTagsEEntidadesHTML(Copy(Html, P1 + 1, P2 - P1 - 1)));
-  end;
-end;
-
-function BuscarLetraNoLrcLibHttp(const ATitulo, AAutor: string): string;
-var
-  Consulta, JsonResp, Resto, Bloco, LetraCand: string;
-  P1, P2: Integer;
-begin
-  Result := '';
-  Consulta := StringReplace(ATitulo, '-', ' ', [rfReplaceAll]) + ' ' + AAutor;
-  JsonResp := BaixarUrlUTF8Http('https://lrclib.net/api/search?q=' + UrlEncodeUTF8(Consulta));
-  Resto := JsonResp;
-  P1 := Pos('"plainLyrics":', Resto);
-  if P1 > 0 then
-  begin
-    Bloco := Copy(Resto, P1 - 2, 16000);
-    P2 := Pos(',"syncedLyrics":', Bloco);
-    if P2 > 0 then
-      Bloco := Copy(Bloco, 1, P2);
-    LetraCand := ExtrairCampoJson(Bloco, 'plainLyrics');
-    if LetraCand <> '' then
-      Result := LetraCand;
-  end;
-end;
-
 type
+  { Resultado da pesquisa de UM provedor (I5: cada site responde sozinho). }
   TWebBuscaPayload = class
   public
+    ProvedorId: string;
     Items: array of TResultadoLetraWeb;
     ErroMsg: string;
   end;
@@ -543,215 +211,86 @@ type
   private
     FOwnerWnd: HWND;
     FGeneration: Integer;
+    FProvedorId: string;
     FTermo: string;
-    FUseLetrasMusBr: Boolean;
-    FUseComplementar: Boolean;
-    FItems: array of TResultadoLetraWeb;
-    procedure AddUnique(const ATitulo, AAutor, AArtSlug, AMusSlug, AUrl, AFonte, ALetra: string);
+    function DevePararBusca: Boolean;
   protected
     procedure Execute; override;
   public
-    constructor Create(AOwnerWnd: HWND; AGeneration: Integer; const ATermo: string;
-      AUseLetrasMusBr, AUseComplementar: Boolean);
+    constructor Create(AOwnerWnd: HWND; AGeneration: Integer; const AProvedorId, ATermo: string);
   end;
 
   TWebLetraPayload = class
   public
-    ItemIndex: Integer;
+    ItemId: Integer;
     LetraBruta: string;
+    FonteLetra: string;
+    EstrofesReconstruidas: Boolean;
   end;
 
   TWebLetraThread = class(TThread)
   private
     FOwnerWnd: HWND;
     FGeneration: Integer;
-    FItemIndex: Integer;
     FItem: TResultadoLetraWeb;
+    FProvedoresAtivos: string;
+    FPastaCache: string;
+    FFalhasRede: Integer;
+    function PodeContinuar: Boolean;
+    procedure ContarResultadoRede;
+    function Ativo(AProv: TProvedorLetra): Boolean;
   protected
     procedure Execute; override;
   public
-    constructor Create(AOwnerWnd: HWND; AGeneration, AItemIndex: Integer;
-      const AItem: TResultadoLetraWeb);
+    constructor Create(AOwnerWnd: HWND; AGeneration: Integer; const AItem: TResultadoLetraWeb;
+      const AProvedoresAtivos, APastaCache: string);
   end;
 
-constructor TWebBuscaThread.Create(AOwnerWnd: HWND; AGeneration: Integer; const ATermo: string;
-  AUseLetrasMusBr, AUseComplementar: Boolean);
+constructor TWebBuscaThread.Create(AOwnerWnd: HWND; AGeneration: Integer;
+  const AProvedorId, ATermo: string);
 begin
   inherited Create(True);
   FreeOnTerminate := True;
   FOwnerWnd := AOwnerWnd;
   FGeneration := AGeneration;
+  FProvedorId := AProvedorId;
   FTermo := ATermo;
-  FUseLetrasMusBr := AUseLetrasMusBr;
-  FUseComplementar := AUseComplementar;
   Resume;
 end;
 
-procedure TWebBuscaThread.AddUnique(const ATitulo, AAutor, AArtSlug, AMusSlug, AUrl, AFonte, ALetra: string);
-var
-  I, N: Integer;
-  ChaveNova, ChaveAtual: string;
+function TWebBuscaThread.DevePararBusca: Boolean;
 begin
-  if Trim(ATitulo) = '' then Exit;
-  ChaveNova := LowerCase(Trim(ATitulo) + '|' + Trim(AAutor));
-  for I := 0 to High(FItems) do
-  begin
-    ChaveAtual := LowerCase(Trim(FItems[I].Titulo) + '|' + Trim(FItems[I].Autor));
-    if (ChaveAtual = ChaveNova) or ((AUrl <> '') and SameText(FItems[I].UrlCompleta, AUrl)) then
-    begin
-      if (FItems[I].LetraBruta = '') and (ALetra <> '') then
-        FItems[I].LetraBruta := ALetra;
-      Exit;
-    end;
-  end;
-
-  N := Length(FItems);
-  SetLength(FItems, N + 1);
-  FItems[N].Titulo := Trim(ATitulo);
-  FItems[N].Autor := Trim(AAutor);
-  FItems[N].ArtistaSlug := Trim(AArtSlug);
-  FItems[N].MusicaSlug := Trim(AMusSlug);
-  FItems[N].UrlCompleta := Trim(AUrl);
-  FItems[N].FonteBadge := Trim(AFonte);
-  FItems[N].LetraBruta := ALetra;
-  FItems[N].LetraFormatada := '';
+  Result := Terminated or (not IsWindow(FOwnerWnd));
 end;
 
 procedure TWebBuscaThread.Execute;
 var
-  TermoLimpoSolr, JsonResp, Resto, Bloco: string;
-  Tit, Aut, Dns, Slug, Letra, UrlItem: string;
-  P1, P2, I: Integer;
+  Lista: TListaResultadosWeb;
   Payload: TWebBuscaPayload;
+  Prov: TProvedorLetra;
+  I: Integer;
 begin
   Payload := TWebBuscaPayload.Create;
-  SetLength(FItems, 0);
+  Payload.ProvedorId := FProvedorId;
+  Lista := TListaResultadosWeb.Create;
   try
-    TermoLimpoSolr := StringReplace(FTermo, '-', ' ', [rfReplaceAll]);
-    TermoLimpoSolr := StringReplace(TermoLimpoSolr, '/', ' ', [rfReplaceAll]);
-
-    if FUseLetrasMusBr and (not Terminated) and IsWindow(FOwnerWnd) then
-    begin
-      JsonResp := BaixarUrlUTF8Http('https://solr.sscdn.co/cc/h2/?q=' + UrlEncodeUTF8(TermoLimpoSolr));
-      Resto := JsonResp;
-      while (not Terminated) and IsWindow(FOwnerWnd) do
+    Prov := ProvedorLetraPorId(FProvedorId);
+    if Prov <> nil then
+    try
+      { Um site fora do ar ou que mudou de formato nao derruba os outros }
+      Prov.Pesquisar(FTermo, Lista, DevePararBusca);
+    except
+      on E: Exception do
       begin
-        P1 := Pos('{', Resto);
-        if P1 = 0 then Break;
-        P2 := Pos('}', Copy(Resto, P1, MaxInt));
-        if P2 = 0 then Break;
-        Bloco := Copy(Resto, P1, P2);
-        Delete(Resto, 1, P1 + P2 - 1);
-
-        if ExtrairCampoJson(Bloco, 't') = '2' then
-        begin
-          Tit := ExtrairCampoJson(Bloco, 'm');
-          Aut := ExtrairCampoJson(Bloco, 'a');
-          Dns := ExtrairCampoJson(Bloco, 'd');
-          Slug := ExtrairCampoJson(Bloco, 'u');
-          if (Tit <> '') and (Dns <> '') and (Slug <> '') then
-          begin
-            UrlItem := 'https://www.letras.mus.br/' + Dns + '/' + Slug + '/';
-            AddUnique(Tit, Aut, Dns, Slug, UrlItem, 'letras.mus.br', '');
-          end;
-        end;
-      end;
-
-      if (not Terminated) and IsWindow(FOwnerWnd) then
-      begin
-        JsonResp := BaixarUrlUTF8Http('https://solr.sscdn.co/cc/s1/?q=' + UrlEncodeUTF8(TermoLimpoSolr));
-        Resto := JsonResp;
-        while (not Terminated) and IsWindow(FOwnerWnd) do
-        begin
-          P1 := Pos('{"id":', Resto);
-          if P1 = 0 then P1 := Pos('{'#10'        "id":', Resto);
-          if P1 = 0 then Break;
-          Delete(Resto, 1, P1 - 1);
-          P2 := Pos('},', Resto);
-          if P2 = 0 then P2 := Pos('}]', Resto);
-          if P2 = 0 then Break;
-          Bloco := Copy(Resto, 1, P2);
-          Delete(Resto, 1, P2);
-
-          if ExtrairCampoJson(Bloco, 't') = '2' then
-          begin
-            Tit := ExtrairCampoJson(Bloco, 'txt');
-            Aut := ExtrairCampoJson(Bloco, 'art');
-            Dns := ExtrairCampoJson(Bloco, 'dns');
-            Slug := ExtrairCampoJson(Bloco, 'url');
-            Letra := ExtrairCampoJson(Bloco, 'letra');
-            if (Tit <> '') and (Dns <> '') and (Slug <> '') then
-            begin
-              UrlItem := 'https://www.letras.mus.br/' + Dns + '/' + Slug + '/';
-              AddUnique(Tit, Aut, Dns, Slug, UrlItem, 'letras.mus.br', Letra);
-            end;
-          end;
-        end;
-      end;
-
-      if (not Terminated) and IsWindow(FOwnerWnd) then
-      begin
-        JsonResp := BaixarUrlUTF8Http('https://solr.sscdn.co/letras/m1/?q=' + UrlEncodeUTF8(TermoLimpoSolr));
-        Resto := JsonResp;
-        while (not Terminated) and IsWindow(FOwnerWnd) do
-        begin
-          P1 := Pos('{"art":', Resto);
-          if P1 = 0 then Break;
-          Delete(Resto, 1, P1 - 1);
-          P2 := Pos('},', Resto);
-          if P2 = 0 then P2 := Pos('}]', Resto);
-          if P2 = 0 then Break;
-          Bloco := Copy(Resto, 1, P2);
-          Delete(Resto, 1, P2);
-
-          if ExtrairCampoJson(Bloco, 't') = '2' then
-          begin
-            Tit := ExtrairCampoJson(Bloco, 'txt');
-            Aut := ExtrairCampoJson(Bloco, 'art');
-            Dns := ExtrairCampoJson(Bloco, 'dns');
-            Slug := ExtrairCampoJson(Bloco, 'url');
-            if (Tit <> '') and (Dns <> '') and (Slug <> '') then
-            begin
-              UrlItem := 'https://www.letras.mus.br/' + Dns + '/' + Slug + '/';
-              AddUnique(Tit, Aut, Dns, Slug, UrlItem, 'letras.mus.br', '');
-            end;
-          end;
-        end;
+        Payload.ErroMsg := E.Message;
+        LogBuscaWeb('Pesquisa em ' + Prov.Nome + ' falhou: ' + E.Message);
       end;
     end;
-
-    if FUseComplementar and (not Terminated) and IsWindow(FOwnerWnd) then
-    begin
-      JsonResp := BaixarUrlUTF8Http('https://lrclib.net/api/search?q=' + UrlEncodeUTF8(FTermo));
-      Resto := JsonResp;
-      while (not Terminated) and IsWindow(FOwnerWnd) do
-      begin
-        P1 := Pos('{"id":', Resto);
-        if P1 = 0 then Break;
-        Delete(Resto, 1, P1 - 1);
-        P2 := Pos(',"syncedLyrics":', Resto);
-        if P2 = 0 then Break;
-        Bloco := Copy(Resto, 1, P2 + 20);
-        Delete(Resto, 1, P2 + 15);
-
-        Tit := ExtrairCampoJson(Bloco, 'trackName');
-        Aut := ExtrairCampoJson(Bloco, 'artistName');
-        Letra := ExtrairCampoJson(Bloco, 'plainLyrics');
-        if (Tit <> '') and (Letra <> '') then
-        begin
-          AddUnique(Tit, Aut, '', '',
-            'https://www.letras.mus.br/?q=' + UrlEncodeUTF8(Tit + ' ' + Aut),
-            'Cat'#225'logo Web', Letra);
-        end;
-      end;
-    end;
-
-    SetLength(Payload.Items, Length(FItems));
-    for I := 0 to High(FItems) do
-      Payload.Items[I] := FItems[I];
-  except
-    on E: Exception do
-      Payload.ErroMsg := E.Message;
+    SetLength(Payload.Items, Lista.Count);
+    for I := 0 to Lista.Count - 1 do
+      Payload.Items[I] := Lista.Items[I];
+  finally
+    Lista.Free;
   end;
 
   if (not Terminated) and IsWindow(FOwnerWnd) then
@@ -763,46 +302,224 @@ begin
     Payload.Free;
 end;
 
-constructor TWebLetraThread.Create(AOwnerWnd: HWND; AGeneration, AItemIndex: Integer;
-  const AItem: TResultadoLetraWeb);
+constructor TWebLetraThread.Create(AOwnerWnd: HWND; AGeneration: Integer;
+  const AItem: TResultadoLetraWeb; const AProvedoresAtivos, APastaCache: string);
 begin
   inherited Create(True);
   FreeOnTerminate := True;
   FOwnerWnd := AOwnerWnd;
   FGeneration := AGeneration;
-  FItemIndex := AItemIndex;
   FItem := AItem;
+  { O array de fontes e compartilhado com o form: copia propria para a thread }
+  FItem.Fontes := Copy(AItem.Fontes, 0, Length(AItem.Fontes));
+  FProvedoresAtivos := AProvedoresAtivos;
+  FPastaCache := APastaCache;
   Resume;
 end;
 
+function TWebLetraThread.PodeContinuar: Boolean;
+begin
+  { Duas falhas de conexao seguidas = sem internet: nao insiste em mais URLs
+    (cada tentativa pode levar ate 10 s). }
+  Result := (not Terminated) and IsWindow(FOwnerWnd) and (FFalhasRede < 2);
+end;
+
+procedure TWebLetraThread.ContarResultadoRede;
+begin
+  if UltimoStatusHttp = 0 then
+    Inc(FFalhasRede)
+  else
+    FFalhasRede := 0;
+end;
+
+function TWebLetraThread.Ativo(AProv: TProvedorLetra): Boolean;
+begin
+  Result := (AProv <> nil) and (Pos(';' + AProv.Id + ';', FProvedoresAtivos) > 0);
+end;
+
+{ Ordem de busca da letra:
+  0. cache em disco (letra ja baixada nos ultimos 30 dias);
+  1. letra ja recebida com quebras de linha reais na pesquisa;
+  2. paginas de cada site onde o hino foi encontrado (I3: varias fontes);
+  3. sites com letra original pelo endereco "artista/musica" (Vagalume,
+     letras.com.br), testando slugs alternativos;
+  4. sites com letra original pesquisando titulo + artista (letras.com.br,
+     Harpa, Genius, LRCLIB), so aceitando o mesmo hino;
+  5. letra "achatada" do letras.mus.br que veio na pesquisa;
+  6. letras.mus.br de novo, so com o mesmo hino/artista.
+  Nos itens 5 e 6 as estrofes sao reconstruidas por heuristica. }
 procedure TWebLetraThread.Execute;
 var
-  LetraObtida: string;
+  LetraObtida, Fonte: string;
+  Reconstruida, DoCache: Boolean;
   Payload: TWebLetraPayload;
+  Artistas, Musicas, Tmp: TStringList;
+  Prov: TProvedorLetra;
+  ItemFonte: TResultadoLetraWeb;
+  I, A, M, K: Integer;
+
+  procedure JuntarSemRepetir(AOrigem, ADestino: TStrings; AMaximo: Integer);
+  var
+    J: Integer;
+  begin
+    for J := 0 to AOrigem.Count - 1 do
+      if (ADestino.IndexOf(AOrigem[J]) < 0) and (ADestino.Count < AMaximo) then
+        ADestino.Add(AOrigem[J]);
+  end;
+
 begin
   Payload := TWebLetraPayload.Create;
-  Payload.ItemIndex := FItemIndex;
-  LetraObtida := FItem.LetraBruta;
+  Payload.ItemId := FItem.Id;
+  LetraObtida := '';
+  Fonte := '';
+  Reconstruida := False;
+  DoCache := False;
+  FFalhasRede := 0;
+  Artistas := TStringList.Create;
+  Musicas := TStringList.Create;
+  Tmp := TStringList.Create;
   try
-    if (LetraObtida = '') or (Pos(#10, LetraObtida) = 0) then
-    begin
-      if (FItem.ArtistaSlug <> '') and (not Terminated) and IsWindow(FOwnerWnd) then
-        LetraObtida := BuscarLetraNoVagalumeHttp(FItem.ArtistaSlug, FItem.MusicaSlug);
+    try
+      { 0. Cache }
+      if LerCacheLetra(FPastaCache, FItem, LetraObtida, Fonte, Reconstruida) then
+        DoCache := True;
 
-      if (LetraObtida = '') and (not Terminated) and IsWindow(FOwnerWnd) then
-        LetraObtida := BuscarLetraNoLetrasSolrHttp(
-          FItem.Titulo, FItem.Autor, FItem.ArtistaSlug, FItem.MusicaSlug);
-
-      if (LetraObtida = '') and (not Terminated) and IsWindow(FOwnerWnd) then
-        LetraObtida := BuscarLetraNoLrcLibHttp(FItem.Titulo, FItem.Autor);
-
-      if (LetraObtida = '') and (FItem.LetraBruta <> '') then
+      { 1. Letra com quebras que veio na pesquisa }
+      if (LetraObtida = '') and (FItem.LetraBruta <> '') and (Pos(#10, FItem.LetraBruta) > 0) then
+      begin
         LetraObtida := FItem.LetraBruta;
+        if FItem.FonteLetra <> '' then
+          Fonte := FItem.FonteLetra
+        else
+          Fonte := FItem.FonteBadge;
+      end;
+
+      { 2. Pagina de cada site onde o hino foi encontrado }
+      if LetraObtida = '' then
+        for K := 0 to High(FItem.Fontes) do
+        begin
+          if not PodeContinuar then Break;
+          Prov := ProvedorLetraPorId(FItem.Fontes[K].ProvedorId);
+          if Prov = nil then Continue;
+          ItemFonte := FItem;
+          ItemFonte.ProvedorId := FItem.Fontes[K].ProvedorId;
+          ItemFonte.UrlCompleta := FItem.Fontes[K].Url;
+          ItemFonte.ArtistaSlug := FItem.Fontes[K].ArtistaSlug;
+          ItemFonte.MusicaSlug := FItem.Fontes[K].MusicaSlug;
+          LetraObtida := Prov.LetraDoProprioItem(ItemFonte);
+          ContarResultadoRede;
+          if LetraObtida <> '' then
+          begin
+            Fonte := Prov.Nome;
+            Break;
+          end;
+        end;
+
+      { 3. Endereco "artista/musica" em outros sites (slugs de todas as fontes) }
+      if LetraObtida = '' then
+      begin
+        MontarSlugsArtistaCandidatos(FItem.ArtistaSlug, Tmp);
+        JuntarSemRepetir(Tmp, Artistas, 3);
+        MontarSlugsMusicaCandidatos(FItem.MusicaSlug, FItem.Titulo, Tmp);
+        JuntarSemRepetir(Tmp, Musicas, 3);
+        for K := 0 to High(FItem.Fontes) do
+        begin
+          MontarSlugsArtistaCandidatos(FItem.Fontes[K].ArtistaSlug, Tmp);
+          JuntarSemRepetir(Tmp, Artistas, 3);
+          MontarSlugsMusicaCandidatos(FItem.Fontes[K].MusicaSlug, FItem.Titulo, Tmp);
+          JuntarSemRepetir(Tmp, Musicas, 3);
+        end;
+
+        if Artistas.Count > 0 then
+          for I := 0 to ProvedoresLetraCount - 1 do
+          begin
+            Prov := ProvedorLetra(I);
+            if (not Ativo(Prov)) or (Prov.Qualidade <> qlOriginal) then Continue;
+            for A := 0 to Artistas.Count - 1 do
+            begin
+              for M := 0 to Musicas.Count - 1 do
+              begin
+                if not PodeContinuar then Break;
+                LetraObtida := Prov.LetraPorSlug(Artistas[A], Musicas[M]);
+                ContarResultadoRede;
+                if LetraObtida <> '' then Break;
+              end;
+              if (LetraObtida <> '') or (not PodeContinuar) then Break;
+            end;
+            if LetraObtida <> '' then
+            begin
+              Fonte := Prov.Nome;
+              Break;
+            end;
+          end;
+      end;
+
+      { 4. Titulo + artista em sites com letra original }
+      if LetraObtida = '' then
+        for I := 0 to ProvedoresLetraCount - 1 do
+        begin
+          if not PodeContinuar then Break;
+          Prov := ProvedorLetra(I);
+          if (not Ativo(Prov)) or (Prov.Qualidade <> qlOriginal) then Continue;
+          LetraObtida := Prov.LetraPorTituloArtista(FItem.Titulo, FItem.Autor, FItem.ArtistaSlug);
+          ContarResultadoRede;
+          if LetraObtida <> '' then
+          begin
+            Fonte := Prov.Nome;
+            Break;
+          end;
+        end;
+
+      { 5. Letra achatada recebida na pesquisa }
+      if (LetraObtida = '') and (FItem.LetraBruta <> '') then
+      begin
+        LetraObtida := FItem.LetraBruta;
+        Fonte := FItem.FonteBadge;
+        Reconstruida := True;
+      end;
+
+      { 6. Sites que so tem a letra achatada }
+      if LetraObtida = '' then
+        for I := 0 to ProvedoresLetraCount - 1 do
+        begin
+          if not PodeContinuar then Break;
+          Prov := ProvedorLetra(I);
+          if (not Ativo(Prov)) or (Prov.Qualidade <> qlAchatada) then Continue;
+          LetraObtida := Prov.LetraPorTituloArtista(FItem.Titulo, FItem.Autor, FItem.ArtistaSlug);
+          ContarResultadoRede;
+          if LetraObtida <> '' then
+          begin
+            Fonte := Prov.Nome;
+            Reconstruida := Pos(#10, LetraObtida) = 0;
+            Break;
+          end;
+        end;
+    except
+      on E: Exception do
+      begin
+        LogBuscaWeb('Erro ao obter letra de "' + FItem.Titulo + '": ' + E.Message);
+        if (LetraObtida = '') and (FItem.LetraBruta <> '') then
+        begin
+          LetraObtida := FItem.LetraBruta;
+          Fonte := FItem.FonteBadge;
+          Reconstruida := Pos(#10, LetraObtida) = 0;
+        end;
+      end;
     end;
-    Payload.LetraBruta := LetraObtida;
-  except
-    Payload.LetraBruta := FItem.LetraBruta;
+  finally
+    Tmp.Free;
+    Musicas.Free;
+    Artistas.Free;
   end;
+
+  if LetraObtida = '' then
+    LogBuscaWeb('Nenhuma fonte trouxe a letra de "' + FItem.Titulo + '" (' + FItem.Autor + ')')
+  else if not DoCache then
+    GravarCacheLetra(FPastaCache, FItem, LetraObtida, Fonte, Reconstruida);
+
+  Payload.LetraBruta := LetraObtida;
+  Payload.FonteLetra := Fonte;
+  Payload.EstrofesReconstruidas := Reconstruida;
 
   if (not Terminated) and IsWindow(FOwnerWnd) then
   begin
@@ -831,15 +548,32 @@ begin
   FLetraEscolhida := '';
   FFormatarDuasLinhas := True;
   FBuscaGeneration := 0;
-  FLetraGeneration := 0;
   FBuscaEmAndamento := False;
+  FBuscaFinalizada := True;
+  FProximoId := 1;
+  FPastaCache := ExtractFilePath(ParamStr(0)) + 'DATA\cache_letras_web';
+  FTimerBusca := TTimer.Create(Self);
+  FTimerBusca.Enabled := False;
+  FTimerBusca.OnTimer := TimerBuscaTimer;
+  FFavoritos := TStringList.Create;
+  CarregarFavoritos;
+
+  RegistrarToggleFonte(chkLetrasMusBr, 'letrasmus');
+  RegistrarToggleFonte(chkFonteLetrasComBr, 'letrascombr');
+  RegistrarToggleFonte(chkFonteHarpa, 'harpa');
+  RegistrarToggleFonte(chkFonteVagalume, 'vagalume');
+  RegistrarToggleFonte(chkFonteGenius, 'genius');
+  RegistrarToggleFonte(chkFonteLrcLib, 'lrclib');
+  CarregarFontesSalvas;
 end;
 
 procedure TFormBuscaLetraWeb.FormDestroy(Sender: TObject);
 begin
   FBuscaGeneration := -1;
-  FLetraGeneration := -1;
   FBuscaEmAndamento := False;
+  if FTimerBusca <> nil then
+    FTimerBusca.Enabled := False;
+  FreeAndNil(FFavoritos);
   SetLength(FResultados, 0);
   SetLength(FEstrofesPreview, 0);
 end;
@@ -849,7 +583,7 @@ var
   TermoLimpo: string;
   P: Integer;
 begin
-  chkLetrasMusBrClick(nil);
+  AtualizarBadgeFontes;
   if Trim(FTermoInicial) <> '' then
   begin
     TermoLimpo := Trim(FTermoInicial);
@@ -895,21 +629,122 @@ begin
   ExecutarPesquisaWeb;
 end;
 
-procedure TFormBuscaLetraWeb.chkLetrasMusBrClick(Sender: TObject);
+{ ----------------------------------------------------------------------------
+  Fontes (provedores) ligadas/desligadas pelo usuario, salvas no LetrasConfig.ini
+  ---------------------------------------------------------------------------- }
+
+const
+  SECAO_INI_FONTES = 'BUSCA_LETRA_WEB';
+
+procedure TFormBuscaLetraWeb.RegistrarToggleFonte(AToggle: TWebToggle; const AId: string);
+var
+  N: Integer;
 begin
-  if chkLetrasMusBr.Checked then
+  if (AToggle = nil) or (ProvedorLetraPorId(AId) = nil) then Exit;
+  N := Length(FTogglesFonte);
+  SetLength(FTogglesFonte, N + 1);
+  SetLength(FIdsFonte, N + 1);
+  FTogglesFonte[N] := AToggle;
+  FIdsFonte[N] := AId;
+end;
+
+procedure TFormBuscaLetraWeb.CarregarFontesSalvas;
+var
+  Ini: TIniFile;
+  I: Integer;
+begin
+  if (dmDados = nil) or (dmDados.IniFileName = '') then Exit;
+  FCarregandoFontes := True;
+  try
+    try
+      Ini := TIniFile.Create(dmDados.IniFileName);
+      try
+        for I := 0 to High(FTogglesFonte) do
+          FTogglesFonte[I].Checked := Ini.ReadBool(SECAO_INI_FONTES, 'Fonte_' + FIdsFonte[I], True);
+      finally
+        Ini.Free;
+      end;
+    except
+      { INI ilegivel: fica com o padrao do form (todas ligadas) }
+    end;
+  finally
+    FCarregandoFontes := False;
+  end;
+end;
+
+procedure TFormBuscaLetraWeb.SalvarFontes;
+var
+  Ini: TIniFile;
+  I: Integer;
+begin
+  if (dmDados = nil) or (dmDados.IniFileName = '') then Exit;
+  try
+    Ini := TIniFile.Create(dmDados.IniFileName);
+    try
+      for I := 0 to High(FTogglesFonte) do
+        Ini.WriteBool(SECAO_INI_FONTES, 'Fonte_' + FIdsFonte[I], FTogglesFonte[I].Checked);
+    finally
+      Ini.Free;
+    end;
+  except
+    { Sem permissao de escrita: a escolha vale so para esta sessao }
+  end;
+end;
+
+function TFormBuscaLetraWeb.ProvedoresAtivos: string;
+var
+  I: Integer;
+begin
+  Result := ';';
+  for I := 0 to High(FTogglesFonte) do
+    if FTogglesFonte[I].Checked then
+      Result := Result + FIdsFonte[I] + ';';
+end;
+
+function TFormBuscaLetraWeb.AlgumaFonteComPesquisaAtiva: Boolean;
+var
+  I: Integer;
+  Prov: TProvedorLetra;
+begin
+  Result := False;
+  for I := 0 to High(FTogglesFonte) do
   begin
-    pnlBadgeWeb.Caption := 'WEB: letras.mus.br (Ativo)';
+    Prov := ProvedorLetraPorId(FIdsFonte[I]);
+    if FTogglesFonte[I].Checked and (Prov <> nil) and Prov.FazPesquisa then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+procedure TFormBuscaLetraWeb.AtualizarBadgeFontes;
+var
+  I, Ativas: Integer;
+begin
+  Ativas := 0;
+  for I := 0 to High(FTogglesFonte) do
+    if FTogglesFonte[I].Checked then
+      Inc(Ativas);
+  pnlBadgeWeb.Caption := Format('WEB: %d de %d fontes ativas', [Ativas, Length(FTogglesFonte)]);
+  if Ativas > 0 then
+  begin
     pnlBadgeWeb.Color := $00F5FDEC;
     pnlBadgeWeb.Font.Color := $00465F06;
   end
   else
   begin
-    pnlBadgeWeb.Caption := 'WEB: Fontes Gerais';
     pnlBadgeWeb.Color := $00F1F5F9;
     pnlBadgeWeb.Font.Color := $00475569;
   end;
   pnlBadgeWeb.Invalidate;
+end;
+
+procedure TFormBuscaLetraWeb.FonteToggleClick(Sender: TObject);
+begin
+  if FCarregandoFontes then Exit;
+  AtualizarBadgeFontes;
+  SalvarFontes;
 end;
 
 function TFormBuscaLetraWeb.ReconstruirEstrofesLetrasMusBr(const ALetraSolr: string): string;
@@ -1064,80 +899,47 @@ begin
   end;
 end;
 
-procedure TFormBuscaLetraWeb.WMWebBuscaDone(var Msg: TMessage);
-var
-  Payload: TWebBuscaPayload;
-  I: Integer;
+{ ----------------------------------------------------------------------------
+  Pesquisa (I5: um thread por fonte, resultados entram conforme chegam)
+  ---------------------------------------------------------------------------- }
+
+const
+  TEMPO_LIMITE_BUSCA_MS = 8000;
+  SECAO_INI_FAVORITOS = 'BUSCA_LETRA_WEB_FAVORITOS';
+  QTD_PRECARGA = 3;
+  MAX_ITENS_ACERVO = 5;
+
+function DescreverConsulta(const AConsulta: TConsultaHino): string;
 begin
-  Payload := TWebBuscaPayload(Msg.LParam);
-  try
-    if Integer(Msg.WParam) <> FBuscaGeneration then
-      Exit;
-
-    FBuscaEmAndamento := False;
-    if btnPesquisarWeb <> nil then
-    begin
-      btnPesquisarWeb.Enabled := True;
-      btnPesquisarWeb.Caption := 'Pesquisar na Web';
-    end;
-    Screen.Cursor := crDefault;
-
-    if Payload = nil then Exit;
-    if Trim(Payload.ErroMsg) <> '' then
-    begin
-      lblTotalResultados.Caption := 'ERRO NA PESQUISA: ' + Payload.ErroMsg;
-      Exit;
-    end;
-
-    SetLength(FResultados, Length(Payload.Items));
-    for I := 0 to High(Payload.Items) do
-      FResultados[I] := Payload.Items[I];
-
-    lblTotalResultados.Caption := Format('HINOS ENCONTRADOS NA INTERNET (%d resultados)', [Length(FResultados)]);
-
-    lstResultados.Items.BeginUpdate;
-    try
-      lstResultados.Items.Clear;
-      for I := 0 to High(FResultados) do
-        lstResultados.Items.Add(FResultados[I].Titulo);
-    finally
-      lstResultados.Items.EndUpdate;
-    end;
-
-    if lstResultados.Items.Count > 0 then
-    begin
-      lstResultados.ItemIndex := 0;
-      CarregarLetraDoItem(0);
-    end
+  Result := '';
+  if AConsulta.HinarioIdx >= 0 then
+    Result := HinarioConhecido(AConsulta.HinarioIdx).Nome;
+  if AConsulta.Numero > 0 then
+  begin
+    if Result <> '' then Result := Result + ', ';
+    Result := Result + 'hino ' + IntToStr(AConsulta.Numero);
+  end;
+  if AConsulta.TermoLimpo <> '' then
+  begin
+    if Result <> '' then Result := Result + ', ';
+    if AConsulta.EhTrecho then
+      Result := Result + 'trecho da letra "' + AConsulta.TermoLimpo + '"'
     else
-    begin
-      lblTituloSelecionado.Caption := 'NENHUM HINO ENCONTRADO';
-      lblMetaSelecionado.Caption := 'Tente pesquisar por outro trecho da letra ou apenas pelo nome principal do hino.';
-    end;
-  finally
-    Payload.Free;
+      Result := Result + 't'#237'tulo "' + AConsulta.TermoLimpo + '"';
   end;
 end;
 
-procedure TFormBuscaLetraWeb.WMWebLetraDone(var Msg: TMessage);
-var
-  Payload: TWebLetraPayload;
+procedure TFormBuscaLetraWeb.PesquisarTermo(const ATermo: string);
 begin
-  Payload := TWebLetraPayload(Msg.LParam);
-  try
-    if Integer(Msg.WParam) <> FLetraGeneration then
-      Exit;
-    Screen.Cursor := crDefault;
-    if (Payload <> nil) and (Payload.ItemIndex >= 0) and (Payload.ItemIndex <= High(FResultados)) then
-      AplicarLetraNaPreview(Payload.ItemIndex, Payload.LetraBruta);
-  finally
-    Payload.Free;
-  end;
+  edtBuscaWeb.Text := ATermo;
+  ExecutarPesquisaWeb;
 end;
 
 procedure TFormBuscaLetraWeb.ExecutarPesquisaWeb;
 var
-  Termo: string;
+  Termo, TermoProv, Ativos, Desc: string;
+  Prov: TProvedorLetra;
+  I: Integer;
 begin
   Termo := Trim(edtBuscaWeb.Text);
   if Termo = '' then
@@ -1148,12 +950,18 @@ begin
     Exit;
   end;
 
-  if not chkLetrasMusBr.Checked and not chkBuscaComplementar.Checked then
+  { Sem nenhuma fonte com pesquisa ligada nao haveria resultados }
+  if not AlgumaFonteComPesquisaAtiva then
     chkLetrasMusBr.Checked := True;
 
   Inc(FBuscaGeneration);
-  Inc(FLetraGeneration);
+  FConsulta := InterpretarConsulta(Termo);
+  FBuscasPendentes := 0;
+  FFontesAtrasadas := 0;
+  FBuscaFinalizada := False;
   FBuscaEmAndamento := True;
+  FUsuarioEscolheu := False;
+  FTimerBusca.Enabled := False;
 
   SetLength(FResultados, 0);
   SetLength(FEstrofesPreview, 0);
@@ -1161,52 +969,652 @@ begin
   lstPreviewEstrofes.Items.Clear;
   mmoEdicaoManual.Lines.Clear;
 
-  lblTotalResultados.Caption := 'PESQUISANDO NA INTERNET... (' + Termo + ')';
-  lblTituloSelecionado.Caption := 'AGUARDE: CONSULTANDO SERVIDORES...';
-  lblMetaSelecionado.Caption := 'Buscando resultados sem travar a interface...';
+  lblTituloSelecionado.Caption := 'AGUARDE: CONSULTANDO AS FONTES...';
+  Desc := DescreverConsulta(FConsulta);
+  if Desc <> '' then
+    lblMetaSelecionado.Caption := 'Pesquisando: ' + Desc
+  else
+    lblMetaSelecionado.Caption := 'Buscando resultados sem travar a interface...';
   if btnPesquisarWeb <> nil then
   begin
     btnPesquisarWeb.Enabled := False;
     btnPesquisarWeb.Caption := 'Buscando...';
   end;
 
-  TWebBuscaThread.Create(Handle, FBuscaGeneration, Termo,
-    chkLetrasMusBr.Checked, chkBuscaComplementar.Checked);
+  { I7: primeiro o acervo local (instantaneo) }
+  PesquisarAcervoLocal;
+
+  Ativos := ProvedoresAtivos;
+  for I := 0 to ProvedoresLetraCount - 1 do
+  begin
+    Prov := ProvedorLetra(I);
+    if (not Prov.FazPesquisa) or (Pos(';' + Prov.Id + ';', Ativos) = 0) then
+      Continue;
+    TermoProv := TermoParaProvedor(FConsulta, Prov);
+    if TermoProv = '' then
+      Continue;
+    TWebBuscaThread.Create(Handle, FBuscaGeneration, Prov.Id, TermoProv);
+    Inc(FBuscasPendentes);
+  end;
+
+  ReordenarResultados;
+  AtualizarListaResultados;
+  if lstResultados.Items.Count > 0 then
+  begin
+    lstResultados.ItemIndex := 0;
+    CarregarLetraDoItem(0);
+  end;
+
+  if FBuscasPendentes = 0 then
+    FinalizarBusca(False)
+  else
+  begin
+    FTimerBusca.Interval := TEMPO_LIMITE_BUSCA_MS;
+    FTimerBusca.Enabled := True;
+    AtualizarCabecalhoResultados;
+  end;
 end;
 
-procedure TFormBuscaLetraWeb.AplicarLetraNaPreview(AIndex: Integer; const ALetraObtida: string);
+procedure TFormBuscaLetraWeb.WMWebBuscaDone(var Msg: TMessage);
+var
+  Payload: TWebBuscaPayload;
+begin
+  Payload := TWebBuscaPayload(Msg.LParam);
+  try
+    if (Payload = nil) or (Integer(Msg.WParam) <> FBuscaGeneration) then
+      Exit;
+    Dec(FBuscasPendentes);
+    if FBuscaFinalizada and (FFontesAtrasadas > 0) then
+      Dec(FFontesAtrasadas);
+    if Length(Payload.Items) > 0 then
+      MesclarResultadosWeb(Payload.Items);
+    if (FBuscasPendentes <= 0) and (not FBuscaFinalizada) then
+      FinalizarBusca(False)
+    else
+      AtualizarCabecalhoResultados;
+  finally
+    Payload.Free;
+  end;
+end;
+
+procedure TFormBuscaLetraWeb.TimerBuscaTimer(Sender: TObject);
+begin
+  FTimerBusca.Enabled := False;
+  if not FBuscaFinalizada then
+    FinalizarBusca(True);
+end;
+
+function TFormBuscaLetraWeb.IndicePorId(AId: Integer): Integer;
+var
+  I: Integer;
+begin
+  Result := -1;
+  for I := 0 to High(FResultados) do
+    if FResultados[I].Id = AId then
+    begin
+      Result := I;
+      Exit;
+    end;
+end;
+
+function TFormBuscaLetraWeb.ContarTipo(ATipo: TTipoResultadoWeb): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to High(FResultados) do
+    if FResultados[I].Tipo = ATipo then
+      Inc(Result);
+end;
+
+procedure TFormBuscaLetraWeb.RemoverSugestoes;
+var
+  I, N: Integer;
+begin
+  N := 0;
+  for I := 0 to High(FResultados) do
+    if FResultados[I].Tipo <> trSugestao then
+    begin
+      if N <> I then
+        FResultados[N] := FResultados[I];
+      Inc(N);
+    end;
+  SetLength(FResultados, N);
+end;
+
+{ I3: o mesmo hino vindo de outro site vira uma fonte a mais do item existente. }
+procedure TFormBuscaLetraWeb.MesclarResultadosWeb(const AItems: array of TResultadoLetraWeb);
+var
+  I, J, Achado, N, Sel: Integer;
+begin
+  if ContarTipo(trSugestao) > 0 then
+    RemoverSugestoes;
+
+  for I := 0 to High(AItems) do
+  begin
+    Achado := -1;
+    for J := 0 to High(FResultados) do
+      if MesmoHino(FResultados[J], AItems[I]) then
+      begin
+        Achado := J;
+        Break;
+      end;
+    if Achado >= 0 then
+      MesclarHino(FResultados[Achado], AItems[I])
+    else
+    begin
+      N := Length(FResultados);
+      SetLength(FResultados, N + 1);
+      FResultados[N] := AItems[I];
+      FResultados[N].Fontes := Copy(AItems[I].Fontes, 0, Length(AItems[I].Fontes));
+      FResultados[N].Id := FProximoId;
+      Inc(FProximoId);
+    end;
+  end;
+
+  ReordenarResultados;
+  AtualizarListaResultados;
+
+  Sel := lstResultados.ItemIndex;
+  if (Sel < 0) and (lstResultados.Items.Count > 0) then
+  begin
+    lstResultados.ItemIndex := 0;
+    CarregarLetraDoItem(0);
+  end
+  else if (Sel >= 0) and (Sel <= High(FResultados)) and (FResultados[Sel].Tipo = trWeb) and
+          (not FResultados[Sel].Carregando) and (FResultados[Sel].LetraFormatada = '') and
+          (Pos(#10, FResultados[Sel].LetraBruta) > 0) then
+    { Outra fonte trouxe a letra do item que estava sem letra na tela }
+    CarregarLetraDoItem(Sel);
+end;
+
+{ I2: acervo primeiro, depois internet por pontuacao, sugestoes por ultimo. }
+procedure TFormBuscaLetraWeb.ReordenarResultados;
+var
+  I, J: Integer;
+  Tmp: TResultadoLetraWeb;
+
+  function Grupo(const R: TResultadoLetraWeb): Integer;
+  begin
+    case R.Tipo of
+      trAcervo: Result := 0;
+      trWeb: Result := 1;
+    else
+      Result := 2;
+    end;
+  end;
+
+  function VemAntes(const A, B: TResultadoLetraWeb): Boolean;
+  begin
+    if Grupo(A) <> Grupo(B) then
+      Result := Grupo(A) < Grupo(B)
+    else if A.Pontuacao <> B.Pontuacao then
+      Result := A.Pontuacao > B.Pontuacao
+    else
+      Result := A.Id < B.Id;
+  end;
+
+begin
+  for I := 0 to High(FResultados) do
+    if FResultados[I].Tipo = trWeb then
+      FResultados[I].Pontuacao := PontuarItem(FResultados[I], FConsulta, FFavoritos)
+    else
+      FResultados[I].Pontuacao := 0;
+
+  { Insercao: listas pequenas e ordem estavel }
+  for I := 1 to High(FResultados) do
+  begin
+    Tmp := FResultados[I];
+    J := I - 1;
+    while (J >= 0) and VemAntes(Tmp, FResultados[J]) do
+    begin
+      FResultados[J + 1] := FResultados[J];
+      Dec(J);
+    end;
+    FResultados[J + 1] := Tmp;
+  end;
+end;
+
+{ Recria a lista mantendo o item selecionado (pelo Id) e a rolagem. }
+procedure TFormBuscaLetraWeb.AtualizarListaResultados;
+var
+  IdSel, Topo, I: Integer;
+begin
+  IdSel := -1;
+  if (lstResultados.ItemIndex >= 0) and (lstResultados.ItemIndex < lstResultados.Items.Count) and
+     (lstResultados.Items.Objects[lstResultados.ItemIndex] <> nil) then
+    IdSel := Integer(lstResultados.Items.Objects[lstResultados.ItemIndex]);
+  Topo := lstResultados.TopIndex;
+
+  lstResultados.Items.BeginUpdate;
+  try
+    lstResultados.Items.Clear;
+    for I := 0 to High(FResultados) do
+      lstResultados.Items.AddObject(FResultados[I].Titulo, TObject(FResultados[I].Id));
+  finally
+    lstResultados.Items.EndUpdate;
+  end;
+
+  if IdSel >= 0 then
+    lstResultados.ItemIndex := IndicePorId(IdSel);
+  if (Topo >= 0) and (Topo < lstResultados.Items.Count) then
+    lstResultados.TopIndex := Topo;
+  AtualizarCabecalhoResultados;
+end;
+
+procedure TFormBuscaLetraWeb.AtualizarCabecalhoResultados;
+var
+  NAcervo, NWeb: Integer;
+  S: string;
+begin
+  NAcervo := ContarTipo(trAcervo);
+  NWeb := ContarTipo(trWeb);
+  S := Format('%d NA INTERNET', [NWeb]);
+  if NAcervo > 0 then
+    S := Format('%d NO SEU ACERVO  '#149'  ', [NAcervo]) + S;
+  if not FBuscaFinalizada then
+    S := S + Format('  (pesquisando: %d fonte(s)...)', [FBuscasPendentes])
+  else if FFontesAtrasadas > 0 then
+    S := S + Format('  (%d fonte(s) sem resposta a tempo)', [FFontesAtrasadas]);
+  lblTotalResultados.Caption := S;
+end;
+
+procedure TFormBuscaLetraWeb.FinalizarBusca(APorTempo: Boolean);
+var
+  Sugestoes: TStringList;
+  I, N: Integer;
+begin
+  if FBuscaFinalizada then Exit;
+  FBuscaFinalizada := True;
+  FTimerBusca.Enabled := False;
+  if APorTempo then
+    FFontesAtrasadas := FBuscasPendentes;
+  FBuscaEmAndamento := False;
+  if btnPesquisarWeb <> nil then
+  begin
+    btnPesquisarWeb.Enabled := True;
+    btnPesquisarWeb.Caption := 'Pesquisar na Web';
+  end;
+  Screen.Cursor := crDefault;
+
+  { I8: nada na internet -> sugestoes de outro termo }
+  if ContarTipo(trWeb) = 0 then
+  begin
+    Sugestoes := TStringList.Create;
+    try
+      GerarSugestoesDeBusca(FConsulta, Sugestoes);
+      for I := 0 to Sugestoes.Count - 1 do
+      begin
+        N := Length(FResultados);
+        SetLength(FResultados, N + 1);
+        FResultados[N].Id := FProximoId;
+        Inc(FProximoId);
+        FResultados[N].Tipo := trSugestao;
+        FResultados[N].Titulo := Sugestoes[I];
+        FResultados[N].TermoSugerido := Sugestoes[I];
+        FResultados[N].Fontes := nil;
+      end;
+    finally
+      Sugestoes.Free;
+    end;
+    ReordenarResultados;
+    AtualizarListaResultados;
+    if ContarTipo(trAcervo) = 0 then
+    begin
+      lblTituloSelecionado.Caption := 'NENHUM HINO ENCONTRADO NA INTERNET';
+      if ContarTipo(trSugestao) > 0 then
+        lblMetaSelecionado.Caption := 'Experimente uma das sugest'#245'es da lista (clique duas vezes) ' +
+          'ou pesquise por outro trecho da letra.'
+      else
+        lblMetaSelecionado.Caption := 'Tente pesquisar por outro trecho da letra ou s'#243' pelo nome principal do hino.';
+    end;
+  end;
+
+  AtualizarCabecalhoResultados;
+  PreCarregarLetras;
+end;
+
+{ ----------------------------------------------------------------------------
+  Letras: carga sob demanda e pre-carga (I6)
+  ---------------------------------------------------------------------------- }
+
+procedure TFormBuscaLetraWeb.IniciarCargaLetra(AIndex: Integer);
 begin
   if (AIndex < 0) or (AIndex > High(FResultados)) then Exit;
+  if FResultados[AIndex].Carregando or (FResultados[AIndex].Tipo <> trWeb) then Exit;
+  FResultados[AIndex].Carregando := True;
+  TWebLetraThread.Create(Handle, FBuscaGeneration, FResultados[AIndex], ProvedoresAtivos, FPastaCache);
+  lstResultados.Invalidate;
+end;
+
+{ Busca em segundo plano a letra dos primeiros resultados da internet, para
+  que esteja pronta quando o usuario clicar. }
+procedure TFormBuscaLetraWeb.PreCarregarLetras;
+var
+  I, Vistos: Integer;
+begin
+  Vistos := 0;
+  for I := 0 to High(FResultados) do
+  begin
+    if FResultados[I].Tipo <> trWeb then Continue;
+    Inc(Vistos);
+    if Vistos > QTD_PRECARGA then Break;
+    if FResultados[I].Carregando or FResultados[I].SemLetra or
+       (FResultados[I].FonteLetra <> '') or (Pos(#10, FResultados[I].LetraBruta) > 0) then
+      Continue;
+    IniciarCargaLetra(I);
+  end;
+end;
+
+procedure TFormBuscaLetraWeb.WMWebLetraDone(var Msg: TMessage);
+var
+  Payload: TWebLetraPayload;
+  Idx: Integer;
+begin
+  Payload := TWebLetraPayload(Msg.LParam);
+  try
+    if (Payload = nil) or (Integer(Msg.WParam) <> FBuscaGeneration) then
+      Exit;
+    Idx := IndicePorId(Payload.ItemId);
+    if Idx < 0 then Exit;
+    FResultados[Idx].Carregando := False;
+    AplicarLetraNaPreview(Idx, Payload.LetraBruta, Payload.FonteLetra,
+      Payload.EstrofesReconstruidas);
+  finally
+    Payload.Free;
+  end;
+end;
+
+procedure TFormBuscaLetraWeb.AplicarLetraNaPreview(AIndex: Integer;
+  const ALetraObtida, AFonteLetra: string; AReconstruida: Boolean);
+begin
+  if (AIndex < 0) or (AIndex > High(FResultados)) then Exit;
+
+  if Trim(ALetraObtida) = '' then
+  begin
+    FResultados[AIndex].LetraBruta := '';
+    FResultados[AIndex].LetraFormatada := '';
+    FResultados[AIndex].FonteLetra := '';
+    FResultados[AIndex].EstrofesReconstruidas := False;
+    FResultados[AIndex].SemLetra := True;
+    lstResultados.Invalidate;
+    { So atualiza a tela se o item ainda for o selecionado }
+    if lstResultados.ItemIndex = AIndex then
+      MostrarLetraIndisponivel(AIndex);
+    Exit;
+  end;
+
   FResultados[AIndex].LetraBruta := ALetraObtida;
   FResultados[AIndex].LetraFormatada := ReconstruirEstrofesLetrasMusBr(ALetraObtida);
+  FResultados[AIndex].FonteLetra := AFonteLetra;
+  FResultados[AIndex].EstrofesReconstruidas := AReconstruida;
+  FResultados[AIndex].SemLetra := False;
+  lstResultados.Invalidate;
+  if lstResultados.ItemIndex <> AIndex then Exit;
+
   mmoEdicaoManual.Lines.Text := FResultados[AIndex].LetraFormatada;
   lblTituloSelecionado.Caption := 'PR'#201'-VISUALIZA'#199#195'O: ' + FResultados[AIndex].Titulo;
   MontarEstrofesPreview(FResultados[AIndex].LetraFormatada);
+end;
+
+procedure TFormBuscaLetraWeb.MostrarLetraIndisponivel(AIndex: Integer);
+begin
+  SetLength(FEstrofesPreview, 0);
+  lstPreviewEstrofes.Items.Clear;
+  mmoEdicaoManual.Lines.Clear;
+  lblTituloSelecionado.Caption := 'LETRA N'#195'O DISPON'#205'VEL: ' + FResultados[AIndex].Titulo;
+  lblMetaSelecionado.Caption :=
+    'Nenhuma das fontes ativas trouxe a letra deste hino. ' +
+    'Escolha outro resultado, clique de novo para tentar outra vez, use "Abrir no Navegador" ' +
+    'para copiar a letra ou "Editar Texto" para col'#225'-la.';
 end;
 
 procedure TFormBuscaLetraWeb.CarregarLetraDoItem(AIndex: Integer);
 begin
   if (AIndex < 0) or (AIndex > High(FResultados)) then Exit;
 
-  if (FResultados[AIndex].LetraBruta <> '') and (Pos(#10, FResultados[AIndex].LetraBruta) > 0) then
+  case FResultados[AIndex].Tipo of
+    trSugestao:
+      begin
+        SetLength(FEstrofesPreview, 0);
+        lstPreviewEstrofes.Items.Clear;
+        mmoEdicaoManual.Lines.Clear;
+        lblTituloSelecionado.Caption := 'SUGEST'#195'O DE PESQUISA: ' + FResultados[AIndex].TermoSugerido;
+        lblMetaSelecionado.Caption := 'Clique duas vezes (ou tecle Enter) para pesquisar este termo.';
+        Exit;
+      end;
+    trAcervo:
+      begin
+        CarregarLetraDoAcervo(AIndex);
+        Exit;
+      end;
+  end;
+
+  { Letra ja resolvida antes (por uma fonte conhecida): usa sem nova consulta }
+  if (FResultados[AIndex].FonteLetra <> '') and (FResultados[AIndex].LetraBruta <> '') then
   begin
-    AplicarLetraNaPreview(AIndex, FResultados[AIndex].LetraBruta);
+    AplicarLetraNaPreview(AIndex, FResultados[AIndex].LetraBruta,
+      FResultados[AIndex].FonteLetra, FResultados[AIndex].EstrofesReconstruidas);
     Exit;
   end;
 
-  Inc(FLetraGeneration);
+  if (FResultados[AIndex].LetraBruta <> '') and (Pos(#10, FResultados[AIndex].LetraBruta) > 0) then
+  begin
+    AplicarLetraNaPreview(AIndex, FResultados[AIndex].LetraBruta,
+      FResultados[AIndex].FonteBadge, False);
+    Exit;
+  end;
+
+  SetLength(FEstrofesPreview, 0);
   lstPreviewEstrofes.Items.Clear;
   mmoEdicaoManual.Lines.Clear;
   lblTituloSelecionado.Caption := 'CARREGANDO LETRA: ' + FResultados[AIndex].Titulo;
-  lblMetaSelecionado.Caption := 'Consultando Vagalume / Letras.mus.br / LRCLIB em segundo plano...';
-  TWebLetraThread.Create(Handle, FLetraGeneration, AIndex, FResultados[AIndex]);
+  lblMetaSelecionado.Caption := 'Consultando as fontes ativas em segundo plano...';
+  { Se a pre-carga ja esta buscando este item, so espera o resultado }
+  if not FResultados[AIndex].Carregando then
+  begin
+    FResultados[AIndex].SemLetra := False;
+    IniciarCargaLetra(AIndex);
+  end;
+end;
+
+{ ----------------------------------------------------------------------------
+  I7: acervo local (tabela HINOS)
+  ---------------------------------------------------------------------------- }
+
+procedure TFormBuscaLetraWeb.CarregarAcervoLocal;
+var
+  qr: TIB_Query;
+  N: Integer;
+begin
+  if FAcervoCarregado then Exit;
+  FAcervoCarregado := True;
+  if (dmDados = nil) or (not dmDados.cnMestre.Connected) then Exit;
+  try
+    qr := TIB_Query.Create(nil);
+    try
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := dmDados.IB_Transaction1;
+      qr.SQL.Text := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA FROM HINOS';
+      qr.Open;
+      while not qr.Eof do
+      begin
+        N := Length(FAcervo);
+        SetLength(FAcervo, N + 1);
+        FAcervo[N].IdHino := qr.FieldByName('ID_HINO').AsInteger;
+        FAcervo[N].Numero := StrToIntDef(Trim(qr.FieldByName('NUMERO').AsString), 0);
+        FAcervo[N].Titulo := Trim(qr.FieldByName('TITULO').AsString);
+        FAcervo[N].Autor := Trim(qr.FieldByName('AUTOR').AsString);
+        FAcervo[N].Pasta := Trim(qr.FieldByName('PASTA').AsString);
+        FAcervo[N].ChaveTitulo := ChaveComparacaoTitulo(FAcervo[N].Titulo);
+        if FAcervo[N].Numero = 0 then
+          FAcervo[N].Numero := NumeroHinoDoTitulo(FAcervo[N].Titulo);
+        qr.Next;
+      end;
+    finally
+      qr.Free;
+    end;
+  except
+    on E: Exception do
+    begin
+      SetLength(FAcervo, 0);
+      LogBuscaWeb('Acervo local indisponivel: ' + E.Message);
+    end;
+  end;
+end;
+
+procedure TFormBuscaLetraWeb.PesquisarAcervoLocal;
+var
+  TermKey, Origem: string;
+  I, N, Passo, Achados: Integer;
+  Casa: Boolean;
+  JaAdicionado: array of Boolean;
+begin
+  CarregarAcervoLocal;
+  if Length(FAcervo) = 0 then Exit;
+  TermKey := ChaveComparacaoTitulo(FConsulta.TermoLimpo);
+  if (TermKey = '') and (FConsulta.Numero = 0) then Exit;
+
+  SetLength(JaAdicionado, Length(FAcervo));
+  Achados := 0;
+  { Passo 0: correspondencia exata; passo 1: titulo que contem o termo }
+  for Passo := 0 to 1 do
+    for I := 0 to High(FAcervo) do
+    begin
+      if Achados >= MAX_ITENS_ACERVO then Break;
+      if JaAdicionado[I] then Continue;
+      Origem := FAcervo[I].Autor + ' ' + FAcervo[I].Pasta;
+      Casa := False;
+      if FConsulta.Numero > 0 then
+      begin
+        if FAcervo[I].Numero = FConsulta.Numero then
+        begin
+          if FConsulta.HinarioIdx >= 0 then
+            Casa := ArtistaEhDoHinario(Origem, FConsulta.HinarioIdx) and
+              ((TermKey = '') or (Passo = 1) or (FAcervo[I].ChaveTitulo = TermKey))
+          else if TermKey <> '' then
+            Casa := (FAcervo[I].ChaveTitulo = TermKey) or
+              ((Passo = 1) and (Length(TermKey) >= 5) and (Pos(TermKey, FAcervo[I].ChaveTitulo) > 0));
+        end;
+      end
+      else if Passo = 0 then
+        Casa := FAcervo[I].ChaveTitulo = TermKey
+      else
+        Casa := (Length(TermKey) >= 5) and (Pos(TermKey, FAcervo[I].ChaveTitulo) > 0);
+
+      if not Casa then Continue;
+      JaAdicionado[I] := True;
+      Inc(Achados);
+      N := Length(FResultados);
+      SetLength(FResultados, N + 1);
+      FResultados[N].Id := FProximoId;
+      Inc(FProximoId);
+      FResultados[N].Tipo := trAcervo;
+      FResultados[N].Titulo := FAcervo[I].Titulo;
+      if FAcervo[I].Autor <> '' then
+        FResultados[N].Autor := FAcervo[I].Autor
+      else
+        FResultados[N].Autor := FAcervo[I].Pasta;
+      FResultados[N].FonteBadge := 'Seu acervo';
+      FResultados[N].IdHinoLocal := FAcervo[I].IdHino;
+      FResultados[N].PosicaoFonte := Achados;
+      FResultados[N].Fontes := nil;
+    end;
+end;
+
+procedure TFormBuscaLetraWeb.CarregarLetraDoAcervo(AIndex: Integer);
+var
+  qr: TIB_Query;
+  Letra: string;
+begin
+  Letra := FResultados[AIndex].LetraBruta;
+  if (Letra = '') and (dmDados <> nil) and dmDados.cnMestre.Connected then
+  try
+    qr := TIB_Query.Create(nil);
+    try
+      qr.IB_Connection := dmDados.cnMestre;
+      qr.IB_Transaction := dmDados.IB_Transaction1;
+      qr.SQL.Text := 'SELECT LETRA_TEXTO FROM HINOS WHERE ID_HINO = :ID';
+      qr.ParamByName('ID').AsInteger := FResultados[AIndex].IdHinoLocal;
+      qr.Open;
+      if not qr.IsEmpty then
+        Letra := Trim(qr.FieldByName('LETRA_TEXTO').AsString);
+    finally
+      qr.Free;
+    end;
+  except
+    on E: Exception do
+      LogBuscaWeb('Erro ao ler a letra do acervo: ' + E.Message);
+  end;
+
+  { Normaliza quebras (o texto pode vir so com CR) }
+  Letra := StringReplace(Letra, #13#10, #10, [rfReplaceAll]);
+  Letra := StringReplace(Letra, #13, #10, [rfReplaceAll]);
+  Letra := StringReplace(Letra, #10, #13#10, [rfReplaceAll]);
+
+  if Trim(Letra) = '' then
+  begin
+    SetLength(FEstrofesPreview, 0);
+    lstPreviewEstrofes.Items.Clear;
+    mmoEdicaoManual.Lines.Clear;
+    lblTituloSelecionado.Caption := 'NO SEU ACERVO (SEM TEXTO): ' + FResultados[AIndex].Titulo;
+    lblMetaSelecionado.Caption := 'Este hino j'#225' existe no seu acervo, mas a letra em texto n'#227'o est'#225' salva. ' +
+      'Escolha um resultado da internet para importar a letra.';
+    Exit;
+  end;
+  AplicarLetraNaPreview(AIndex, Letra, 'Seu acervo', False);
+end;
+
+{ ----------------------------------------------------------------------------
+  I2: hinarios/artistas que o usuario mais importa pesam no ranking
+  ---------------------------------------------------------------------------- }
+
+procedure TFormBuscaLetraWeb.CarregarFavoritos;
+var
+  Ini: TIniFile;
+begin
+  FFavoritos.Clear;
+  if (dmDados = nil) or (dmDados.IniFileName = '') then Exit;
+  try
+    Ini := TIniFile.Create(dmDados.IniFileName);
+    try
+      Ini.ReadSectionValues(SECAO_INI_FAVORITOS, FFavoritos);
+    finally
+      Ini.Free;
+    end;
+  except
+    FFavoritos.Clear;
+  end;
+end;
+
+procedure TFormBuscaLetraWeb.RegistrarFavorito(const AArtista: string);
+var
+  Ini: TIniFile;
+  Chave: string;
+  Vezes: Integer;
+begin
+  Chave := ChaveArtistaFavorito(AArtista);
+  if Chave = '' then Exit;
+  Vezes := StrToIntDef(FFavoritos.Values[Chave], 0) + 1;
+  FFavoritos.Values[Chave] := IntToStr(Vezes);
+  if (dmDados = nil) or (dmDados.IniFileName = '') then Exit;
+  try
+    Ini := TIniFile.Create(dmDados.IniFileName);
+    try
+      Ini.WriteInteger(SECAO_INI_FAVORITOS, Chave, Vezes);
+    finally
+      Ini.Free;
+    end;
+  except
+    { sem permissao de escrita: vale so nesta sessao }
+  end;
 end;
 
 procedure TFormBuscaLetraWeb.MontarEstrofesPreview(const ALetraBase: string);
 var
   Linhas, BlocosTexto, BlocosNorm, LinhasBloco: TStringList;
   I, J, K, ContagemRepeticao, RepInterna, NumEstrofe, QtdCoros: Integer;
-  L, BlocoAtual, NormAtual, LinhaNorm1, LinhaNorm2: string;
+  L, BlocoAtual, NormAtual, LinhaNorm1, LinhaNorm2, FonteTxt: string;
   EhCoroDetectado, TemVersoRepetidoInterno: Boolean;
 begin
   SetLength(FEstrofesPreview, 0);
@@ -1314,10 +1722,18 @@ begin
     end;
 
     if (lstResultados.ItemIndex >= 0) and (lstResultados.ItemIndex <= High(FResultados)) then
-      lblMetaSelecionado.Caption := Format('Autor: %s  '#149'  Fonte: %s  '#149'  %d Estrofe(s) + %d Coro(s)',
-        [FResultados[lstResultados.ItemIndex].Autor,
-         FResultados[lstResultados.ItemIndex].UrlCompleta,
-         NumEstrofe, QtdCoros]);
+    begin
+      if FResultados[lstResultados.ItemIndex].FonteLetra <> '' then
+        FonteTxt := FResultados[lstResultados.ItemIndex].FonteLetra
+      else
+        FonteTxt := FResultados[lstResultados.ItemIndex].UrlCompleta;
+      lblMetaSelecionado.Caption := Format('Autor: %s  '#149'  Letra: %s  '#149'  %d Estrofe(s) + %d Coro(s)',
+        [FResultados[lstResultados.ItemIndex].Autor, FonteTxt, NumEstrofe, QtdCoros]);
+      if FResultados[lstResultados.ItemIndex].EstrofesReconstruidas and
+         (not mmoEdicaoManual.Visible) then
+        lblMetaSelecionado.Caption := lblMetaSelecionado.Caption +
+          '  '#149'  Estrofes montadas automaticamente: confira antes de usar';
+    end;
 
     lstPreviewEstrofes.Items.BeginUpdate;
     try
@@ -1334,14 +1750,32 @@ begin
   end;
 end;
 
+{ Pilula de texto alinhada a direita terminando em ADireita; devolve a borda esquerda. }
+function DesenharPilula(C: TCanvas; const ATexto: string; ADireita, ATopo: Integer;
+  ABg, AFg: TColor): Integer;
+var
+  R: TRect;
+  W: Integer;
+begin
+  W := C.TextWidth(ATexto) + 16;
+  R := Classes.Rect(ADireita - W, ATopo, ADireita, ATopo + 18);
+  DrawSmoothRoundRect(C, R, 6, ABg, clNone, 0);
+  C.Brush.Style := bsClear;
+  C.Font.Color := AFg;
+  DrawText(C.Handle, PChar(ATexto), Length(ATexto), R,
+    DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
+  Result := R.Left;
+end;
+
 procedure TFormBuscaLetraWeb.lstResultadosDrawItem(Control: TWinControl;
   Index: Integer; Rect: TRect; State: TOwnerDrawState);
 var
   C: TCanvas;
-  CardR, BadgeR, BarR: TRect;
+  CardR, BarR, TxtR: TRect;
   Sel, IsHot: Boolean;
-  BadgeW: Integer;
-  CardBg, CardBorder, PillBg, PillFg: TColor;
+  CardBg, CardBorder, PillBg, PillFg, StBg, StFg: TColor;
+  BadgeTxt, StatusTxt, Linha2, Linha3, Distintos: string;
+  X, K, NSites: Integer;
 begin
   if (Index < 0) or (Index > High(FResultados)) then Exit;
   C := lstResultados.Canvas;
@@ -1367,7 +1801,12 @@ begin
   end
   else
   begin
-    CardBg := clWhite;
+    if FResultados[Index].Tipo = trAcervo then
+      CardBg := RGB(240, 253, 244)
+    else if FResultados[Index].Tipo = trSugestao then
+      CardBg := RGB(255, 251, 235)
+    else
+      CardBg := clWhite;
     CardBorder := RGB(226, 232, 240);
     DrawSmoothRoundRect(C, CardR, 8, CardBg, CardBorder, 1);
   end;
@@ -1383,57 +1822,158 @@ begin
     DrawSmoothRoundRect(C, BarR, 2, RGB(147, 197, 253), clNone, 0);
   end;
 
-  { Badge Fonte }
   C.Font.Name := 'Inter';
+
+  { Sugestao de pesquisa (I8) }
+  if FResultados[Index].Tipo = trSugestao then
+  begin
+    C.Brush.Style := bsClear;
+    C.Font.Size := 8;
+    C.Font.Style := [fsBold];
+    C.Font.Color := RGB(180, 83, 9);
+    C.TextOut(CardR.Left + 14, CardR.Top + 6, 'TENTE PESQUISAR');
+    C.Font.Size := 10;
+    C.Font.Color := $002A170F;
+    TxtR := Classes.Rect(CardR.Left + 14, CardR.Top + 22, CardR.Right - 10, CardR.Top + 40);
+    DrawText(C.Handle, PChar('"' + FResultados[Index].TermoSugerido + '"'), -1, TxtR,
+      DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+    C.Font.Size := 8;
+    C.Font.Style := [];
+    C.Font.Color := $00695547;
+    C.TextOut(CardR.Left + 14, CardR.Top + 42, 'Clique duas vezes para pesquisar este termo');
+    C.Brush.Style := bsSolid;
+    Exit;
+  end;
+
+  { I4: situacao da letra + fonte(s) }
   C.Font.Size := 8;
   C.Font.Style := [fsBold];
-  BadgeW := C.TextWidth(FResultados[Index].FonteBadge) + 16;
-  BadgeR := Classes.Rect(CardR.Right - BadgeW - 8, CardR.Top + 6, CardR.Right - 8, CardR.Top + 24);
-  if Sel then
+  if FResultados[Index].Tipo = trAcervo then
   begin
-    PillBg := RGB(219, 234, 254);
-    PillFg := RGB(29, 78, 216);
+    StatusTxt := 'NO SEU ACERVO';
+    StBg := RGB(220, 252, 231);
+    StFg := RGB(21, 128, 61);
+    BadgeTxt := '';
   end
   else
   begin
-    PillBg := RGB(241, 245, 249);
-    PillFg := RGB(71, 85, 105);
+    if FResultados[Index].Carregando then
+    begin
+      StatusTxt := 'CARREGANDO';
+      StBg := RGB(219, 234, 254);
+      StFg := RGB(29, 78, 216);
+    end
+    else if FResultados[Index].SemLetra then
+    begin
+      StatusTxt := 'SEM LETRA';
+      StBg := RGB(254, 226, 226);
+      StFg := RGB(185, 28, 28);
+    end
+    else if (Pos(#10, FResultados[Index].LetraBruta) > 0) or
+            ((FResultados[Index].FonteLetra <> '') and (not FResultados[Index].EstrofesReconstruidas)) then
+    begin
+      StatusTxt := 'LETRA PRONTA';
+      StBg := RGB(220, 252, 231);
+      StFg := RGB(21, 128, 61);
+    end
+    else
+    begin
+      StatusTxt := 'A CONFIRMAR';
+      StBg := RGB(254, 243, 199);
+      StFg := RGB(180, 83, 9);
+    end;
+    BadgeTxt := FResultados[Index].FonteBadge;
+    { Conta sites distintos: o mesmo site pode responder por mais de um indice }
+    Distintos := ';' + FResultados[Index].ProvedorId + ';';
+    for K := 0 to High(FResultados[Index].Fontes) do
+      if Pos(';' + FResultados[Index].Fontes[K].ProvedorId + ';', Distintos) = 0 then
+        Distintos := Distintos + FResultados[Index].Fontes[K].ProvedorId + ';';
+    NSites := 0;
+    for K := 1 to Length(Distintos) do
+      if Distintos[K] = ';' then Inc(NSites);
+    Dec(NSites, 2);
+    if NSites > 0 then
+      BadgeTxt := BadgeTxt + Format(' +%d', [NSites]);
   end;
-  DrawSmoothRoundRect(C, BadgeR, 6, PillBg, clNone, 0);
-  C.Brush.Style := bsClear;
-  C.Font.Color := PillFg;
-  DrawText(C.Handle, PChar(FResultados[Index].FonteBadge), Length(FResultados[Index].FonteBadge),
-    BadgeR, DT_CENTER or DT_VCENTER or DT_SINGLELINE or DT_NOPREFIX);
 
-  { Titulo do Hino }
+  X := DesenharPilula(C, StatusTxt, CardR.Right - 8, CardR.Top + 6, StBg, StFg);
+  if BadgeTxt <> '' then
+  begin
+    if Sel then
+    begin
+      PillBg := RGB(219, 234, 254);
+      PillFg := RGB(29, 78, 216);
+    end
+    else
+    begin
+      PillBg := RGB(241, 245, 249);
+      PillFg := RGB(71, 85, 105);
+    end;
+    X := DesenharPilula(C, BadgeTxt, X - 6, CardR.Top + 6, PillBg, PillFg);
+  end;
+
+  { Titulo do hino (corta com reticencias antes das pilulas) }
+  C.Brush.Style := bsClear;
   C.Font.Size := 10;
   C.Font.Style := [fsBold];
   if Sel then C.Font.Color := $008A3A1E else C.Font.Color := $002A170F;
-  C.TextOut(CardR.Left + 14, CardR.Top + 6, FResultados[Index].Titulo);
+  TxtR := Classes.Rect(CardR.Left + 14, CardR.Top + 5, X - 6, CardR.Top + 24);
+  DrawText(C.Handle, PChar(FResultados[Index].Titulo), -1, TxtR,
+    DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
 
   { Autor / Hinario }
   C.Font.Size := 9;
   C.Font.Style := [];
   C.Font.Color := $00695547;
-  C.TextOut(CardR.Left + 14, CardR.Top + 25, 'Autor / Hin'#225'rio: ' + FResultados[Index].Autor);
+  if FResultados[Index].Tipo = trAcervo then
+    Linha2 := 'Hin'#225'rio / pasta: ' + FResultados[Index].Autor
+  else
+    Linha2 := 'Autor / Hin'#225'rio: ' + FResultados[Index].Autor;
+  TxtR := Classes.Rect(CardR.Left + 14, CardR.Top + 25, CardR.Right - 10, CardR.Top + 41);
+  DrawText(C.Handle, PChar(Linha2), -1, TxtR, DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
 
-  { Link }
+  { Link ou aviso do acervo }
   C.Font.Size := 8;
-  C.Font.Color := $00C78402;
-  C.TextOut(CardR.Left + 14, CardR.Top + 42, FResultados[Index].UrlCompleta);
+  if FResultados[Index].Tipo = trAcervo then
+  begin
+    C.Font.Color := RGB(21, 128, 61);
+    Linha3 := 'J'#225' existe no seu acervo: usa a letra salva, sem internet';
+  end
+  else
+  begin
+    C.Font.Color := $00C78402;
+    Linha3 := FResultados[Index].UrlCompleta;
+  end;
+  TxtR := Classes.Rect(CardR.Left + 14, CardR.Top + 42, CardR.Right - 10, CardR.Top + 58);
+  DrawText(C.Handle, PChar(Linha3), -1, TxtR, DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
   C.Brush.Style := bsSolid;
 end;
 
 procedure TFormBuscaLetraWeb.lstResultadosClick(Sender: TObject);
 begin
   if lstResultados.ItemIndex >= 0 then
+  begin
+    FUsuarioEscolheu := True;
     CarregarLetraDoItem(lstResultados.ItemIndex);
+  end;
+end;
+
+{ Duplo clique/Enter: sugestao pesquisa o termo; resultado importa a letra. }
+procedure TFormBuscaLetraWeb.AcionarItemSelecionado;
+var
+  Idx: Integer;
+begin
+  Idx := lstResultados.ItemIndex;
+  if (Idx < 0) or (Idx > High(FResultados)) then Exit;
+  if FResultados[Idx].Tipo = trSugestao then
+    PesquisarTermo(FResultados[Idx].TermoSugerido)
+  else
+    btnUsarLetraClick(nil);
 end;
 
 procedure TFormBuscaLetraWeb.lstResultadosDblClick(Sender: TObject);
 begin
-  if lstResultados.ItemIndex >= 0 then
-    btnUsarLetraClick(nil);
+  AcionarItemSelecionado;
 end;
 
 procedure TFormBuscaLetraWeb.lstResultadosKeyDown(Sender: TObject;
@@ -1442,7 +1982,7 @@ begin
   if Key = VK_RETURN then
   begin
     Key := 0;
-    btnUsarLetraClick(nil);
+    AcionarItemSelecionado;
   end;
 end;
 
@@ -1623,6 +2163,13 @@ procedure TFormBuscaLetraWeb.btnUsarLetraClick(Sender: TObject);
 var
   TextoFinal: string;
 begin
+  if (lstResultados.ItemIndex >= 0) and (lstResultados.ItemIndex <= High(FResultados)) and
+     (FResultados[lstResultados.ItemIndex].Tipo = trSugestao) then
+  begin
+    PesquisarTermo(FResultados[lstResultados.ItemIndex].TermoSugerido);
+    Exit;
+  end;
+
   TextoFinal := GerarTextoFinalParaGerador;
   if Trim(TextoFinal) = '' then
   begin
@@ -1635,6 +2182,8 @@ begin
   begin
     FTituloEscolhido := FResultados[lstResultados.ItemIndex].Titulo;
     FAutorEscolhido  := FResultados[lstResultados.ItemIndex].Autor;
+    { I2: o ranking passa a favorecer o hinario/artista que o usuario importa }
+    RegistrarFavorito(FAutorEscolhido);
   end;
 
   FLetraEscolhida := TextoFinal;
