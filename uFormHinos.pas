@@ -314,6 +314,9 @@ begin
 end;
 
 procedure TFormHinos.GarantirInicializacaoDados;
+var
+  QtdReindex: Integer;
+  ErroReindex: string;
 begin
   if FInicializado then Exit;
   if (dmDados = nil) or (dmDados.qrHinos = nil) then Exit;
@@ -347,6 +350,16 @@ begin
 
     grdHinos.DataSource := dmDados.dsHinos;
     dmDados.qrHinos.AfterScroll := DataSetAfterScroll;
+
+    { Extracao de letra mudou desde a ultima reindexacao: regrava as letras
+      uma unica vez para o indice de busca nao ficar com texto antigo. }
+    if dmDados.ExtratorLetraDesatualizado then
+    begin
+      if dmDados.ReindexarHinos(QtdReindex, ErroReindex) then
+        CarregarCacheHinosSeNecessario(True)
+      else if not dmDados.qrHinos.Active then
+        dmDados.qrHinos.Open;
+    end;
 
     CarregarHinarios;
     FiltrarHinos;

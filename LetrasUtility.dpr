@@ -60,6 +60,7 @@ uses
   uFormSelecaoParagrafosMsg in 'uFormSelecaoParagrafosMsg.pas' {FormSelecaoParagrafosMsg},
   uFormFiltroHinariosDtSearch in 'uFormFiltroHinariosDtSearch.pas' {FormFiltroHinariosDtSearch},
   uDestaquesCst in 'uDestaquesCst.pas' {FDestaquesCst},
+  uDestaquesSearchEngine in 'uDestaquesSearchEngine.pas',
   uVMixContracts in 'uVMixContracts.pas',
   uAudioMixer in 'uAudioMixer.pas',
   uCaptureDevice in 'uCaptureDevice.pas',

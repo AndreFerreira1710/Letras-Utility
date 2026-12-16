@@ -46,6 +46,7 @@ type
     function SincronizarHinosTsvNoBanco(ALinhas: TStrings; out AQtd, AQtdIns, AQtdUpd, AQtdDel: Integer; out AErro: string): Boolean;
     function LocalizarHinoPorCaminho(const ACaminho: string; out AIdHino: Integer): Boolean;
     function ReindexarHinos(out AQtd: Integer; out AErro: string): Boolean;
+    function ExtratorLetraDesatualizado: Boolean;
     procedure ExtrairDadosNomeHino(const ANomeHino: string; out ANumero, ATituloLimpo, ANomeArquivoPPTX: string);
     function GerarPowerPointHino(const ANomeHino, AAutor, ALetra, APastaDestino: string; out ACaminhoGerado: string; out AErro: string): Boolean;
     function RegistrarHinoNoBanco(const ANomeHino, AAutor, ALetra, ACaminhoArquivo: string; out AErro: string): Boolean;
@@ -1441,6 +1442,18 @@ begin
     qrHinos.Locate('ID_HINO', AIdHino, []);
 end;
 
+function TdmDados.ExtratorLetraDesatualizado: Boolean;
+var
+  Ini: TIniFile;
+begin
+  Ini := TIniFile.Create(FIniFileName);
+  try
+    Result := Ini.ReadInteger('HINOS', 'ExtratorLetraVersao', 1) < HINO_EXTRATOR_LETRA_VERSAO;
+  finally
+    Ini.Free;
+  end;
+end;
+
 function TdmDados.ReindexarHinos(out AQtd: Integer; out AErro: string): Boolean;
 var
   Pasta: string;
@@ -1448,11 +1461,16 @@ var
   Existentes: THinoScanSnapArray;
   qrSnap: TIB_Query;
   N, QtdCache, QtdLidos, QtdIns, QtdUpd, QtdDel: Integer;
-  TemColsInc: Boolean;
+  TemColsInc, ForcarReleitura: Boolean;
+  Ini: TIniFile;
 begin
   Result := False;
   AQtd := 0;
   AErro := '';
+
+  { Se a extracao de letra mudou desde a ultima reindexacao, ignora o cache
+    incremental para que todos os PPTX sejam relidos uma vez. }
+  ForcarReleitura := ExtratorLetraDesatualizado;
 
   Pasta := ExcludeTrailingPathDelimiter(Trim(G_CaminhoHinos));
   if (Pasta = '') or not DirectoryExists(Pasta) then
@@ -1495,6 +1513,8 @@ begin
         Existentes[N].Letra := qrSnap.FieldByName('LETRA_TEXTO').AsString;
         Existentes[N].MTimeInt := qrSnap.FieldByName('ARQ_MTIME').AsInteger;
         Existentes[N].TamanhoInt := qrSnap.FieldByName('ARQ_TAMANHO').AsInteger;
+        if ForcarReleitura then
+          Existentes[N].MTimeInt := 0; // nunca bate com o mtime do arquivo
         qrSnap.Next;
       end;
       qrSnap.Close;
@@ -1508,6 +1528,15 @@ begin
       Format('%d em cache instant'#226'neo | %d lido(s) do disco...', [QtdCache, QtdLidos]));
 
     Result := SincronizarHinosTsvNoBanco(Linhas, AQtd, QtdIns, QtdUpd, QtdDel, AErro);
+    if Result and ForcarReleitura then
+    begin
+      Ini := TIniFile.Create(FIniFileName);
+      try
+        Ini.WriteInteger('HINOS', 'ExtratorLetraVersao', HINO_EXTRATOR_LETRA_VERSAO);
+      finally
+        Ini.Free;
+      end;
+    end;
     qrHinos.Open;
   finally
     qrSnap.Free;

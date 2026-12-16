@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Protótipo — Pesquisa Inteligente de Destaques</title>
+<style>
+  :root{
+    --bg:#F8FAFC; --card:#FFFFFF; --ink:#0F172A; --ink2:#334155; --mute:#64748B; --line:#E2E8F0; --line2:#CBD5E1;
+    --acc:#2563EB; --acc-soft:#DBEAFE; --acc-ink:#1E3A8A;
+    --ok:#059669; --warn:#B45309; --vio:#7C3AED; --vio-soft:#EDE9FE; --amb-soft:#FEF3C7; --grn-soft:#D1FAE5; --red-soft:#FEE2E2;
+    --mark:#FDE68A;
+    --r:10px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:13px}
+  header.top{padding:18px 28px 0;background:var(--card);border-bottom:1px solid var(--line)}
+  header.top h1{margin:0;font-size:19px}
+  header.top p{margin:4px 0 14px;color:var(--mute)}
+  .tabs{display:flex;gap:4px}
+  .tab{border:1px solid transparent;border-bottom:none;background:none;padding:10px 16px;font:inherit;cursor:pointer;border-radius:8px 8px 0 0;color:var(--ink2)}
+  .tab b{display:block;font-size:13px}
+  .tab span{font-size:11px;color:var(--mute)}
+  .tab.on{background:var(--bg);border-color:var(--line);color:var(--acc-ink);position:relative;top:1px}
+  main{padding:22px 28px 40px}
+  .about{display:flex;gap:16px;align-items:flex-start;margin-bottom:16px}
+  .about .txt{flex:1;color:var(--ink2);line-height:1.5}
+  .about .tags{display:flex;flex-wrap:wrap;gap:6px;max-width:520px;justify-content:flex-end}
+  .pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 9px;font-size:11px;background:var(--line);color:var(--ink2);white-space:nowrap}
+  .pill.ok{background:var(--grn-soft);color:#065F46}
+  .pill.no{background:#F1F5F9;color:#94A3B8;text-decoration:line-through}
+
+  /* janela simulando o form Delphi */
+  .win{background:var(--card);border:1px solid var(--line2);border-radius:var(--r);box-shadow:0 10px 30px rgba(15,23,42,.08);overflow:hidden}
+  .win-title{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);background:linear-gradient(#fff,#F8FAFC)}
+  .win-title .ico{width:28px;height:28px;border-radius:7px;background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:700}
+  .win-title b{font-size:14px}
+  .win-title small{color:var(--mute);display:block}
+  .win-foot{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-top:1px solid var(--line);background:#F8FAFC;color:var(--mute);font-size:12px}
+  .btn{border:1px solid var(--line2);background:#fff;border-radius:7px;padding:7px 14px;font:inherit;cursor:pointer;color:var(--ink)}
+  .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+  .btn.ghost{border-color:transparent;background:none;color:var(--acc)}
+  .btn.sm{padding:4px 9px;font-size:12px}
+  kbd{font-family:Consolas,monospace;font-size:10.5px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fff;color:var(--ink2)}
+  input.f, select.f, textarea.f{font:inherit;border:1px solid var(--line2);border-radius:7px;padding:7px 10px;background:#fff;color:var(--ink);outline:none}
+  input.f:focus, select.f:focus, textarea.f:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+  mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
+  mark.fz{background:#FBCFE8}
+  .muted{color:var(--mute)}
+  .chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line2);border-radius:999px;padding:3px 6px 3px 10px;font-size:12px;background:#fff}
+  .chip i{font-style:normal;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+  .chip button{border:none;background:none;cursor:pointer;color:var(--mute);font-size:13px;line-height:1;padding:0 2px}
+  .chip.k-pregador{background:#EFF6FF;border-color:#BFDBFE}
+  .chip.k-ref{background:var(--vio-soft);border-color:#DDD6FE}
+  .chip.k-tipo{background:var(--grn-soft);border-color:#A7F3D0}
+  .chip.k-periodo{background:var(--amb-soft);border-color:#FDE68A}
+  .chip.k-termo{background:#F1F5F9}
+  .chip.k-excluir{background:var(--red-soft);border-color:#FECACA}
+  .chip.k-frase{background:#F1F5F9;border-style:dashed}
+  .chip.k-secao{background:#E0F2FE;border-color:#BAE6FD}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+
+  /* resultado genérico */
+  .res{padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+  .res:hover{background:#F8FAFC}
+  .res.sel{background:#EFF6FF;box-shadow:inset 3px 0 0 var(--acc)}
+  .res .h{display:flex;align-items:center;gap:8px}
+  .res .h b{font-size:13.5px}
+  .res .meta{color:var(--mute);font-size:12px;margin-top:2px}
+  .res .snip{margin-top:6px;font-size:12.5px;color:var(--ink2);line-height:1.5}
+  .res .snip div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .res .snip .sec{color:var(--mute);font-size:11px;margin-right:4px}
+  .score{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mute)}
+  .score .bar{width:46px;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+  .score .bar span{display:block;height:100%;background:var(--acc)}
+  .badges{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+  .bd{font-size:10.5px;padding:1px 7px;border-radius:5px;background:#F1F5F9;color:var(--ink2)}
+  .bd.ref{background:var(--vio-soft);color:#5B21B6}
+  .bd.tipo{background:var(--grn-soft);color:#065F46}
+  .bd.hino{background:var(--amb-soft);color:#92400E}
+  .empty{padding:40px;text-align:center;color:var(--mute)}
+
+  /* ESTILO A — Spotlight */
+  .A-wrap{max-width:860px;margin:0 auto}
+  .A-search{position:relative;padding:18px 18px 10px}
+  .A-box{display:flex;align-items:center;gap:10px;border:2px solid var(--acc);border-radius:12px;padding:4px 12px;background:#fff;box-shadow:0 0 0 4px var(--acc-soft)}
+  .A-box input{flex:1;border:none;outline:none;font:inherit;font-size:16px;padding:10px 0}
+  .A-box .lupa{font-size:18px;color:var(--acc)}
+  .A-sug{position:absolute;left:18px;right:18px;top:64px;background:#fff;border:1px solid var(--line2);border-radius:10px;box-shadow:0 14px 30px rgba(15,23,42,.14);z-index:5;display:none;overflow:hidden}
+  .A-sug.on{display:block}
+  .A-sug .grp{padding:6px 12px 2px;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+  .A-sug .it{padding:7px 12px;display:flex;gap:8px;align-items:center;cursor:pointer}
+  .A-sug .it:hover,.A-sug .it.act{background:#EFF6FF}
+  .A-sug .it small{margin-left:auto;color:var(--mute)}
+  .A-quick{display:flex;gap:6px;flex-wrap:wrap;padding:0 18px 12px}
+  .A-quick button{border:1px dashed var(--line2);background:#fff;border-radius:999px;padding:4px 10px;font:inherit;font-size:12px;cursor:pointer;color:var(--ink2)}
+  .A-quick button:hover{border-color:var(--acc);color:var(--acc)}
+  .A-interp{padding:0 18px 12px}
+  .A-list{max-height:430px;overflow:auto;border-top:1px solid var(--line)}
+
+  /* ESTILO B — Facetas */
+  .B-top{display:flex;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);align-items:center}
+  .B-top input{flex:1}
+  .B-grid{display:grid;grid-template-columns:230px 1fr 360px;height:560px}
+  .B-fac{border-right:1px solid var(--line);overflow:auto;padding:10px 12px;background:#FBFDFF}
+  .B-fac h4{margin:12px 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);display:flex;justify-content:space-between}
+  .B-fac label{display:flex;align-items:center;gap:7px;padding:3px 2px;cursor:pointer;border-radius:5px}
+  .B-fac label:hover{background:#F1F5F9}
+  .B-fac label span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .B-fac label em{font-style:normal;font-size:11px;color:var(--mute);background:#F1F5F9;border-radius:9px;padding:0 6px}
+  .B-list{overflow:auto}
+  .B-listhead{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);color:var(--mute);font-size:12px;position:sticky;top:0;background:#fff;z-index:1}
+  .B-prev{border-left:1px solid var(--line);overflow:auto;padding:14px 16px;background:#FCFCFD}
+  .B-prev h3{margin:0 0 2px;font-size:15px}
+  .B-prev .doc{margin-top:10px;font-family:Consolas,monospace;font-size:12px;line-height:1.6;white-space:pre-wrap;color:var(--ink2)}
+  .B-prev .doc .s{color:var(--acc-ink);font-weight:700}
+  .B-prev .doc .q{color:var(--warn)}
+  .B-prev .doc .bib{color:#6D28D9;text-decoration:underline dotted}
+  .B-ent{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin-top:10px;font-size:12px}
+  .B-ent dt{color:var(--mute)}
+  .B-ent dd{margin:0}
+
+  /* ESTILO C — Construtor */
+  .C-body{padding:14px 16px}
+  .C-match{display:flex;align-items:center;gap:8px;margin-bottom:10px;color:var(--ink2)}
+  .seg{display:inline-flex;border:1px solid var(--line2);border-radius:7px;overflow:hidden}
+  .seg button{border:none;background:#fff;padding:5px 12px;font:inherit;cursor:pointer;color:var(--ink2)}
+  .seg button.on{background:var(--acc);color:#fff}
+  .C-row{display:grid;grid-template-columns:28px 170px 150px 1fr 34px;gap:8px;align-items:center;margin-bottom:8px}
+  .C-row .n{color:var(--mute);text-align:center;font-size:12px}
+  .C-row .x{border:none;background:none;color:var(--mute);cursor:pointer;font-size:16px}
+  .C-opts{display:flex;gap:18px;flex-wrap:wrap;margin:12px 0 4px;padding:10px 12px;background:#F8FAFC;border:1px solid var(--line);border-radius:8px}
+  .C-opts label{display:flex;align-items:center;gap:6px}
+  .C-expr{margin-top:10px;font-family:Consolas,monospace;font-size:12px;background:#0F172A;color:#E2E8F0;border-radius:8px;padding:10px 12px;white-space:pre-wrap}
+  .C-expr .kw{color:#93C5FD}.C-expr .st{color:#FDE68A}
+  table.grid{width:100%;border-collapse:collapse;font-size:12.5px}
+  table.grid th{background:#F1F5F9;text-align:left;padding:7px 10px;border-bottom:1px solid var(--line2);font-size:11.5px;color:var(--ink2);position:sticky;top:0}
+  table.grid td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  table.grid tr:hover td{background:#F8FAFC}
+  .C-res{max-height:300px;overflow:auto;border-top:1px solid var(--line)}
+
+  /* ESTILO D — Assistente */
+  .D-grid{display:grid;grid-template-columns:1fr 300px;min-height:560px}
+  .D-main{padding:16px 18px;border-right:1px solid var(--line)}
+  .D-ask{display:flex;gap:10px;align-items:flex-end}
+  .D-ask textarea{flex:1;resize:none;height:62px;font-size:14px}
+  .D-ex{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .D-ex button{border:none;background:#F1F5F9;border-radius:6px;padding:4px 9px;font:inherit;font-size:12px;cursor:pointer;color:var(--ink2)}
+  .D-ex button:hover{background:var(--acc-soft);color:var(--acc-ink)}
+  .D-und{margin:14px 0;padding:12px 14px;border-radius:10px;background:#F5F3FF;border:1px solid #DDD6FE}
+  .D-und .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#6D28D9;margin-bottom:6px}
+  .D-und .sent{font-size:13.5px;margin-bottom:8px}
+  .D-side{padding:16px;background:#FBFDFF}
+  .D-side h4{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+  .kpi{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+  .kpi div{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  .kpi b{font-size:20px;display:block}
+  .kpi span{font-size:11px;color:var(--mute)}
+  .hbar{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:12px}
+  .hbar span:first-child{width:105px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hbar .t{flex:1;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+  .hbar .t i{display:block;height:100%;background:var(--acc)}
+  .hbar em{font-style:normal;color:var(--mute);width:18px;text-align:right}
+  .D-list{border:1px solid var(--line);border-radius:10px;overflow:hidden;max-height:360px;overflow-y:auto}
+
+  .feat{margin-top:26px}
+  .feat h2{font-size:15px;margin:0 0 10px}
+  .feat table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:12.5px}
+  .feat th,.feat td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left}
+  .feat th{background:#F1F5F9;font-size:11.5px}
+  .feat td.c{text-align:center}
+  .feat .y{color:var(--ok);font-weight:700}.feat .p{color:var(--warn)}.feat .n{color:#CBD5E1}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Pesquisa Inteligente de Destaques — escolha o estilo do formulário</h1>
+  <p>Os 4 estilos usam o <b>mesmo motor de busca</b> (dados fictícios). Experimente digitar: <code>ceia joão 13</code>, <code>pr isaias dezembro</code>, <code>"santa ceia" -batismo</code>, <code>hebreus 4:14</code>, <code>pregador:samuel 2025</code>.</p>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+<main>
+  <div class="about" id="about"></div>
+  <div id="stage"></div>
+
+  <section class="feat">
+    <h2>Recursos inteligentes por estilo</h2>
+    <table id="featTable"></table>
+  </section>
+</main>
+
+<script>
+/* =========================================================================
+   DADOS FICTÍCIOS (formato real do campo DESCRICAO)
+   ========================================================================= */
+const DOCS = [
+ {id:118,titulo:'Santa Ceia — Dezembro',pregador:'Pr. Isaias',data:'2025-12-07',desc:`## ABERTURA & LOUVOR
+- Ir. Marcos inicia a reunião cantando o hino 214 "Sublime Graça".
+- Ir. Paulo inicia o período de oração.
+- Ir. Davi lidera o período de louvor.
+## SANTA CEIA
+> Clipe do Profeta 13 (Oficial de Santa Ceia)
+> Voz do Profeta - COMUNHÃO 12/12/1965
+- Pr. Isaias faz a leitura de I Aos Coríntios 11:23-34.
+- Pr. Isaias faz uma oração pelo pão e pelo vinho.
+- Pr. Isaias faz a leitura de São João 13:12-17.
+- Início do lava-pés.
+## ENCERRAMENTO
+- Pr. Isaias traz as notas finais e lê as conexões pela internet.`},
+ {id:117,titulo:'Culto de Domingo — Fé que Vence',pregador:'Pr. Samuel',data:'2025-11-30',desc:`## ABERTURA
+- Ir. Davi inicia cantando o hino 102 "Somente Crer".
+- Ir. Lucas lê os pedidos e comunicados.
+- Oferta.
+## MENSAGEM
+- Pr. Samuel faz a leitura de Hebreus 11:1-6.
+- Pr. Samuel ministra sobre a fé que vence o mundo (I João 5:4).
+> Rodado trecho - A Fé é a Substância 1962
+## ENCERRAMENTO
+- Apelo e oração pelos enfermos.`},
+ {id:116,titulo:'Culto de Oração — Quarta',pregador:'Ir. Paulo',data:'2025-11-26',desc:`## CULTO DE ORAÇÃO
+- Ir. Paulo inicia a reunião cantando o hino 45.
+- Leitura de Salmos 23.
+- Período de oração em grupos.
+- Ir. Paulo faz a leitura de Tiago 5:13-16.
+- Oração pelos enfermos e pelas famílias.`},
+ {id:115,titulo:'Batismo nas Águas',pregador:'Pr. Isaias',data:'2025-11-16',desc:`## ABERTURA
+- Ir. Marcos inicia cantando o hino 214.
+## BATISMO
+- Pr. Isaias faz a leitura de Atos 2:38.
+- Pr. Isaias explica o batismo em Nome do Senhor Jesus Cristo.
+- 7 irmãos batizados.
+> Voz do Profeta - Perguntas e Respostas sobre o Batismo
+## ENCERRAMENTO
+- Oração de consagração dos batizados.`},
+ {id:114,titulo:'Culto de Domingo — O Cordeiro',pregador:'Pr. Isaias',data:'2025-11-09',desc:`## LOUVOR
+- Ir. Davi lidera o período de louvor.
+## MENSAGEM
+- Pr. Isaias faz a leitura de Isaías 53:4-7.
+- Pr. Isaias faz a leitura de Apocalipse 5:6-12.
+- Mensagem: o Cordeiro que foi morto.
+> Rodado trecho - Quem é Este Melquisedeque 1965
+## ENCERRAMENTO
+- Pr. Isaias encerra a reunião.`},
+ {id:113,titulo:'Culto de Jovens',pregador:'Ir. Lucas',data:'2025-11-01',desc:`## JOVENS
+- Coral de jovens canta o hino 310 "Grande é o Senhor".
+- Ir. Lucas faz a leitura de Eclesiastes 12:1.
+- Testemunhos dos jovens.
+- Ir. Lucas encerra com oração.`},
+ {id:112,titulo:'Santa Ceia — Outubro',pregador:'Pr. Samuel',data:'2025-10-05',desc:`## SANTA CEIA
+> Clipe do Profeta 13 (Oficial de Santa Ceia)
+- Pr. Samuel faz a leitura de I Coríntios 11:23-26.
+- Pr. Samuel faz a leitura de João 13:4-15.
+- Oração pelo pão e pelo vinho.
+- Lava-pés.
+## ENCERRAMENTO
+- Pr. Samuel lê as conexões pela internet.`},
+ {id:111,titulo:'Culto de Domingo — O Sumo Sacerdote',pregador:'Pr. Isaias',data:'2025-09-21',desc:`## MENSAGEM
+- Pr. Isaias faz a leitura de Hebreus 4:14-16.
+- Pr. Isaias faz a leitura de Hebreus 7:24-27.
+- Cristo, nosso Sumo Sacerdote.
+> Voz do Profeta - Hebreus Capítulo 4 (1957)`},
+ {id:110,titulo:'Culto de Oração — Quarta',pregador:'Ir. Marcos',data:'2025-09-17',desc:`## CULTO DE ORAÇÃO
+- Ir. Marcos inicia cantando o hino 45.
+- Ir. Marcos faz a leitura de Filipenses 4:6-7.
+- Oração pelas famílias e pela igreja.`},
+ {id:109,titulo:'Santa Ceia — Agosto',pregador:'Pr. Isaias',data:'2025-08-03',desc:`## SANTA CEIA
+> Clipe do Profeta 13 (Oficial de Santa Ceia)
+- Pr. Isaias faz a leitura de I Aos Coríntios 11:23-34.
+- Pr. Isaias faz a leitura de São João 13:1-17.
+- Oração pelo pão e pelo vinho.
+- Lava-pés.`},
+ {id:96,titulo:'Culto de Domingo — Fé de Abraão',pregador:'Pr. Samuel',data:'2024-12-15',desc:`## MENSAGEM
+- Pr. Samuel faz a leitura de Romanos 4:17-22.
+- Pr. Samuel faz a leitura de Hebreus 11:8-10.
+- A fé que chama as coisas que não são como se já fossem.`},
+ {id:95,titulo:'Santa Ceia — Dezembro',pregador:'Pr. Isaias',data:'2024-12-01',desc:`## SANTA CEIA
+> Voz do Profeta - COMUNHÃO 12/12/1965
+- Pr. Isaias faz a leitura de I Coríntios 11:23-34.
+- Pr. Isaias faz a leitura de João 13:12-17.
+- Oração pelo pão e pelo vinho.`},
+ {id:90,titulo:'Culto de Natal',pregador:'Pr. Isaias',data:'2024-12-22',desc:`## LOUVOR
+- Coral canta o hino 120 "Noite de Paz".
+## MENSAGEM
+- Pr. Isaias faz a leitura de Isaías 9:6.
+- Pr. Isaias faz a leitura de Lucas 2:8-14.`},
+ {id:84,titulo:'Culto de Oração — Quarta',pregador:'Ir. Paulo',data:'2024-10-09',desc:`## CULTO DE ORAÇÃO
+- Ir. Paulo faz a leitura de Salmos 91.
+- Oração pelos enfermos.`},
+];
+
+/* =========================================================================
+   MOTOR (equivalente ao que seria o uDestaquesSearchEngine.pas)
+   ========================================================================= */
+const fold = s => (s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+const esc = s => (s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const MESES = ['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+const MES_CAP = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+
+// livros: chave canônica -> apelidos (já sem acento)
+const LIVROS = {
+  'Gênesis':['genesis','gn'],'Êxodo':['exodo','ex'],'Salmos':['salmos','salmo','sl'],'Eclesiastes':['eclesiastes','ec'],
+  'Isaías':['isaias','is'],'Mateus':['mateus','mt'],'Marcos':['marcos','mc'],'Lucas':['lucas','lc'],'João':['joao','jo'],
+  'Atos':['atos','at'],'Romanos':['romanos','rm'],'Coríntios':['corintios','co','cor'],'Efésios':['efesios','ef'],
+  'Filipenses':['filipenses','fp'],'Hebreus':['hebreus','hb'],'Tiago':['tiago','tg'],'Apocalipse':['apocalipse','ap']
+};
+const ALIAS = {}; for(const [k,v] of Object.entries(LIVROS)) v.forEach(a=>ALIAS[a]=k);
+const ALIAS_RX = Object.keys(ALIAS).sort((a,b)=>b.length-a.length).join('|');
+// num opcional (1/2/3/I/II/III) + "aos"/"sao" opcional + livro + capítulo obrigatório (evita confundir "Pr. Isaias" com o livro)
+const REF_RX = new RegExp(`\\b(?:(i{1,3}|[123])\\s+)?(?:(?:aos|sao|s\\.)\\s+)?(${ALIAS_RX})\\.?\\s+(\\d{1,3})(?::(\\d{1,3})(?:-(\\d{1,3}))?)?`,'g');
+const romano = n => ({i:1,ii:2,iii:3,'1':1,'2':2,'3':3}[n]||0);
+function extrairRefs(text){
+  const out=[]; const f=fold(text); let m; REF_RX.lastIndex=0;
+  while((m=REF_RX.exec(f))){
+    const livro=ALIAS[m[2]]; const cap=+m[3]; const v1=m[4]?+m[4]:0; const v2=m[5]?+m[5]:v1;
+    out.push({livro,ord:romano(m[1]||''),cap,v1,v2,ini:m.index,fim:m.index+m[0].length,
+      label:`${m[1]?(['','I','II','III'][romano(m[1])]+' '):''}${livro} ${cap}${v1?':'+v1+(v2!==v1?'-'+v2:''):''}`});
+  }
+  return out;
+}
+const refBate=(q,d)=> q.livro===d.livro && (!q.ord||!d.ord||q.ord===d.ord) && q.cap===d.cap &&
+  (!q.v1||!d.v1|| (q.v1<=d.v2 && d.v1<=q.v2));
+
+const SINONIMOS = { ceia:['ceia','comunhao','lava-pes','pao e pelo vinho'], oracao:['oracao','orar'], pr:['pr','pastor'], ir:['ir','irmao','irma'],
+  louvor:['louvor','hino','canta','cantando'], clipe:['clipe','voz do profeta','rodado trecho'], enfermos:['enfermos','doentes','cura'] };
+const STOP = new Set('a o e de da do das dos em no na nos nas com por para que um uma os as sobre quando quem foi teve tem ou culto cultos onde quais qual quantos quantas leu lido lida lidos foram cantamos cantou cantado cantaram falou pregou ministrou mostre mostrar listar liste me ver todos todas'.split(' '));
+
+function tipoDoc(d){
+  const t=fold(d.titulo+' '+d.desc); const r=[];
+  if(/santa ceia|lava-pes/.test(t)) r.push('Santa Ceia');
+  if(/batismo/.test(t)) r.push('Batismo');
+  if(/oracao — quarta|culto de oracao/.test(fold(d.titulo))) r.push('Oração');
+  if(/jovens/.test(t)) r.push('Jovens');
+  if(/natal/.test(t)) r.push('Especial');
+  if(!r.length && new Date(d.data+'T12:00').getDay()===0) r.push('Domingo');
+  return r;
+}
+const TIPO_KEYS = {ceia:'Santa Ceia',ceias:'Santa Ceia',comunhao:'Santa Ceia',batismo:'Batismo',batismos:'Batismo',oracao:'Oração',oracoes:'Oração',jovens:'Jovens',domingo:'Domingo',domingos:'Domingo',natal:'Especial',especial:'Especial'};
+
+// indexação (no Delphi: carrega 1x e invalida por VERSAO_DOC)
+const IDX = DOCS.map(d=>{
+  const linhas=[]; let secao='';
+  d.desc.split('\n').forEach(l=>{ if(l.startsWith('## ')) secao=l.slice(3).trim(); else linhas.push({txt:l,secao,f:fold(l)}); });
+  const hinos=[...d.desc.matchAll(/hino (\d{1,4})/gi)].map(m=>m[1]);
+  const clipes=d.desc.split('\n').filter(l=>l.startsWith('>')).map(l=>l.slice(1).trim());
+  const palavras=new Set(fold(d.titulo+' '+d.pregador+' '+d.desc).match(/[a-z0-9-]+/g));
+  return {...d,linhas,refs:extrairRefs(d.desc),tipos:tipoDoc(d),hinos,clipes,palavras,
+    secoes:[...new Set(linhas.map(l=>l.secao).filter(Boolean))],ano:d.data.slice(0,4),mes:+d.data.slice(5,7)};
+});
+const PREGADORES=[...new Set(DOCS.map(d=>d.pregador))];
+
+function lev(a,b){ if(Math.abs(a.length-b.length)>1) return 9; const m=[...Array(b.length+1).keys()];
+  for(let i=1;i<=a.length;i++){let p=m[0];m[0]=i;for(let j=1;j<=b.length;j++){const t=m[j];m[j]=Math.min(m[j]+1,m[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t;}} return m[b.length]; }
+// distância com transposição (enfermso -> enfermos = 1)
+function dist(a,b){ if(a.length===b.length){const d=[...a].map((c,i)=>c!==b[i]?i:-1).filter(i=>i>=0); if(d.length===2&&d[1]===d[0]+1&&a[d[0]]===b[d[1]]&&a[d[1]]===b[d[0]]) return 1;} return lev(a,b); }
+// termos curtos (fé, pão) casam só palavra inteira
+const contem=(txt,t)=> t.length<=3 ? new RegExp(`(^|[^a-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}([^a-z0-9]|$)`).test(txt) : txt.includes(t);
+
+/* --- interpretador de consulta: sintaxe + linguagem natural -> filtros --- */
+function interpretar(q){
+  const F={pregador:[],ref:[],tipo:[],ano:[],mes:[],termo:[],frase:[],excluir:[],secao:[],hino:[]};
+  let s=' '+q+' ';
+  // frases exatas
+  s=s.replace(/-"([^"]+)"/g,(_,x)=>{F.excluir.push(fold(x));return ' ';});
+  s=s.replace(/"([^"]+)"/g,(_,x)=>{F.frase.push(fold(x));return ' ';});
+  // campo:valor
+  s=s.replace(/\b(pregador|titulo|ref|tipo|ano|mes|secao|hino):("?)([^"\s]+(?:\s[^"\s:]+)*?)\2(?=\s|$)/gi,(_,k,__,v)=>{
+    k=fold(k); v=v.trim();
+    if(k==='pregador') F.pregador.push(PREGADORES.find(p=>fold(p).includes(fold(v)))||v);
+    else if(k==='ref'){ const r=extrairRefs(v.replace(/(\D)(\d)/,'$1 $2')); r.length?F.ref.push(...r):F.termo.push(fold(v)); }
+    else if(k==='tipo') F.tipo.push(TIPO_KEYS[fold(v)]||v);
+    else if(k==='ano') F.ano.push(v);
+    else if(k==='mes') F.mes.push(MESES.indexOf(fold(v))+1||+v);
+    else if(k==='secao') F.secao.push(fold(v));
+    else if(k==='hino') F.hino.push(v);
+    else F.termo.push(fold(v));
+    return ' ';});
+  // referências bíblicas em texto livre
+  const refs=extrairRefs(s); if(refs.length){ F.ref.push(...refs); let f=fold(s); refs.slice().reverse().forEach(r=>{f=f.slice(0,r.ini)+' '+f.slice(r.fim);}); s=f; } else s=fold(s);
+  // pregador: "pr x", "pastor x", "ir x"
+  s=s.replace(/\b(pr|pastor|ir|irmao)\.?\s+([a-z]+)/g,(_,t,n)=>{
+    const p=PREGADORES.find(p=>fold(p).endsWith(n)||lev(fold(p).split(' ').pop(),n)<=1); if(p){F.pregador.push(p);return ' ';} return ' '+n+' ';});
+  // hino N
+  s=s.replace(/\bhino\s+(\d{1,4})\b/g,(_,n)=>{F.hino.push(n);return ' ';});
+  // ano, mês, períodos relativos
+  s=s.replace(/\b(19|20)\d{2}\b/g,y=>{F.ano.push(y);return ' ';});
+  MESES.forEach((m,i)=>{ const rx=new RegExp(`\\b${m}\\b`,'g'); if(rx.test(s)){F.mes.push(i+1); s=s.replace(rx,' ');} });
+  if(/\beste ano\b/.test(s)){F.ano.push('2025');s=s.replace(/\beste ano\b/,' ');}
+  if(/\bano passado\b/.test(s)){F.ano.push('2024');s=s.replace(/\bano passado\b/,' ');}
+  // tokens restantes
+  s.split(/\s+/).filter(Boolean).forEach(w=>{
+    if(w.startsWith('-')&&w.length>1){F.excluir.push(w.slice(1));return;}
+    if(TIPO_KEYS[w]){F.tipo.push(TIPO_KEYS[w]);return;}
+    if(w==='santa'||w==='santas') return;
+    if(PREGADORES.some(p=>fold(p).endsWith(' '+w))&&!F.pregador.length){F.pregador.push(PREGADORES.find(p=>fold(p).endsWith(' '+w)));return;}
+    if(STOP.has(w)||w.length<2) return;
+    F.termo.push(w);
+  });
+  for(const k in F) F[k]=[...new Map(F[k].map(v=>[typeof v==='object'?v.label:v,v])).values()];
+  return F;
+}
+
+function buscar(F,opt={}){
+  const o={fuzzy:true,sinonimos:true,...opt};
+  const out=[];
+  for(const d of IDX){
+    const full=fold(d.titulo+'\n'+d.pregador+'\n'+d.desc);
+    if(F.pregador.length && !F.pregador.some(p=>fold(d.pregador).includes(fold(p)))) continue;
+    if(F.tipo.length && !F.tipo.every(t=>d.tipos.includes(t))) continue;
+    if(F.ano.length && !F.ano.includes(d.ano)) continue;
+    if(F.mes.length && !F.mes.includes(d.mes)) continue;
+    if(F.hino.length && !F.hino.every(h=>d.hinos.includes(h))) continue;
+    if(F.secao.length && !F.secao.every(s=>d.secoes.some(x=>fold(x).includes(s)))) continue;
+    if(F.excluir.some(x=>full.includes(x))) continue;
+    if(F.frase.length && !F.frase.every(x=>full.includes(x))) continue;
+    let score=0, hits=[]; const refsHit=[];
+    if(F.ref.length){ let ok=true; for(const q of F.ref){ const m=d.refs.filter(r=>refBate(q,r)); if(!m.length){ok=false;break;} refsHit.push(...m); score+=8*m.length; } if(!ok) continue; }
+    let ok=true; const fuzzyHits=[];
+    for(const t of F.termo){
+      const vars=o.sinonimos&&SINONIMOS[t]?SINONIMOS[t]:[t];
+      let found=vars.filter(v=>contem(full,v));
+      if(!found.length&&o.fuzzy&&t.length>=4){ const near=[...d.palavras].filter(w=>w.length>=4&&dist(w,t)<=1); if(near.length){found=near;fuzzyHits.push(...near);} }
+      if(!found.length){ok=false;break;}
+      hits.push(...found);
+      found.forEach(v=>{ if(fold(d.titulo).includes(v)) score+=5; score+=Math.min(4,full.split(v).length-1); });
+    }
+    if(!ok) continue;
+    F.frase.forEach(x=>{hits.push(x);score+=6;});
+    if(F.pregador.length) score+=4; if(F.tipo.length) score+=3;
+    score+= (new Date(d.data)-new Date('2024-01-01'))/1e10; // leve preferência por recentes
+    out.push({d,score,hits,fuzzyHits,refsHit});
+  }
+  const max=Math.max(1,...out.map(r=>r.score));
+  out.forEach(r=>r.pct=Math.max(8,Math.round(100*r.score/max)));
+  return out.sort((a,b)=>b.score-a.score||b.d.data.localeCompare(a.d.data));
+}
+
+function realcar(txt,r){
+  let h=esc(txt); const f=fold(txt);
+  const spans=[];
+  const add=(i,len,cls)=>{ if(i>=0) spans.push([i,i+len,cls]); };
+  r.hits.forEach(w=>{ let i=f.indexOf(w); while(i>=0){add(i,w.length,r.fuzzyHits.includes(w)?'fz':''); i=f.indexOf(w,i+1);} });
+  extrairRefs(txt).forEach(x=>{ if(r.refsHit.some(y=>y.livro===x.livro&&y.cap===x.cap&&y.v1===x.v1)) add(x.ini,x.fim-x.ini,''); });
+  if(!spans.length) return h;
+  spans.sort((a,b)=>a[0]-b[0]); const merged=[];
+  spans.forEach(s=>{const l=merged[merged.length-1]; if(l&&s[0]<=l[1]) l[1]=Math.max(l[1],s[1]); else merged.push([...s]);});
+  let res='',p=0; merged.forEach(([a,b,c])=>{res+=esc(txt.slice(p,a))+`<mark${c?' class="'+c+'"':''}>`+esc(txt.slice(a,b))+'</mark>';p=b;});
+  return res+esc(txt.slice(p));
+}
+function trechos(r,n=2){
+  const ls=r.d.linhas.filter(l=> r.hits.some(w=>l.f.includes(w)) || extrairRefs(l.txt).some(x=>r.refsHit.some(y=>y.livro===x.livro&&y.cap===x.cap)));
+  const pick=(ls.length?ls:r.d.linhas.slice(0,1)).slice(0,n);
+  return pick.map(l=>`<div>${l.secao?`<span class="sec">${esc(l.secao)} ›</span>`:''}${realcar(l.txt.replace(/^[-> ]+/,''),r)}</div>`).join('');
+}
+const dataBR = s => s.split('-').reverse().join('/');
+const diaSem = s => ['dom','seg','ter','qua','qui','sex','sáb'][new Date(s+'T12:00').getDay()];
+function cardRes(r,sel){
+  const d=r.d;
+  return `<div class="res${sel?' sel':''}" data-id="${d.id}">
+    <div class="h"><b>${realcar(d.titulo,r)}</b><div class="score"><div class="bar"><span style="width:${r.pct}%"></span></div>${r.pct}%</div></div>
+    <div class="meta">${esc(d.pregador)} · ${diaSem(d.data)} ${dataBR(d.data)} · #${d.id}</div>
+    <div class="snip">${trechos(r)}</div>
+    <div class="badges">${d.tipos.map(t=>`<span class="bd tipo">${t}</span>`).join('')}${d.refs.slice(0,3).map(x=>`<span class="bd ref">${x.label}</span>`).join('')}${d.hinos.map(h=>`<span class="bd hino">Hino ${h}</span>`).join('')}</div>
+  </div>`;
+}
+function chipsDe(F,removivel=true){
+  const c=[];
+  const ch=(k,lbl,v,i)=>`<span class="chip k-${k}"><i>${lbl}</i>${esc(v)}${removivel?`<button data-k="${k}" data-i="${i}" title="Remover">×</button>`:''}</span>`;
+  F.pregador.forEach((v,i)=>c.push(ch('pregador','Pregador',v,i)));
+  F.ref.forEach((v,i)=>c.push(ch('ref','Leitura',v.label,i)));
+  F.tipo.forEach((v,i)=>c.push(ch('tipo','Tipo',v,i)));
+  F.ano.forEach((v,i)=>c.push(ch('periodo','Ano',v,i)));
+  F.mes.forEach((v,i)=>c.push(ch('periodo','Mês',MES_CAP[v-1],i)));
+  F.hino.forEach((v,i)=>c.push(ch('termo','Hino',v,i)));
+  F.secao.forEach((v,i)=>c.push(ch('secao','Seção',v,i)));
+  F.frase.forEach((v,i)=>c.push(ch('frase','Frase',v,i)));
+  F.termo.forEach((v,i)=>c.push(ch('termo','Texto',v+(SINONIMOS[v]?' (+sinônimos)':''),i)));
+  F.excluir.forEach((v,i)=>c.push(ch('excluir','Sem',v,i)));
+  return c.join('');
+}
+
+/* =========================================================================
+   ESTILOS
+   ========================================================================= */
+const STYLES = {
+ A:{nome:'A · Spotlight',sub:'Barra única + sugestões',
+   about:`<b>Uma caixa só, estilo Ctrl+K.</b> Digita-se como fala ("ceia joão 13 2025") e a barra converte em filtros coloridos (chips) que podem ser removidos. Autocompletar de pregadores, livros e sintaxe. Mais rápido para o operador durante o culto; ocupa pouco espaço (form ~760×560).`,
+   render:renderA},
+ B:{nome:'B · Facetas + Prévia',sub:'Explorar e filtrar por contagem',
+   about:`<b>Três colunas, estilo loja/Explorer.</b> À esquerda, filtros com contagem (pregador, tipo, ano, livro, seção) calculados sobre o resultado atual; no centro a lista ranqueada; à direita a prévia completa com realce e entidades extraídas (leituras, hinos, clipes). Melhor para pesquisa histórica. Form grande (~1180×680).`,
+   render:renderB},
+ C:{nome:'C · Construtor',sub:'Condições E/OU, evolução do atual',
+   about:`<b>Evolução direta do uDestaquesCst.</b> Linhas de condição Campo / Operador / Valor com E/OU, opções de motor (sem acento, sinônimos, aproximada) e prévia da expressão. Resultado em grade como hoje. Mais familiar e o mais simples de implementar, porém o menos "inteligente" para o usuário.`,
+   render:renderC},
+ D:{nome:'D · Assistente',sub:'Pergunta em linguagem natural + insights',
+   about:`<b>Pergunte em português.</b> "Quais ceias o Pr. Isaias leu João 13?" → o form mostra <i>como entendeu</i> (editável) e responde com números: quantos cultos, quem mais pregou, linha do tempo, leituras mais frequentes. Ótimo para relatórios e preparação; o motor de interpretação é o mesmo dos outros estilos.`,
+   render:renderD},
+};
+const FEATS = [
+ ['Busca sem acento / maiúsculas (Isaías = isaias)','y','y','y','y'],
+ ['Referência bíblica normalizada (Jo 13:14 acha "São João 13:12-17")','y','y','y','y'],
+ ['Distingue "Pr. Isaias" (pessoa) de "Isaías 53" (livro)','y','y','p','y'],
+ ['Datas naturais ("dezembro", "2025", "ano passado")','y','y','n','y'],
+ ['Tipo de culto inferido (Ceia, Batismo, Oração, Jovens…)','y','y','y','y'],
+ ['Sinônimos (ceia ↔ comunhão / lava-pés)','y','y','y','y'],
+ ['Busca aproximada (erros de digitação)','y','y','y','y'],
+ ['Frase exata e exclusão ("…" e -termo)','y','y','y','p'],
+ ['Ranking por relevância + trecho com realce','y','y','p','y'],
+ ['Filtros com contagem (facetas)','n','y','n','p'],
+ ['Prévia completa com entidades extraídas','n','y','n','n'],
+ ['Estatísticas / linha do tempo','n','p','n','y'],
+ ['Autocompletar (pregadores, livros, sintaxe)','y','p','p','n'],
+ ['Esforço de implementação no Delphi 7','Baixo-médio','Alto','Baixo','Médio-alto'],
+];
+
+let cur='A';
+function mountTabs(){
+  document.getElementById('tabs').innerHTML=Object.entries(STYLES).map(([k,s])=>`<button class="tab${k===cur?' on':''}" data-k="${k}"><b>${s.nome}</b><span>${s.sub}</span></button>`).join('');
+  document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{cur=b.dataset.k;mountTabs();show();});
+}
+function show(){ document.getElementById('about').innerHTML=`<div class="txt">${STYLES[cur].about}</div>`; STYLES[cur].render(document.getElementById('stage')); }
+function featTable(){
+  const sym={y:'<span class="y">●</span>',p:'<span class="p">◐</span>',n:'<span class="n">—</span>'};
+  document.getElementById('featTable').innerHTML=`<tr><th>Recurso</th>${Object.values(STYLES).map(s=>`<th class="c">${s.nome}</th>`).join('')}</tr>`+
+    FEATS.map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(v=>`<td class="c">${sym[v]||v}</td>`).join('')}</tr>`).join('')+
+    `<tr><td colspan="5" class="muted">● completo · ◐ parcial · — não se aplica</td></tr>`;
+}
+function bindChipRemove(root,F,rerun){
+  root.querySelectorAll('.chip button').forEach(b=>b.onclick=e=>{e.stopPropagation();
+    const k={periodo:null}[b.dataset.k]; let key=b.dataset.k;
+    if(key==='periodo'){ const lbl=b.parentElement.querySelector('i').textContent; key=lbl==='Ano'?'ano':'mes'; }
+    if(key==='frase'||key==='termo'){ const lbl=b.parentElement.querySelector('i').textContent; key=lbl==='Hino'?'hino':key; }
+    F[key].splice(+b.dataset.i,1); rerun(F);});
+}
+
+/* ---------- A ---------- */
+function renderA(el){
+  el.innerHTML=`<div class="A-wrap"><div class="win">
+    <div class="win-title"><div class="ico">⌕</div><div><b>Pesquisar Destaques</b><small>Digite como você fala — pregador, leitura, tipo de culto, mês…</small></div></div>
+    <div class="A-search">
+      <div class="A-box"><span class="lupa">⌕</span><input id="Aq" placeholder='Ex.: ceia joão 13 · pr samuel 2025 · "lava-pés" -batismo' autocomplete="off"><kbd>Esc</kbd></div>
+      <div class="A-sug" id="Asug"></div>
+    </div>
+    <div class="A-quick">
+      <button data-q="tipo:ceia">🍷 Santas Ceias</button><button data-q="tipo:oracao">🙏 Cultos de oração</button>
+      <button data-q="dezembro 2025">📅 Este mês</button><button data-q="ano passado">📅 Ano passado</button>
+      <button data-q="clipe">🎬 Com clipe do Profeta</button><button data-q="hebreus">📖 Hebreus</button>
+    </div>
+    <div class="A-interp"><div class="chips" id="Achips"></div></div>
+    <div class="A-list" id="Alist"></div>
+    <div class="win-foot"><span id="Acount"></span><span><kbd>↑</kbd><kbd>↓</kbd> navegar · <kbd>Enter</kbd> abrir · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> projetar · <kbd>Tab</kbd> aceitar sugestão</span></div>
+  </div></div>`;
+  const q=el.querySelector('#Aq'), sug=el.querySelector('#Asug');
+  let F=interpretar(''), sel=0, res=[];
+  const run=(FF)=>{F=FF; res=buscar(F); sel=0; draw();};
+  function draw(){
+    el.querySelector('#Achips').innerHTML=chipsDe(F)||'<span class="muted">Nenhum filtro — mostrando os mais recentes.</span>';
+    el.querySelector('#Alist').innerHTML=res.length?res.map((r,i)=>cardRes(r,i===sel)).join(''):'<div class="empty">Nada encontrado. Tente remover um filtro ou ative a busca aproximada.</div>';
+    el.querySelector('#Acount').textContent=`${res.length} destaque(s) · ordenado por relevância`;
+    bindChipRemove(el,F,run);
+  }
+  function sugestoes(){
+    const v=q.value; const last=fold(v.split(/\s+/).pop()||'');
+    if(!last){sug.classList.remove('on');return;}
+    const it=[];
+    PREGADORES.filter(p=>fold(p).includes(last)).forEach(p=>it.push(['Pregadores',`👤 ${p}`,`pregador:"${p}"`,IDX.filter(d=>d.pregador===p).length+' cultos']));
+    Object.keys(LIVROS).filter(l=>fold(l).startsWith(last)).forEach(l=>it.push(['Livros',`📖 ${l}`,l+' ',IDX.filter(d=>d.refs.some(r=>r.livro===l)).length+' cultos']));
+    Object.entries(TIPO_KEYS).filter(([k])=>k.startsWith(last)).forEach(([k,t])=>it.push(['Tipo de culto',`🏷 ${t}`,'tipo:'+k,'']));
+    ['pregador:','ref:','tipo:','ano:','mes:','secao:','hino:'].filter(s=>s.startsWith(last)&&last.length>=2).forEach(s=>it.push(['Sintaxe',`⚙ ${s}`,s,'filtro por campo']));
+    if(!it.length){sug.classList.remove('on');return;}
+    let g='';sug.innerHTML=it.slice(0,7).map((x,i)=>(x[0]!==g?`<div class="grp">${g=x[0]}</div>`:'')+`<div class="it${i===0?' act':''}" data-v='${x[2]}'>${x[1]}<small>${x[3]}</small></div>`).join('');
+    sug.classList.add('on');
+    sug.querySelectorAll('.it').forEach(n=>n.onmousedown=e=>{e.preventDefault();aceitar(n.dataset.v);});
+  }
+  function aceitar(v){ const parts=q.value.split(/\s+/); parts.pop(); q.value=(parts.join(' ')+' '+v).trim()+(v.endsWith(':')?'':' '); sug.classList.remove('on'); run(interpretar(q.value)); q.focus(); }
+  q.oninput=()=>{run(interpretar(q.value));sugestoes();};
+  q.onkeydown=e=>{
+    if(e.key==='Tab'&&sug.classList.contains('on')){e.preventDefault();aceitar(sug.querySelector('.it.act').dataset.v);}
+    else if(e.key==='ArrowDown'){e.preventDefault();sel=Math.min(res.length-1,sel+1);draw();}
+    else if(e.key==='ArrowUp'){e.preventDefault();sel=Math.max(0,sel-1);draw();}
+    else if(e.key==='Escape'){sug.classList.remove('on');}
+  };
+  q.onblur=()=>setTimeout(()=>sug.classList.remove('on'),150);
+  el.querySelectorAll('.A-quick button').forEach(b=>b.onclick=()=>{q.value=b.dataset.q;run(interpretar(q.value));});
+  run(F); q.focus();
+}
+
+/* ---------- B ---------- */
+function renderB(el){
+  el.innerHTML=`<div class="win">
+    <div class="win-title"><div class="ico">⌕</div><div><b>Pesquisar Destaques</b><small>Explore por filtros — os números mostram quantos cultos restam em cada opção</small></div></div>
+    <div class="B-top"><input class="f" id="Bq" placeholder="Pesquisar no texto (aceita a mesma sintaxe: joão 13, pr isaias, &quot;frase&quot;, -excluir)">
+      <select class="f" id="Bsort"><option value="rel">Relevância</option><option value="rec">Mais recentes</option><option value="old">Mais antigos</option></select>
+      <button class="btn" id="Bclr">Limpar filtros</button></div>
+    <div class="B-grid"><div class="B-fac" id="Bfac"></div><div class="B-list" id="Blist"></div><div class="B-prev" id="Bprev"></div></div>
+    <div class="win-foot"><span id="Bcount"></span><span><button class="btn sm">Exportar resultado (.txt)</button> <button class="btn sm">Abrir</button> <button class="btn sm pri">Projetar</button></span></div>
+  </div>`;
+  const sel={pregador:new Set(),tipo:new Set(),ano:new Set(),livro:new Set(),secao:new Set()};
+  let selId=null;
+  const q=el.querySelector('#Bq');
+  function draw(){
+    const F=interpretar(q.value);
+    let base=buscar(F);
+    const pass=(r,skip)=>Object.entries(sel).every(([k,s])=>k===skip||!s.size||
+      (k==='pregador'&&s.has(r.d.pregador))||(k==='tipo'&&r.d.tipos.some(t=>s.has(t)))||(k==='ano'&&s.has(r.d.ano))||
+      (k==='livro'&&r.d.refs.some(x=>s.has(x.livro)))||(k==='secao'&&r.d.secoes.some(x=>s.has(x))));
+    const res=base.filter(r=>pass(r));
+    const so=el.querySelector('#Bsort').value;
+    if(so==='rec') res.sort((a,b)=>b.d.data.localeCompare(a.d.data)); if(so==='old') res.sort((a,b)=>a.d.data.localeCompare(b.d.data));
+    // facetas: contagem considerando os demais filtros (exceto o próprio grupo)
+    const grupos=[['pregador','Pregador',r=>[r.d.pregador]],['tipo','Tipo de culto',r=>r.d.tipos],['ano','Ano',r=>[r.d.ano]],['livro','Livro lido',r=>[...new Set(r.d.refs.map(x=>x.livro))]],['secao','Seção do roteiro',r=>r.d.secoes]];
+    el.querySelector('#Bfac').innerHTML=grupos.map(([k,t,fn])=>{
+      const cnt={}; base.filter(r=>pass(r,k)).forEach(r=>fn(r).forEach(v=>cnt[v]=(cnt[v]||0)+1));
+      sel[k].forEach(v=>cnt[v]=cnt[v]||0);
+      const items=Object.entries(cnt).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+      return `<h4>${t}${sel[k].size?`<a href="#" data-clr="${k}" class="muted">limpar</a>`:''}</h4>`+items.map(([v,n])=>`<label><input type="checkbox" data-k="${k}" value="${esc(v)}" ${sel[k].has(v)?'checked':''}><span>${esc(v)}</span><em>${n}</em></label>`).join('');
+    }).join('');
+    el.querySelectorAll('#Bfac input').forEach(c=>c.onchange=()=>{c.checked?sel[c.dataset.k].add(c.value):sel[c.dataset.k].delete(c.value);draw();});
+    el.querySelectorAll('#Bfac [data-clr]').forEach(a=>a.onclick=e=>{e.preventDefault();sel[a.dataset.clr].clear();draw();});
+    if(!res.find(r=>r.d.id===selId)) selId=res[0]?.d.id;
+    el.querySelector('#Blist').innerHTML=`<div class="B-listhead"><span>${res.length} resultado(s)</span><span>${chipsDe(F,false)}</span></div>`+
+      (res.length?res.map(r=>cardRes(r,r.d.id===selId)).join(''):'<div class="empty">Nenhum culto com essa combinação.</div>');
+    el.querySelectorAll('#Blist .res').forEach(n=>n.onclick=()=>{selId=+n.dataset.id;draw();});
+    el.querySelector('#Bcount').textContent=`${res.length} de ${IDX.length} destaques`;
+    const r=res.find(r=>r.d.id===selId);
+    el.querySelector('#Bprev').innerHTML=r?prevDoc(r):'<div class="empty">Selecione um resultado</div>';
+  }
+  function prevDoc(r){
+    const d=r.d;
+    const body=d.desc.split('\n').map(l=>{
+      if(l.startsWith('## ')) return `<span class="s">${esc(l)}</span>`;
+      let h=realcar(l,r);
+      if(l.startsWith('>')) h=`<span class="q">${h}</span>`;
+      return h;}).join('\n');
+    return `<h3>${esc(d.titulo)}</h3><div class="muted">${esc(d.pregador)} · ${diaSem(d.data)} ${dataBR(d.data)} · #${d.id}</div>
+      <dl class="B-ent"><dt>Leituras</dt><dd>${d.refs.map(x=>`<span class="bd ref">${x.label}</span>`).join(' ')||'—'}</dd>
+      <dt>Hinos</dt><dd>${d.hinos.map(h=>`<span class="bd hino">${h}</span>`).join(' ')||'—'}</dd>
+      <dt>Clipes</dt><dd>${d.clipes.map(esc).join('<br>')||'—'}</dd>
+      <dt>Tipo</dt><dd>${d.tipos.join(', ')}</dd></dl>
+      <div class="doc">${body}</div>
+      <div style="margin-top:12px"><button class="btn sm ghost">↗ Cultos parecidos com este</button></div>`;
+  }
+  q.oninput=draw; el.querySelector('#Bsort').onchange=draw;
+  el.querySelector('#Bclr').onclick=()=>{Object.values(sel).forEach(s=>s.clear());q.value='';draw();};
+  draw();
+}
+
+/* ---------- C ---------- */
+function renderC(el){
+  const CAMPOS={texto:'Texto (qualquer campo)',titulo:'Título',pregador:'Pregador',descricao:'Destaques (descrição)',ref:'Leitura bíblica',tipo:'Tipo de culto',hino:'Hino',secao:'Seção do roteiro',data:'Data do culto',cad:'Data de cadastro'};
+  const OPS={texto:['contém','frase exata','não contém','parecido com'],titulo:['contém','começa com','não contém'],pregador:['é','contém'],descricao:['contém','frase exata','não contém'],
+    ref:['inclui','mesmo capítulo'],tipo:['é','não é'],hino:['é'],secao:['contém'],data:['entre','no mês','no ano','últimos N dias'],cad:['entre']};
+  let rows=[{c:'tipo',o:'é',v:'Santa Ceia'},{c:'ref',o:'inclui',v:'João 13'},{c:'pregador',o:'é',v:'Pr. Isaias'}];
+  let modo='E';
+  el.innerHTML=`<div class="win">
+    <div class="win-title"><div class="ico">⌕</div><div><b>Filtro Avançado — Destaques</b><small>Monte as condições; o motor cuida de acentos, sinônimos e referências</small></div></div>
+    <div class="C-body">
+      <div class="C-match">Mostrar cultos que atendem a <span class="seg" id="Cmodo"><button data-m="E" class="on">TODAS</button><button data-m="OU">QUALQUER</button></span> as condições:</div>
+      <div id="Crows"></div>
+      <button class="btn sm ghost" id="Cadd">＋ Adicionar condição</button>
+      <div class="C-opts">
+        <label><input type="checkbox" checked disabled> Ignorar acentos e maiúsculas</label>
+        <label><input type="checkbox" id="Csin" checked> Usar sinônimos</label>
+        <label><input type="checkbox" id="Cfz" checked> Busca aproximada</label>
+        <label>Ordenar por <select class="f" id="Cord"><option>Relevância</option><option>Data do culto ↓</option><option>Data do culto ↑</option></select></label>
+        <label><input type="checkbox"> Salvar como filtro favorito</label>
+      </div>
+      <div class="C-expr" id="Cexpr"></div>
+    </div>
+    <div class="C-res" id="Cres"></div>
+    <div class="win-foot"><span id="Ccount"></span><span><button class="btn">Cancelar</button> <button class="btn pri">Confirmar</button></span></div>
+  </div>`;
+  function opts(arr,v){return arr.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('');}
+  function valInput(r,i){
+    if(r.c==='pregador') return `<select class="f" data-i="${i}" data-f="v">${opts(PREGADORES,r.v)}</select>`;
+    if(r.c==='tipo') return `<select class="f" data-i="${i}" data-f="v">${opts(['Santa Ceia','Batismo','Oração','Jovens','Domingo','Especial'],r.v)}</select>`;
+    if(r.c==='data'||r.c==='cad') return `<div style="display:flex;gap:6px"><input class="f" type="date" style="flex:1"><input class="f" type="date" style="flex:1"></div>`;
+    return `<input class="f" data-i="${i}" data-f="v" value="${esc(r.v)}" placeholder="${r.c==='ref'?'Ex.: Jo 13, Hebreus 4:14':'valor'}">`;
+  }
+  function draw(){
+    el.querySelector('#Crows').innerHTML=rows.map((r,i)=>`<div class="C-row"><span class="n">${i?modo:''}</span>
+      <select class="f" data-i="${i}" data-f="c">${Object.entries(CAMPOS).map(([k,t])=>`<option value="${k}" ${k===r.c?'selected':''}>${t}</option>`).join('')}</select>
+      <select class="f" data-i="${i}" data-f="o">${opts(OPS[r.c],r.o)}</select>${valInput(r,i)}<button class="x" data-del="${i}">×</button></div>`).join('');
+    el.querySelectorAll('#Crows [data-f]').forEach(n=>{n.oninput=n.onchange=()=>{const r=rows[+n.dataset.i];r[n.dataset.f]=n.value;if(n.dataset.f==='c'){r.o=OPS[r.c][0];r.v=r.c==='pregador'?PREGADORES[0]:r.c==='tipo'?'Santa Ceia':'';draw();}else run();};});
+    el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{rows.splice(+b.dataset.del,1);draw();});
+    run();
+  }
+  function run(){
+    const ativos=rows.filter(r=>r.v||r.c==='data'||r.c==='cad');
+    const toF=r=>{const F=interpretar(''); const v=r.v;
+      if(r.c==='pregador') F.pregador.push(v); else if(r.c==='tipo') F.tipo.push(v); else if(r.c==='hino') F.hino.push(v);
+      else if(r.c==='ref'){const x=extrairRefs(v); x.length?F.ref.push(...x):F.termo.push(fold(v));}
+      else if(r.c==='secao') F.secao.push(fold(v));
+      else if(r.o==='frase exata') F.frase.push(fold(v)); else if(r.o==='não contém') F.excluir.push(fold(v));
+      else if(r.c!=='data'&&r.c!=='cad') fold(v).split(/\s+/).filter(Boolean).forEach(w=>F.termo.push(w));
+      return F;};
+    const o={sinonimos:el.querySelector('#Csin').checked,fuzzy:el.querySelector('#Cfz').checked};
+    let res;
+    if(modo==='E'){const F=interpretar(''); ativos.map(toF).forEach(f=>{for(const k in F)F[k].push(...f[k]);}); res=buscar(F,o);}
+    else{const m=new Map(); ativos.map(toF).forEach(f=>buscar(f,o).forEach(r=>{const p=m.get(r.d.id); if(!p||p.score<r.score)m.set(r.d.id,r);})); res=[...m.values()].sort((a,b)=>b.score-a.score);}
+    el.querySelector('#Cexpr').innerHTML=ativos.length?ativos.map(r=>`(<span class="kw">${CAMPOS[r.c]}</span> ${r.o} <span class="st">"${esc(r.v||'…')}"</span>)`).join(`\n <span class="kw">${modo}</span> `):'— sem condições —';
+    el.querySelector('#Cres').innerHTML=`<table class="grid"><tr><th>#</th><th>Data</th><th>Título</th><th>Pregador</th><th>Trecho encontrado</th><th>Relev.</th></tr>`+
+      res.map(r=>`<tr><td>${r.d.id}</td><td>${dataBR(r.d.data)}</td><td>${esc(r.d.titulo)}</td><td>${esc(r.d.pregador)}</td><td style="max-width:360px">${trechos(r,1)}</td><td>${r.pct}%</td></tr>`).join('')+'</table>';
+    el.querySelector('#Ccount').textContent=`${res.length} destaque(s)`;
+  }
+  el.querySelectorAll('#Cmodo button').forEach(b=>b.onclick=()=>{modo=b.dataset.m;el.querySelectorAll('#Cmodo button').forEach(x=>x.classList.toggle('on',x===b));draw();});
+  el.querySelector('#Cadd').onclick=()=>{rows.push({c:'texto',o:'contém',v:''});draw();};
+  el.querySelector('#Csin').onchange=run; el.querySelector('#Cfz').onchange=run;
+  draw();
+}
+
+/* ---------- D ---------- */
+function renderD(el){
+  el.innerHTML=`<div class="win">
+    <div class="win-title"><div class="ico">✦</div><div><b>Assistente de Pesquisa — Destaques</b><small>Pergunte em português; o resultado vem com números e trechos</small></div></div>
+    <div class="D-grid"><div class="D-main">
+      <div class="D-ask"><textarea class="f" id="Dq" placeholder="Ex.: Quais santas ceias o Pr. Isaias leu João 13?"></textarea><button class="btn pri" id="Dgo">Pesquisar</button></div>
+      <div class="D-ex">
+        <button>Quais santas ceias o Pr. Isaias leu João 13?</button>
+        <button>Cultos do Pr. Samuel sobre fé em 2025</button>
+        <button>Quando foi lido Hebreus 4?</button>
+        <button>Cultos de oração com enfermos</button>
+        <button>Em quais cultos cantamos o hino 214?</button>
+      </div>
+      <div class="D-und" id="Dund"></div>
+      <div class="D-list" id="Dlist"></div>
+    </div>
+    <div class="D-side" id="Dside"></div></div>
+    <div class="win-foot"><span>As respostas vêm só do banco local — nada é enviado para fora.</span><span><button class="btn sm">Copiar relatório</button></span></div>
+  </div>`;
+  const q=el.querySelector('#Dq');
+  function frase(F){
+    const p=[];
+    p.push(F.tipo.length?`cultos de <b>${F.tipo.join(' e ')}</b>`:'cultos');
+    if(F.pregador.length) p.push(`com <b>${F.pregador.join(' ou ')}</b>`);
+    if(F.ref.length) p.push(`em que foi lido <b>${F.ref.map(r=>r.label).join(', ')}</b>`);
+    if(F.hino.length) p.push(`em que se cantou o <b>hino ${F.hino.join(', ')}</b>`);
+    if(F.termo.length||F.frase.length) p.push(`que mencionam <b>${[...F.frase.map(x=>'"'+x+'"'),...F.termo].join(', ')}</b>`);
+    if(F.mes.length) p.push(`em <b>${F.mes.map(m=>MESES[m-1]).join('/')}</b>`);
+    if(F.ano.length) p.push(`${F.mes.length?'de':'em'} <b>${F.ano.join(', ')}</b>`);
+    if(F.excluir.length) p.push(`sem <b>${F.excluir.join(', ')}</b>`);
+    return 'Procurando '+p.join(' ')+'.';
+  }
+  let F=interpretar('');
+  function go(FF){
+    F=FF; const res=buscar(F);
+    el.querySelector('#Dund').innerHTML=`<div class="lbl">Entendi assim</div><div class="sent">${frase(F)}</div><div class="chips">${chipsDe(F)}</div>`;
+    bindChipRemove(el.querySelector('#Dund'),F,go);
+    el.querySelector('#Dlist').innerHTML=res.length?res.map(r=>cardRes(r)).join(''):'<div class="empty">Nenhum culto encontrado.</div>';
+    // insights
+    const cont=(fn)=>{const c={};res.forEach(r=>fn(r).forEach(v=>c[v]=(c[v]||0)+1));return Object.entries(c).sort((a,b)=>b[1]-a[1]);};
+    const preg=cont(r=>[r.d.pregador]), refs=cont(r=>[...new Set(r.d.refs.map(x=>x.livro+' '+x.cap))]);
+    const bars=(arr)=>{const mx=Math.max(1,...arr.map(x=>x[1]));return arr.slice(0,5).map(([k,v])=>`<div class="hbar"><span>${esc(k)}</span><span class="t"><i style="width:${100*v/mx}%"></i></span><em>${v}</em></div>`).join('')||'<span class="muted">—</span>';};
+    const meses={}; res.forEach(r=>{const k=r.d.data.slice(0,7);meses[k]=(meses[k]||0)+1;});
+    const ks=[]; for(let y=2024;y<=2025;y++)for(let m=1;m<=12;m++)ks.push(`${y}-${String(m).padStart(2,'0')}`);
+    const mx=Math.max(1,...Object.values(meses));
+    const spark=`<svg viewBox="0 0 ${ks.length*11} 50" width="100%" height="56">${ks.map((k,i)=>`<rect x="${i*11}" y="${44-38*(meses[k]||0)/mx}" width="8" height="${Math.max(1,38*(meses[k]||0)/mx)}" rx="2" fill="${meses[k]?'#2563EB':'#E2E8F0'}"><title>${k}: ${meses[k]||0}</title></rect>`).join('')}<text x="0" y="50" font-size="7" fill="#64748B">jan/24</text><text x="${ks.length*11-26}" y="50" font-size="7" fill="#64748B">dez/25</text></svg>`;
+    const ult=res.slice().sort((a,b)=>b.d.data.localeCompare(a.d.data))[0];
+    el.querySelector('#Dside').innerHTML=`<h4>Resumo</h4><div class="kpi"><div><b>${res.length}</b><span>cultos encontrados</span></div><div><b>${ult?dataBR(ult.d.data).slice(0,5):'—'}</b><span>última ocorrência</span></div></div>
+      <h4>Linha do tempo</h4>${spark}<h4 style="margin-top:14px">Pregadores</h4>${bars(preg)}<h4 style="margin-top:14px">Capítulos mais lidos</h4>${bars(refs)}`;
+  }
+  el.querySelector('#Dgo').onclick=()=>go(interpretar(q.value));
+  q.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();go(interpretar(q.value));}};
+  el.querySelectorAll('.D-ex button').forEach(b=>b.onclick=()=>{q.value=b.textContent;go(interpretar(q.value));});
+  q.value='Quais santas ceias o Pr. Isaias leu João 13?'; go(interpretar(q.value));
+}
+
+mountTabs(); show(); featTable();
+</script>
+</body>
+</html>
