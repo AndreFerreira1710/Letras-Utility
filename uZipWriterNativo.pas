@@ -87,6 +87,12 @@ function ExtrairBlocosEGerarDocxHinoNativo(const AModeloDocx, ATitulo,
   APptxPath, ATextoFallback, ASaidaDocx: string; ABlocosCodificados: TStrings;
   out AErro: string): Boolean;
 
+const
+  { Incrementar sempre que a extracao da letra mudar: forca a proxima
+    reindexacao a reler todos os PPTX (ignora o cache por mtime/tamanho).
+    v2: slide 1 deixou de ser descartado quando contem letra (nao e capa). }
+  HINO_EXTRATOR_LETRA_VERSAO = 2;
+
 function ExtrairAutorELetraDePptxNativo(const ACaminhoPptx: string;
   out AAutor, ALetraComMarcadores: string): Boolean;
 
@@ -1345,10 +1351,13 @@ begin
 
         for I := 0 to High(Slides) do
         begin
-          { Igual ao index_hinos.ps1: ignora slide 1 (capa) quando ha mais de 1 slide }
-          if (I = 0) and (Length(Slides) > 1) then Continue;
           if ZipExtrairEntrada(FS, Entradas[Slides[I].Idx], SlideXmlUtf8) then
           begin
+            { Slide 1 so e ignorado quando for capa de verdade (mesmo criterio do
+              apresentador). Muitos hinos nao tem capa e comecam a letra no
+              slide 1; pula-lo apagava a primeira frase do indice de busca. }
+            if (I = 0) and (Length(Slides) > 1) and EhSlide1RealCapaXML(SlideXmlUtf8) then
+              Continue;
             ExtrairTextoECoroDeSlideXML(SlideXmlUtf8, TxtSlide, IsCoro);
             TxtSlide := Trim(StringReplace(TxtSlide, #13#10, ' ', [rfReplaceAll]));
             TxtSlide := Trim(StringReplace(TxtSlide, #10, ' ', [rfReplaceAll]));
