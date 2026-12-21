@@ -7,9 +7,9 @@ uses
 
 const
   // Versao atual do sistema / executavel
-  VERSAO_SISTEMA_ATUAL  = '1.2.2';
+  VERSAO_SISTEMA_ATUAL  = '1.2.3';
   // Codigo numerico sequencial da ultima release implementada no codigo-fonte
-  ULTIMA_RELEASE_CODIGO = 26;
+  ULTIMA_RELEASE_CODIGO = 27;
 
 { Execucao de comandos SQL no banco de dados }
 function ExecutarComandoSQL(const ASQL: string; out AErro: string): Boolean; overload;
@@ -2068,6 +2068,30 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 026 concluida com sucesso.'#13#10;
 end;
 
+{ Release 27: Medley de hinos dinamico (campo HINOS.SELECIONADO) e
+  separacao da Pesquisa de Escrituras }
+function AplicarRelease_027(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) +
+    ' - Aplicando Release 027: Campo SELECIONADO na tabela HINOS (medley de hinos).'#13#10;
+
+  if not AdicionarCampoSeNaoExistir('HINOS', 'SELECIONADO', 'VARCHAR(5)', AErro) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 027 concluida com sucesso.'#13#10;
+end;
+
 
 { ----------------------------------------------------------------------------
   Rotina orquestradora: executa todas as releases pendentes em sequencia
@@ -2688,6 +2712,27 @@ begin
       begin
         RegistrarRelease(26, '1.2.2', 'Estabilidade do modulo Materias (Take, miniaturas, arrastar arquivos, espelho de captura)', LogRelease + ' ERRO: ' + Erro, 'ERRO');
         AMensagens := 'Falha na Release 026: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 27 ---
+    if (iReleaseBanco < 27) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_027(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(27, '1.2.3', 'Medley de hinos dinamico (HINOS.SELECIONADO) e Pesquisa de Escrituras', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(27, '1.2.3', 'Medley de hinos dinamico');
+        iReleaseBanco := 27;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(27, '1.2.3', 'Medley de hinos dinamico (HINOS.SELECIONADO) e Pesquisa de Escrituras', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 027: ' + Erro;
         Result := False;
         Exit;
       end;
