@@ -306,6 +306,7 @@ uses
   uFormApresentadorHino,
   uHinoSlideEngine,
   uFormBibliaMens,
+  uFormPesquisaEscrituras,
   uFormMaterias,
   uFormDestaques,
   uFormCadDestaque,
@@ -2175,7 +2176,7 @@ begin
   lblPerfilInfo.Caption   := 'Perfil: ' + udmDados.G_Permissao;
 
   lblTituloBiblia.Caption := 'B'#205'BLIA & MENSAGENS';
-  lblDescBiblia.Caption   := 'B'#237'blia Sagrada (ARC), Busca na B'#237'blia, 415 Mensagens de W. M. Branham, Busca nas Mensagens e Estudos.';
+  lblDescBiblia.Caption   := 'B'#237'blia Sagrada (ARC) e 415 Mensagens de W. M. Branham. Pesquisa nas Escrituras (palavras, frase, IA) e Estudos: F3.';
   btnAbrirBiblia.Caption  := 'Acessar B'#237'blia & Mensagens ->';
 
   CarregarMensagemDoDia;
@@ -2808,12 +2809,36 @@ begin
 end;
 
 procedure TFormPrincipal.AbrirBibliaAba(AIdx: Integer);
+{ Indices herdados das abas antigas da Projecao: 0 Biblia, 1 Busca Biblia,
+  2 Mensagens, 3 Busca Mensagens, 4 Estudo, 5 Pesquisa IA. Busca, Estudo e IA
+  agora sao a Pesquisa nas Escrituras (modulo separado). }
 var
   Frm: TForm;
+  P: TFormPesquisaEscrituras;
 begin
-  GerenciadorAbas.AbrirAba(TFormBibliaMens, 'B'#237'blia & Mensagens', Frm);
-  if (Frm is TFormBibliaMens) and (TFormBibliaMens(Frm).tabBarBibliaMens <> nil) then
-    TFormBibliaMens(Frm).tabBarBibliaMens.ActivateTab(AIdx);
+  case AIdx of
+    1, 3, 5:
+      begin
+        P := AbrirPesquisaEscrituras;
+        if P <> nil then
+          P.FocarConsulta;
+      end;
+    4:
+      begin
+        P := AbrirPesquisaEscrituras;
+        if P <> nil then
+          P.MostrarEstudos;
+      end;
+  else
+    GerenciadorAbas.AbrirAba(TFormBibliaMens, 'B'#237'blia & Mensagens', Frm);
+    if (Frm is TFormBibliaMens) and (TFormBibliaMens(Frm).tabBarBibliaMens <> nil) then
+    begin
+      if AIdx = 2 then
+        TFormBibliaMens(Frm).tabBarBibliaMens.ActivateTab(TFormBibliaMens(Frm).tsMensagens.PageIndex)
+      else
+        TFormBibliaMens(Frm).tabBarBibliaMens.ActivateTab(TFormBibliaMens(Frm).tsBiblia.PageIndex);
+    end;
+  end;
 end;
 
 procedure TFormPrincipal.QuickNovoDestaqueClick(Sender: TObject);
@@ -3383,12 +3408,8 @@ begin
     if FKPIs.Recentes[Hit].EhEstudo then
     begin
       AbrirBibliaAba(4);
-      if (IdReg > 0) and (GerenciadorAbas <> nil) then
-      begin
-        GerenciadorAbas.AbrirAba(TFormBibliaMens, 'B'#237'blia & Mensagens', Frm);
-        if Frm is TFormBibliaMens then
-          TFormBibliaMens(Frm).AbrirEstudoPorID(IdReg);
-      end;
+      if (IdReg > 0) and (FormPesquisaEscrituras <> nil) then
+        FormPesquisaEscrituras.AbrirEstudoPorID(IdReg);
     end
     else if IdReg > 0 then
     begin
@@ -3804,10 +3825,53 @@ end;
 
 procedure TFormPrincipal.FormGlobalKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
+
+  function FocoDentroDe(AForm: TWinControl): Boolean;
+  var
+    C: TWinControl;
+  begin
+    Result := False;
+    if AForm = nil then Exit;
+    C := Screen.ActiveControl;
+    while C <> nil do
+    begin
+      if C = AForm then
+      begin
+        Result := True;
+        Exit;
+      end;
+      C := C.Parent;
+    end;
+  end;
+
+var
+  P: TFormPesquisaEscrituras;
 begin
-  if FEncerrando or (not ShortcutsMidiAtivo) then Exit;
-  if ShortcutsMidiManager.ProcessarTeclaFormulario(Key, Shift) then
+  if FEncerrando then Exit;
+  if ShortcutsMidiAtivo and ShortcutsMidiManager.ProcessarTeclaFormulario(Key, Shift) then
+  begin
     Key := 0;
+    Exit;
+  end;
+  { Com o formulario embutido numa aba, o KeyPreview dele nao dispara (o VCL so
+    consulta o formulario do topo): repassa as teclas para a Pesquisa quando o
+    foco esta nela (F3, Ctrl+L, F5, Esc). Solta em janela, ela recebe direto. }
+  if (FormPesquisaEscrituras <> nil) and (FormPesquisaEscrituras.Parent <> nil) and
+     FocoDentroDe(FormPesquisaEscrituras) then
+  begin
+    FormPesquisaEscrituras.FormKeyDown(Sender, Key, Shift);
+    Exit;
+  end;
+  { F3 abre a Pesquisa a partir do Painel e da Projecao (os outros modulos
+    tem o proprio F3) }
+  if (Key = VK_F3) and (Shift = []) and
+     ((pgcAbas.ActivePageIndex = 0) or FocoDentroDe(FormBibliaMens)) then
+  begin
+    Key := 0;
+    P := AbrirPesquisaEscrituras;
+    if P <> nil then
+      P.FocarConsulta;
+  end;
 end;
 
 procedure TFormPrincipal.OnTmrWebDrain(Sender: TObject);
@@ -4123,17 +4187,13 @@ begin
         AbrirBibliaAba(0)
       else if P0 = 'wmb' then
         AbrirBibliaAba(2)
-      else if P0 = 'ia' then
-        AbrirBibliaAba(3)
+      else if (P0 = 'ia') or (P0 = 'pesquisa') then
+        AbrirBibliaAba(5)
       else if P0 = 'estudos' then
       begin
         AbrirBibliaAba(4);
-        if (RefIdVal > 0) then
-        begin
-          GerenciadorAbas.AbrirAba(TFormBibliaMens, 'B'#237'blia & Mensagens', Frm);
-          if Frm is TFormBibliaMens then
-            TFormBibliaMens(Frm).AbrirEstudoPorID(RefIdVal);
-        end;
+        if (RefIdVal > 0) and (FormPesquisaEscrituras <> nil) then
+          FormPesquisaEscrituras.AbrirEstudoPorID(RefIdVal);
       end
       else if P0 = 'destaques' then
       begin
@@ -4379,7 +4439,7 @@ begin
                 GerenciadorAbas.AbrirAba(TFormBibliaMens, 'B'#237'blia & Mensagens', Frm);
                 Application.ProcessMessages;
                 if Frm is TFormBibliaMens then
-                  TFormBibliaMens(Frm).AbrirEstudoPorID(RefIdVal, True);
+                  TFormBibliaMens(Frm).AbrirEstudoNaFila(RefIdVal, True);
               end
               else if Pos(':', RefCh) > 0 then
                 OnGlobalStudioAction('WMB_PROJETAR', IntToStr(RefIdVal) + '|' + Copy(RefCh, Pos(':', RefCh) + 1, 10))
@@ -4452,7 +4512,9 @@ begin
       begin
         for I := 0 to Screen.FormCount - 1 do
           if Screen.Forms[I] is TFormBibliaMens then
-            TFormBibliaMens(Screen.Forms[I]).AbrirEstudoPorID(0, False);
+            TFormBibliaMens(Screen.Forms[I]).RecarregarFilaCulto;
+        if FormPesquisaEscrituras <> nil then
+          FormPesquisaEscrituras.RecarregarEstudos;
       end;
       PublicarEstadoTelaoGlobal;
       Exit;

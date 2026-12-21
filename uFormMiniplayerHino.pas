@@ -1055,10 +1055,11 @@ begin
 
   if Pres <> nil then
   begin
-    if Trim(Pres.Numero) <> '' then
-      TituloHino := Pres.Numero + ' - ' + Pres.Titulo
+    { Medley: mostra o hino de origem do slide ativo }
+    if Trim(Pres.PresDoSlide(AtivoIdx).Numero) <> '' then
+      TituloHino := Pres.PresDoSlide(AtivoIdx).Numero + ' - ' + Pres.PresDoSlide(AtivoIdx).Titulo
     else
-      TituloHino := Pres.Titulo;
+      TituloHino := Pres.PresDoSlide(AtivoIdx).Titulo;
     if SlideAtivo <> nil then
       SubHino := SlideAtivo.RotuloCurto + '  |  ' +
         NomeCurtoTransicao(PresForm.TransicaoAtiva, PresForm.DuracaoTransMs)

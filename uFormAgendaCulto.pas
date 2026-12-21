@@ -136,6 +136,8 @@ type
 
 var
   FormAgendaCulto: TFormAgendaCulto;
+  { Chamado depois de cada mudanca na agenda (a Projecao atualiza a Fila do culto) }
+  AgendaAoAlterar: TNotifyEvent;
 
 function AgendaAdicionarItem(const ATipoModulo, ATitulo, ASubtitulo: string;
   ARefId: Integer; const ARetChave: string; const AObs: string = ''; ADuracaoSeg: Integer = 0): Integer;
@@ -325,6 +327,17 @@ begin
     Result := Format('%d min', [Max(1, (ASeg + 30) div 60)]);
 end;
 
+procedure NotificarAgendaAlterada;
+begin
+  if not Assigned(AgendaAoAlterar) then Exit;
+  { a gravacao ja foi feita: uma falha ao redesenhar quem escuta nao deve
+    parecer erro de quem alterou a agenda }
+  try
+    AgendaAoAlterar(nil);
+  except
+  end;
+end;
+
 function AgendaAdicionarItem(const ATipoModulo, ATitulo, ASubtitulo: string;
   ARefId: Integer; const ARetChave: string; const AObs: string; ADuracaoSeg: Integer): Integer;
 var
@@ -377,6 +390,7 @@ begin
     if dmDados.IB_Transaction1.InTransaction then
       dmDados.IB_Transaction1.CommitRetaining;
     Result := NovoId;
+    NotificarAgendaAlterada;
   finally
     qr.Free;
   end;
@@ -488,6 +502,7 @@ begin
     if dmDados.IB_Transaction1.InTransaction then
       dmDados.IB_Transaction1.CommitRetaining;
     Result := True;
+    NotificarAgendaAlterada;
   finally
     qr.Free;
   end;
@@ -528,6 +543,7 @@ begin
     if dmDados.IB_Transaction1.InTransaction then
       dmDados.IB_Transaction1.CommitRetaining;
     Result := True;
+    NotificarAgendaAlterada;
   finally
     qr.Free;
   end;
@@ -687,6 +703,7 @@ begin
     if dmDados.IB_Transaction1.InTransaction then
       dmDados.IB_Transaction1.CommitRetaining;
     Result := True;
+    NotificarAgendaAlterada;
   finally
     qr.Free;
   end;
@@ -713,6 +730,7 @@ begin
       qr.ExecSQL;
       if dmDados.IB_Transaction1.InTransaction then
         dmDados.IB_Transaction1.CommitRetaining;
+      NotificarAgendaAlterada;
     end;
   finally
     qr.Free;
@@ -1846,7 +1864,7 @@ begin
     if Frm is TFormBibliaMens then
     begin
       if UpperCase(Copy(AItem.RefChave, 1, 7)) = 'ESTUDO:' then
-        TFormBibliaMens(Frm).AbrirEstudoPorID(AItem.RefId, AProjetarAgora)
+        TFormBibliaMens(Frm).AbrirEstudoNaFila(AItem.RefId, AProjetarAgora)
       else
       begin
         ChaveLimpa := AItem.RefChave;

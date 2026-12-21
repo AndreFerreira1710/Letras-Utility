@@ -1851,10 +1851,10 @@ begin
       qrAux.IB_Connection := cnMestre;
       qrAux.IB_Transaction := TransCmd;
       qrAux.SQL.Text := ASQL;
+      TransCmd.StartTransaction;
       try
         qrAux.ExecSQL;
-        if TransCmd.InTransaction then
-          TransCmd.Commit;
+        TransCmd.Commit;
       except
         if TransCmd.InTransaction then
           TransCmd.Rollback;

@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Proposta — Pesquisa Bíblia &amp; Mensagem, Projeção e IA</title>
+<style>
+  :root{
+    --bg:#F8FAFC; --card:#FFFFFF; --ink:#0F172A; --ink2:#334155; --mute:#64748B; --line:#E2E8F0; --line2:#CBD5E1;
+    --acc:#2563EB; --acc-soft:#DBEAFE; --acc-ink:#1E3A8A;
+    --ok:#059669; --grn-soft:#D1FAE5; --warn:#B45309; --amb:#D97706; --amb-soft:#FEF3C7;
+    --vio:#7C3AED; --vio-soft:#EDE9FE; --red:#DC2626; --red-soft:#FEE2E2; --mark:#FDE68A;
+    --stage:#0B1220; --r:10px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;line-height:1.45}
+  code{font-family:Consolas,monospace;font-size:12px;background:#EEF2F7;border-radius:4px;padding:0 4px}
+  header.top{padding:18px 28px 0;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+  header.top h1{margin:0;font-size:19px}
+  header.top p{margin:4px 0 14px;color:var(--mute)}
+  .tabs{display:flex;gap:4px;flex-wrap:wrap}
+  .tab{border:1px solid transparent;border-bottom:none;background:none;padding:9px 16px;font:inherit;cursor:pointer;border-radius:8px 8px 0 0;color:var(--ink2);text-align:left}
+  .tab b{display:block;font-size:13px}
+  .tab span{font-size:11px;color:var(--mute)}
+  .tab.on{background:var(--bg);border-color:var(--line);color:var(--acc-ink);position:relative;top:1px}
+  main{padding:22px 28px 60px;max-width:1440px}
+  .page{display:none}.page.on{display:block}
+  h2{font-size:16px;margin:0 0 10px}
+  h3{font-size:14px;margin:0 0 8px}
+  .lead{color:var(--ink2);max-width:980px;margin:0 0 18px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+  .muted{color:var(--mute)}
+  .pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 9px;font-size:11px;background:#F1F5F9;color:var(--ink2);white-space:nowrap;border:1px solid var(--line)}
+  .pill.ok{background:var(--grn-soft);color:#065F46;border-color:#A7F3D0}
+  .pill.ia{background:var(--vio-soft);color:#5B21B6;border-color:#DDD6FE}
+  .pill.amb{background:var(--amb-soft);color:#92400E;border-color:#FDE68A}
+  .pill.red{background:var(--red-soft);color:#991B1B;border-color:#FECACA}
+  .pill.blue{background:var(--acc-soft);color:var(--acc-ink);border-color:#BFDBFE}
+  mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
+  kbd{font-family:Consolas,monospace;font-size:10.5px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fff;color:var(--ink2)}
+  .btn{border:1px solid var(--line2);background:#fff;border-radius:7px;padding:6px 12px;font:inherit;cursor:pointer;color:var(--ink);white-space:nowrap}
+  .btn:hover{border-color:var(--acc)}
+  .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+  .btn.red{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+  .btn.dark{background:#1E293B;border-color:#1E293B;color:#fff}
+  .btn.sm{padding:3px 8px;font-size:12px}
+  .btn.on{background:var(--acc-soft);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+  .seg{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden;background:#fff}
+  .seg button{border:none;background:none;padding:6px 11px;font:inherit;cursor:pointer;color:var(--ink2);border-right:1px solid var(--line)}
+  .seg button:last-child{border-right:none}
+  .seg button.on{background:var(--acc);color:#fff;font-weight:600}
+  ul.clean{margin:6px 0 0;padding-left:18px}
+  ul.clean li{margin:4px 0}
+  table.t{border-collapse:collapse;width:100%;font-size:12.5px}
+  table.t th,table.t td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+  table.t th{background:#F1F5F9;font-weight:600;color:var(--ink2)}
+  pre.code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:12px 14px;font-size:11.5px;overflow:auto;margin:8px 0 0;line-height:1.5}
+  pre.code .c{color:#94A3B8}
+  .note{border-left:3px solid var(--amb);background:var(--amb-soft);padding:9px 12px;border-radius:6px;color:#78350F;font-size:12.5px}
+  .note.blue{border-color:var(--acc);background:var(--acc-soft);color:var(--acc-ink)}
+  .note.grn{border-color:var(--ok);background:var(--grn-soft);color:#064E3B}
+
+  /* ===== janela simulando form Delphi ===== */
+  .win{background:var(--card);border:1px solid var(--line2);border-radius:var(--r);box-shadow:0 12px 32px rgba(15,23,42,.10);overflow:hidden}
+  .win-title{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line);background:linear-gradient(#fff,#F8FAFC)}
+  .win-title .ico{width:26px;height:26px;border-radius:7px;background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}
+  .win-title .ico.red{background:var(--red)}
+  .win-title b{font-size:13.5px}
+  .win-title small{color:var(--mute);display:block;font-size:11px}
+  .win-title .sp{flex:1}
+  .win-foot{display:flex;gap:16px;align-items:center;padding:7px 14px;border-top:1px solid var(--line);background:#F8FAFC;color:var(--mute);font-size:11.5px}
+  .win-foot .sp{flex:1}
+
+  /* ===== Diagnóstico ===== */
+  .stack{display:flex;gap:18px;align-items:stretch}
+  .stackfig{width:250px;border:1px solid var(--line2);border-radius:8px;overflow:hidden;font-size:11px;flex:none;display:flex;flex-direction:column}
+  .stackfig div{display:flex;align-items:center;justify-content:space-between;padding:0 8px;border-bottom:1px solid rgba(255,255,255,.6)}
+  .find{display:flex;gap:10px;margin:10px 0}
+  .find .n{flex:none;width:24px;height:24px;border-radius:50%;background:var(--red-soft);color:var(--red);font-weight:700;display:grid;place-items:center;font-size:12px}
+  .find p{margin:2px 0 0;color:var(--ink2)}
+  .cmp{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
+  .cmp .col{border:1px solid var(--line);border-radius:8px;padding:10px;background:#fff}
+  .cmp .col h4{margin:0 0 6px;font-size:12px}
+  .cmp ol{margin:0;padding-left:18px;font-size:12px}
+  .cmp ol li{margin:3px 0}
+  .cmp .bad{background:#FFF7F7;border-color:#FECACA}
+  .cmp .good{background:#F6FEF9;border-color:#A7F3D0}
+
+  /* ===== Módulo Pesquisa ===== */
+  .pq-top{padding:12px 14px 8px;border-bottom:1px solid var(--line);background:#fff}
+  .omni{display:flex;gap:8px;align-items:center}
+  .omni .box{flex:1;display:flex;align-items:center;gap:8px;border:2px solid var(--acc);border-radius:10px;padding:6px 10px;background:#fff;box-shadow:0 0 0 4px var(--acc-soft)}
+  .omni .box input{flex:1;border:none;outline:none;font:inherit;font-size:14.5px;color:var(--ink)}
+  .omni .mode{font-size:11px;border-radius:6px;padding:2px 8px;background:var(--vio-soft);color:#5B21B6;font-weight:600;white-space:nowrap}
+  .exs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
+  .exs button{border:1px dashed var(--line2);background:#F8FAFC;border-radius:999px;padding:2px 10px;font:inherit;font-size:11.5px;cursor:pointer;color:var(--ink2)}
+  .exs button.on{border-style:solid;border-color:var(--acc);background:var(--acc-soft);color:var(--acc-ink)}
+  .prog{display:flex;gap:6px;align-items:center;margin-top:9px;font-size:11.5px;color:var(--mute)}
+  .prog .st{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:#fff}
+  .prog .st i{width:8px;height:8px;border-radius:50%;background:var(--line2);display:inline-block}
+  .prog .st.run i{background:var(--amb);animation:pulse .8s infinite}
+  .prog .st.done{border-color:#A7F3D0;background:var(--grn-soft);color:#065F46}
+  .prog .st.done i{background:var(--ok)}
+  @keyframes pulse{50%{opacity:.25}}
+  .entendi{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:12px}
+  .entendi .lbl{color:var(--mute);font-weight:600}
+  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #DDD6FE;background:var(--vio-soft);color:#4C1D95;border-radius:7px;padding:2px 4px 2px 8px;font-size:12px}
+  .chip small{color:#7C3AED;font-size:10.5px;text-transform:uppercase;letter-spacing:.3px}
+  .chip button{border:none;background:none;color:#7C3AED;cursor:pointer;font-size:13px;line-height:1;padding:0 3px}
+  .pq-body{display:grid;grid-template-columns:200px minmax(0,1fr) 380px;height:560px}
+  .rail{border-right:1px solid var(--line);padding:12px;overflow:auto;background:#FBFCFE;font-size:12px}
+  .rail h5{margin:12px 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--mute)}
+  .rail h5:first-child{margin-top:0}
+  .rail select{width:100%;font:inherit;font-size:12px;border:1px solid var(--line2);border-radius:6px;padding:4px 6px;background:#fff}
+  .rail .row{display:flex;gap:6px}
+  .rail label{display:flex;gap:6px;align-items:center;margin:3px 0;color:var(--ink2)}
+  .rail .hist{color:var(--acc);cursor:pointer;margin:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .res{overflow:auto;padding:10px 12px;background:#F1F5F9}
+  .res-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:var(--ink2)}
+  .res-head .sp{flex:1}
+  .resumo{background:#fff;border:1px solid #DDD6FE;border-left:4px solid var(--vio);border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:12.5px;color:var(--ink2)}
+  .resumo b{color:#5B21B6}
+  .resumo a{color:var(--acc);cursor:pointer;text-decoration:none;border-bottom:1px dotted var(--acc)}
+  .rc{background:#fff;border:1px solid var(--line2);border-radius:9px;padding:9px 12px 9px 14px;margin-bottom:8px;cursor:pointer;position:relative}
+  .rc:hover{border-color:#93C5FD}
+  .rc.sel{border:2px solid var(--acc);background:#F5F9FF;padding:8px 11px 8px 13px}
+  .rc .h{display:flex;align-items:center;gap:8px}
+  .rc .h b{font-size:12.5px}
+  .rc .h .meta{color:var(--mute);font-size:11.5px}
+  .rc .h .sp{flex:1}
+  .rc .score{display:flex;align-items:center;gap:6px;font-size:11px;color:#5B21B6;font-weight:600}
+  .rc .bar{width:54px;height:6px;border-radius:3px;background:#EDE9FE;overflow:hidden}
+  .rc .bar i{display:block;height:100%;background:var(--vio)}
+  .rc .txt{margin:5px 0 4px;color:var(--ink2);font-size:12.5px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .rc .why{font-size:11.5px;color:#5B21B6;margin-top:2px}
+  .rc .badges{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}
+  .rc .more{font-size:11.5px;color:var(--acc);margin-top:5px}
+  .rc .sub{margin:6px 0 0;padding:6px 8px;border-left:2px solid var(--line2);background:#F8FAFC;font-size:12px;color:var(--ink2)}
+  .rc.bib{border-left:4px solid var(--ok)}
+  .rc.old{cursor:default;opacity:.95}
+  .skel{height:74px;border-radius:9px;margin-bottom:8px;background:linear-gradient(90deg,#E2E8F0 25%,#F1F5F9 50%,#E2E8F0 75%);background-size:200% 100%;animation:sk 1s infinite}
+  @keyframes sk{to{background-position:-200% 0}}
+  .reader{border-left:1px solid var(--line);display:flex;flex-direction:column;background:#fff;min-width:0}
+  .reader .rh{padding:10px 14px;border-bottom:1px solid var(--line)}
+  .reader .rh b{display:block;font-size:13px}
+  .reader .rh small{color:var(--mute)}
+  .reader .rb{flex:1;overflow:auto;padding:10px 14px;font-size:13px}
+  .reader .p{margin:0 0 9px;color:var(--mute)}
+  .reader .p.alvo{color:var(--ink);background:#FFFBEB;border:1px solid #FDE68A;border-radius:7px;padding:7px 9px}
+  .reader .p .n{font-weight:700;color:var(--acc);margin-right:4px}
+  .reader .ra{padding:10px 14px;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#F8FAFC}
+  .reader .ra .full{grid-column:1/-1}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#0F172A;color:#fff;padding:9px 16px;border-radius:8px;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.25);opacity:0;transition:.25s;pointer-events:none;z-index:50}
+  .toast.on{opacity:1}
+
+  /* ===== Módulo Projeção ===== */
+  .pj-top{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:#fff}
+  .pj-top .go{display:flex;align-items:center;gap:6px;border:1px solid var(--line2);border-radius:8px;padding:4px 8px;width:330px}
+  .pj-top .go input{border:none;outline:none;font:inherit;flex:1}
+  .pj-top .sp{flex:1}
+  .pj-top select{font:inherit;font-size:12px;border:1px solid var(--line2);border-radius:6px;padding:4px 6px}
+  .pjA{display:grid;grid-template-columns:240px minmax(0,1fr) 340px;height:700px}
+  .pjB{display:grid;grid-template-columns:240px minmax(0,1fr) 250px;grid-template-rows:auto minmax(0,1fr);height:700px}
+  .pjB .deck{grid-column:1/-1;display:flex;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:#F1F5F9;align-items:stretch}
+  .pjB .deck .mon{width:300px}
+  .pjB .deck.min .mon .scr{display:none}
+  .nav{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:#FBFCFE}
+  .nav .seg{margin:10px 10px 6px}
+  .nav .flt{margin:0 10px 6px;display:flex;gap:4px}
+  .nav .flt input,.nav .flt select{font:inherit;font-size:12px;border:1px solid var(--line2);border-radius:6px;padding:4px 6px;width:100%}
+  .nav .lst{flex:1;overflow:auto;padding:0 6px 6px}
+  .nav .it{padding:4px 8px;border-radius:6px;cursor:pointer;font-size:12px;color:var(--ink2);display:flex;justify-content:space-between}
+  .nav .it:hover{background:#EEF2F7}
+  .nav .it.on{background:var(--acc);color:#fff}
+  .caps{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:6px 10px;border-top:1px solid var(--line)}
+  .caps span{text-align:center;font-size:11px;border:1px solid var(--line);border-radius:4px;padding:2px 0;cursor:pointer;background:#fff}
+  .caps span.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+  .txtcol{display:flex;flex-direction:column;min-height:0;min-width:0}
+  .txtcol .th{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:#fff}
+  .txtcol .th b{font-size:13px}
+  .txtcol .th .sp{flex:1}
+  .txtcol .th input{font:inherit;font-size:12px;border:1px solid var(--line2);border-radius:6px;padding:3px 7px;width:150px}
+  .txtcol .tl{flex:1;overflow:auto;padding:8px 12px;background:#F8FAFC}
+  .vs{display:flex;gap:10px;padding:7px 10px;border-radius:7px;margin-bottom:4px;cursor:pointer;font-size:13.5px;border:1px solid transparent;background:#fff}
+  .vs:hover{border-color:#BFDBFE}
+  .vs .n{flex:none;width:30px;text-align:right;font-weight:700;color:var(--mute)}
+  .vs.pv{border-color:var(--acc);background:#EFF6FF}
+  .vs.pv .n{color:var(--acc)}
+  .vs.air{border-color:var(--red);background:#FEF2F2}
+  .vs.air .n{color:var(--red)}
+  .side{border-left:1px solid var(--line);display:flex;flex-direction:column;gap:8px;padding:10px;background:#F1F5F9;min-height:0}
+  .mon{background:#fff;border:1px solid var(--line2);border-radius:8px;padding:6px}
+  .mon .mh{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;color:var(--ink2);margin-bottom:4px}
+  .mon.pgm .mh{color:var(--red)}
+  .mon.pgm{border-color:#FCA5A5}
+  .scr{aspect-ratio:16/9;background:var(--stage);border-radius:5px;display:flex;flex-direction:column;justify-content:center;padding:6% 7%;color:#fff;overflow:hidden;position:relative}
+  .scr .tx{font-size:11px;line-height:1.35;text-align:center;font-family:Georgia,serif}
+  .scr .rf{position:absolute;left:0;right:0;bottom:5px;text-align:center;font-size:8.5px;color:#FCD34D;font-family:"Segoe UI",sans-serif;letter-spacing:.3px}
+  .scr.black{background:#000}
+  .scr.black .tx,.scr.black .rf{visibility:hidden}
+  .onair{background:var(--red);color:#fff;border-radius:4px;padding:0 6px;font-size:10px}
+  .sw{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:5px}
+  .sw .btn{padding:6px 4px;font-size:12px;text-align:center}
+  .sw .wide{grid-column:1/-1}
+  .fila{background:#fff;border:1px solid var(--line2);border-radius:8px;display:flex;flex-direction:column;min-height:0;flex:1}
+  .fila .fh{display:flex;justify-content:space-between;align-items:center;padding:6px 9px;border-bottom:1px solid var(--line);font-size:11.5px;font-weight:700;color:var(--ink2)}
+  .fila .fl{overflow:auto;padding:4px}
+  .fila .fi{display:flex;gap:7px;align-items:flex-start;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:12px}
+  .fila .fi:hover{background:#F1F5F9}
+  .fila .fi .k{flex:none;width:18px;height:18px;border-radius:5px;display:grid;place-items:center;font-size:10px;font-weight:700;color:#fff}
+  .fila .fi .k.b{background:var(--ok)} .fila .fi .k.m{background:var(--amb)}
+  .fila .fi small{display:block;color:var(--mute);font-size:11px}
+  .fila .fi.new{animation:flash 1.2s}
+  @keyframes flash{0%{background:#FEF3C7}100%{background:transparent}}
+  .varbar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .side > .mon, .side > .sw{flex:none}
+  .fila{min-height:120px}
+
+  /* ===== Motor IA ===== */
+  .pipe{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:6px 0 18px}
+  .step{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;position:relative}
+  .step .tm{font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;display:inline-block;margin-bottom:6px}
+  .step h4{margin:0 0 4px;font-size:13.5px}
+  .step p{margin:0;color:var(--ink2);font-size:12.5px}
+  .step ul{margin:6px 0 0;padding-left:16px;font-size:12px;color:var(--ink2)}
+  .step:not(:last-child)::after{content:"→";position:absolute;right:-12px;top:42%;font-size:16px;color:var(--mute)}
+  .step.t0 .tm{background:var(--grn-soft);color:#065F46}
+  .step.t1 .tm{background:var(--vio-soft);color:#5B21B6}
+  .step.t2 .tm{background:var(--vio-soft);color:#5B21B6}
+  .step.t3 .tm{background:#F1F5F9;color:var(--ink2)}
+  .step.t3{border-style:dashed}
+
+  /* ===== Plano ===== */
+  .phase{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+  .phase .ph{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .phase .ph .num{width:28px;height:28px;border-radius:8px;background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:700}
+  .phase .ph h3{margin:0}
+  .phase ol{margin:4px 0 0;padding-left:20px}
+  .phase ol li{margin:5px 0;color:var(--ink2)}
+  .dec{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  .dec .card h4{margin:0 0 6px;font-size:13px}
+  .opt{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin-top:6px;font-size:12.5px;color:var(--ink2)}
+  .opt.rec{border-color:#A7F3D0;background:#F6FEF9}
+  .opt b{color:var(--ink)}
+
+  /* ===== telas estreitas (painel lateral, notebook) ===== */
+  @media (max-width:1150px){
+    main{padding:16px}
+    .grid2,.grid3,.pipe,.dec,.cmp{grid-template-columns:1fr}
+    .step:not(:last-child)::after{content:none}
+    .stack{flex-wrap:wrap}
+    .pq-body{grid-template-columns:minmax(0,1fr) 300px}
+    .rail{display:none}
+    .pjA{grid-template-columns:minmax(0,1fr) 300px}
+    .pjA .nav{display:none}
+    .pjB{grid-template-columns:minmax(0,1fr) 220px}
+    .pjB .nav{display:none}
+    .pjB .deck .mon{width:240px}
+    .pj-top .go{width:220px}
+  }
+  @media (max-width:760px){
+    header.top{position:static}
+    .omni{flex-wrap:wrap}
+    .pq-body{grid-template-columns:1fr;height:auto}
+    .res{max-height:520px}
+    .reader{border-left:none;border-top:1px solid var(--line)}
+    .reader .rb{max-height:300px}
+    .pjA,.pjB{grid-template-columns:1fr;height:auto}
+    .txtcol .tl{max-height:360px}
+    .side{border-left:none;border-top:1px solid var(--line)}
+    .pjB .deck{flex-wrap:wrap}
+    .pj-top{flex-wrap:wrap}
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Bíblia &amp; Mensagem — separação em dois módulos, novo layout e nova pesquisa com IA</h1>
+  <p>Protótipo navegável da proposta. Textos, títulos, datas e números de parágrafo vêm do seu índice <code>DATA\wmb_index.db</code> (415 sermões, 91.166 parágrafos, 1947–1965).</p>
+  <nav class="tabs" id="tabs">
+    <button class="tab on" data-p="diag"><b>1. Diagnóstico</b><span>o que atrapalha hoje</span></button>
+    <button class="tab" data-p="pesq"><b>2. Módulo Pesquisa</b><span>novo, separado da projeção</span></button>
+    <button class="tab" data-p="proj"><b>3. Módulo Projeção</b><span>só o que é ao vivo</span></button>
+    <button class="tab" data-p="ia"><b>4. Motor da IA</b><span>mais certeiro e mais rápido</span></button>
+    <button class="tab" data-p="plano"><b>5. Plano</b><span>ordem e decisões</span></button>
+  </nav>
+</header>
+
+<main>
+<!-- ======================================================= 1. DIAGNÓSTICO -->
+<section class="page on" id="p-diag">
+  <p class="lead">Hoje a tela <code>uFormBibliaMens</code> (8.764 linhas) faz tudo: navegação da Bíblia, leitor de mensagens, três tipos de pesquisa, estudos e a mesa de projeção (Preview, switcher e Program). As pesquisas ficam espremidas embaixo dos monitores, e a pesquisa com IA pede ao Gemini coisas que ele não sabe responder com segurança.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Layout: os monitores ocupam a metade de cima o tempo todo</h3>
+      <div class="stack">
+        <div class="stackfig" style="height:376px">
+          <div style="height:27px;background:#E2E8F0">Barra superior <b>54</b></div>
+          <div style="height:20px;background:#E2E8F0">Abas (6) <b>40</b></div>
+          <div style="height:108px;background:#1E293B;color:#fff">Preview · switcher · Program <b>216+</b></div>
+          <div style="height:12px;background:#E2E8F0">abas internas</div>
+          <div style="height:27px;background:#EDE9FE">Prompt da IA <b>54</b></div>
+          <div style="height:28px;background:#EDE9FE">Resumo da IA <b>56</b></div>
+          <div style="height:20px;background:#EDE9FE">Barra de ações <b>40</b></div>
+          <div style="flex:1;background:#FEF3C7;color:#92400E;font-weight:600">Resultados ≈ 270 px</div>
+        </div>
+        <div style="font-size:12.5px;color:var(--ink2)">
+          <p style="margin-top:0">Medidas do <code>.dfm</code> na janela padrão de 1164×753. O deck de monitores começa em 216 px e <b>cresce</b> com os botões do switcher (Lower-Third, Agenda, Split), em <code>AjustarSwitcherStudio</code>.</p>
+          <p>Na aba <b>Pesquisa IA</b> sobram uns 270 px para os cartões. Um parágrafo típico (~400 caracteres) vira um cartão de ~120 px, então <b>cabem 2 resultados</b> na tela.</p>
+          <p>São <b>três pesquisas de mensagem diferentes</b>, cada uma com seu visual e seu motor:</p>
+          <ul class="clean">
+            <li><b>Busca Mensagens</b>: Firebird, <code>CONTAINING</code>, até 1.500 linhas filtradas no Delphi.</li>
+            <li><b>Pesquisa IA</b>: Python + SQLite FTS5 + Gemini.</li>
+            <li><b>Busca interna do leitor</b>: filtro na lista de parágrafos.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Pesquisa com IA: por que erra e por que demora</h3>
+      <div class="find"><div class="n">1</div><div><b>A IA chuta título e parágrafo de memória.</b><p>O prompt pede ao Gemini os sermões "das 1200 pregações" e um <code>paragrafo_estimado</code>. O índice só tem <b>415 sermões traduzidos</b>. O título em português que a IA devolve precisa bater 75% das palavras com o catálogo; quando não bate, a pista se perde. A IA nunca lê o texto real.</p></div></div>
+      <div class="find"><div class="n">2</div><div><b>Tudo vira um "OU" só.</b><p>Frases, pares e palavras soltas vão numa única consulta FTS com OR, cortada em 70 linhas pelo BM25. Uma expressão comum domina o resultado (exemplo abaixo).</p></div></div>
+      <div class="find"><div class="n">3</div><div><b>O título do sermão não tem peso.</b><p>"A SEMENTE DA SERPENTE" (1958) existe no índice, mas não aparece entre os 5 primeiros quando se pergunta sobre a semente da serpente.</p></div></div>
+      <div class="find"><div class="n">4</div><div><b>Um parágrafo por sermão, no máximo 8.</b><p>O 2º melhor parágrafo do sermão certo é descartado.</p></div></div>
+      <div class="find"><div class="n">5</div><div><b>Nada aparece até o Gemini responder.</b><p>A parte local responde em ~20 ms (medido), mas a tela espera a IA. São 4 modelos tentados em série, até 12 s cada, e o <code>gemini-2.5-flash</code> é chamado com o raciocínio (thinking) ligado, que deixa a resposta mais lenta.</p></div></div>
+      <div class="find"><div class="n">6</div><div><b>O resumo não tem base nos resultados.</b><p>Ele é escrito antes da busca, então pode citar um sermão que nem está na lista.</p></div></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h3>Teste real no seu índice: motor atual (parte local) × proposta</h3>
+    <p class="muted" style="margin:0 0 6px">À esquerda, o que <code>gemini_wmb_search.py</code> devolve em modo local (sem Gemini), rodado numa cópia do índice. À direita, parágrafos que existem no índice e que o motor novo deve achar: foram obtidos com as consultas que o plano da IA geraria (ex.: "automóvel parecido com um ovo" no lugar de "carro elétrico").</p>
+    <div class="seg" id="cmpSeg" style="margin:6px 0 4px">
+      <button data-k="carro" class="on">Visão do carro</button><button data-k="serpente">Semente da serpente</button><button data-k="esquilos">Esquilos</button>
+    </div>
+    <div id="cmpBox"></div>
+  </div>
+</section>
+
+<!-- ======================================================= 2. MÓDULO PESQUISA -->
+<section class="page" id="p-pesq">
+  <p class="lead">Uma tela só para pesquisar, sem monitores, com a altura toda para os resultados. Abre como aba do sistema ou em janela solta, no monitor do operador. Uma caixa única entende o que foi digitado: <b>referência</b> (Jo 3:16), <b>frase entre aspas</b>, <b>palavras</b> ou <b>pergunta</b> (vai para a IA). O que for escolhido segue para o <b>Preview</b> ou para a <b>Fila do culto</b> do módulo de Projeção.</p>
+
+  <div class="win">
+    <div class="win-title"><div class="ico">⌕</div><div><b>Pesquisa — Bíblia &amp; Mensagem</b><small>uFormPesquisaEscrituras · aba do sistema ou janela solta</small></div><div class="sp"></div>
+      <button class="btn sm" title="Abrir em janela solta">⧉ Janela solta</button></div>
+
+    <div class="pq-top">
+      <div class="omni">
+        <div class="box"><span style="color:var(--acc);font-size:16px">⌕</span>
+          <input id="pqInput" value="">
+          <span class="mode" id="pqMode">Pergunta → IA</span></div>
+        <div class="seg" id="pqFonte"><button data-f="msg" class="on">Mensagem</button><button data-f="bib">Bíblia</button><button data-f="amb">Ambos</button></div>
+        <button class="btn pri" id="pqGo">Pesquisar <kbd style="background:transparent;color:#fff;border-color:#93C5FD">Enter</kbd></button>
+      </div>
+      <div class="exs"><span class="muted" style="font-size:11.5px">Exemplos:</span>
+        <button data-ex="carro" class="on">visão do carro elétrico e as mulheres de cabelo curto</button>
+        <button data-ex="serpente">o que a mensagem ensina sobre a semente da serpente e Eva</button>
+        <button data-ex="esquilos">a história em que Deus criou esquilos quando ele estava caçando</button>
+      </div>
+      <div class="prog" id="pqProg">
+        <span class="st" id="st0"><i></i>Busca local</span>›
+        <span class="st" id="st1"><i></i>IA entendendo a pergunta</span>›
+        <span class="st" id="st2"><i></i>IA conferindo os textos</span>
+        <span style="margin-left:auto" id="pqTempo"></span>
+      </div>
+      <div class="entendi" id="pqEntendi"></div>
+    </div>
+
+    <div class="pq-body">
+      <aside class="rail">
+        <h5>Período</h5>
+        <div class="row"><select><option selected>1947</option><option>1955</option><option>1960</option></select><select><option>1955</option><option>1960</option><option selected>1965</option></select></div>
+        <h5>Local</h5>
+        <select><option>Todos</option><option>Jeffersonville</option><option>Shreveport</option><option>Tucson</option></select>
+        <h5>Tipo de trecho</h5>
+        <label><input type="checkbox" checked> História / testemunho</label>
+        <label><input type="checkbox" checked> Profecia / visão</label>
+        <label><input type="checkbox" checked> Doutrina</label>
+        <label><input type="checkbox" checked> Citação de Escritura</label>
+        <h5>Séries</h5>
+        <label><input type="checkbox"> Sete Selos (1963)</label>
+        <label><input type="checkbox"> Eras da Igreja (1960)</label>
+        <h5>Pesquisas recentes</h5>
+        <div class="hist" data-ex="serpente">semente da serpente e Eva</div>
+        <div class="hist" data-ex="esquilos">esquilos criados</div>
+        <div class="hist" data-ex="carro">visão do carro</div>
+        <h5>Estudo aberto</h5>
+        <div style="border:1px solid var(--line);border-radius:7px;padding:6px 8px;background:#fff"><b style="font-size:12px">Culto 21/12 — Gênesis 3</b><br><span class="muted" id="pqEstudoCount">3 itens</span></div>
+      </aside>
+
+      <section class="res" id="pqRes"></section>
+
+      <aside class="reader">
+        <div class="rh" id="rdHead"></div>
+        <div class="rb" id="rdBody"></div>
+        <div class="ra">
+          <button class="btn pri full" id="rdPreview">▶ Enviar ao Preview <kbd style="background:transparent;color:#fff;border-color:#93C5FD">Ctrl+Enter</kbd></button>
+          <button class="btn" id="rdFila">＋ Fila do culto</button>
+          <button class="btn" id="rdEstudo">＋ Estudo</button>
+          <button class="btn">Abrir sermão inteiro</button>
+          <button class="btn">Copiar referência</button>
+        </div>
+      </aside>
+    </div>
+    <div class="win-foot"><span id="pqStatus"></span><span class="sp"></span>
+      <span><kbd>↑</kbd><kbd>↓</kbd> navegar</span><span><kbd>Espaço</kbd> ver contexto</span><span><kbd>Ctrl+Enter</kbd> Preview</span><span><kbd>Ctrl+F</kbd> filtrar resultados</span></div>
+  </div>
+
+  <div class="grid3" style="margin-top:16px">
+    <div class="card"><h3>O que mudou na tela</h3><ul class="clean">
+      <li>A lista de resultados tem a altura toda da janela: cabem 4 a 6 cartões em vez de 2.</li>
+      <li>Um cartão por <b>sermão</b>, com o melhor parágrafo e "+N neste sermão" para abrir os outros.</li>
+      <li>À direita, o parágrafo com o anterior e o seguinte, para conferir antes de projetar.</li>
+      <li>Busca de palavras, frase e IA na mesma caixa e no mesmo motor.</li>
+    </ul></div>
+    <div class="card"><h3>O que a IA mostra</h3><ul class="clean">
+      <li><b>"Entendi"</b>: tipo de trecho, época e termos que a IA vai procurar. Clique no × para tirar um termo: a busca local refaz na hora, sem nova chamada.</li>
+      <li>Nota de 0 a 10 e <b>o motivo em uma linha</b>, escritos depois de ler o texto real.</li>
+      <li>Resumo com links para os resultados.</li>
+    </ul></div>
+    <div class="card"><h3>Ligação com a projeção</h3><ul class="clean">
+      <li><b>Enviar ao Preview</b> abre a Projeção (se fechada) e põe o trecho no Preview. É o mesmo caminho que o <code>uFormPrincipal</code> já usa: <code>AbrirAba</code> + <code>DefinirItemPreview</code>.</li>
+      <li><b>Fila do culto</b> guarda a sequência para o ao vivo (teste: adicione aqui e veja na aba 3).</li>
+      <li>Os <b>Estudos</b> passam a ser montados aqui; na Projeção eles aparecem como fila.</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ======================================================= 3. MÓDULO PROJEÇÃO -->
+<section class="page" id="p-proj">
+  <p class="lead">A Projeção fica só com o que se usa ao vivo: escolher o texto, ver o Preview, dar o TAKE e seguir a fila. Sem abas de pesquisa. Teste: clique num versículo ou parágrafo (vai ao Preview), use <b>TAKE</b>, <b>◀ ▶</b> e <b>Blackout</b>, e clique nos itens da fila.</p>
+
+  <div class="varbar">
+    <span class="muted">Variante:</span>
+    <div class="seg" id="pjVar"><button data-v="A" class="on">A — monitores à direita (recomendada)</button><button data-v="B">B — monitores em cima, recolhíveis</button></div>
+    <span class="muted" id="pjVarNote"></span>
+  </div>
+
+  <div class="win">
+    <div class="win-title"><div class="ico red">▶</div><div><b>Projeção — Bíblia &amp; Mensagem</b><small>uFormBibliaMens (enxuto): navegação + texto + Preview/Program + fila</small></div></div>
+    <div class="pj-top">
+      <div class="go"><span style="color:var(--acc)">⇢</span><input id="pjGo" placeholder="Ir para: Gn 3:15  ·  §133 Ouvi, mas Agora Vejo"></div>
+      <button class="btn sm" id="pjOpenPesq">⌕ Pesquisar… <kbd>F3</kbd></button>
+      <span class="sp"></span>
+      <span class="muted" style="font-size:12px">Telão:</span><select><option>Monitor 2 — 1920×1080</option></select>
+      <button class="btn sm">Layout <kbd>F4</kbd></button>
+      <button class="btn sm red">Fechar telão</button>
+    </div>
+    <div id="pjBody"></div>
+    <div class="win-foot"><span><kbd>Enter</kbd> TAKE</span><span><kbd>←</kbd><kbd>→</kbd> anterior / próximo</span><span><kbd>B</kbd> blackout</span><span><kbd>F3</kbd> abre a Pesquisa</span><span class="sp"></span><span>1366×768: os monitores encolhem para 300 px e a fila vira aba</span></div>
+  </div>
+
+  <div class="grid2" style="margin-top:16px">
+    <div class="card"><h3>Variante A — monitores à direita, um em cima do outro</h3><ul class="clean">
+      <li>A coluna de texto ganha a altura toda (hoje ela divide a tela com o deck).</li>
+      <li>Preview e Program empilhados em 16:9, com o switcher numa faixa no meio.</li>
+      <li>A fila do culto fica sempre à vista, embaixo do Program.</li>
+      <li>Atende 1366×768 com os monitores a 300 px de largura.</li>
+    </ul></div>
+    <div class="card"><h3>Variante B — mantém os monitores em cima, mas recolhíveis</h3><ul class="clean">
+      <li>Mais parecida com a tela de hoje, menos estranhamento para quem já opera.</li>
+      <li>Botão <b>▲ Recolher</b> deixa só a faixa do switcher e as legendas do que está no ar.</li>
+      <li>Fila à direita do texto.</li>
+      <li>Ponto fraco: aberta, ainda come a metade de cima da tela.</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ======================================================= 4. MOTOR IA -->
+<section class="page" id="p-ia">
+  <p class="lead">A ideia central: <b>a IA não deve adivinhar a resposta, e sim planejar a busca e depois conferir os textos reais</b>. A tela nunca fica vazia esperando a IA: a busca local aparece na hora e a IA só melhora a ordem e explica.</p>
+
+  <div class="pipe">
+    <div class="step t0"><span class="tm">Tempo 0 · ~20 ms · sem internet</span><h4>Busca local melhorada</h4>
+      <p>Roda assim que aperta Enter e já mostra resultados.</p>
+      <ul><li>Peso para o <b>título</b> do sermão</li><li><b>Cobertura</b>: favorece quem tem a maioria dos termos, em vez do OU solto</li><li>Radicais: caç* acha caçar, caçando, caça</li><li>Dicionário de sinônimos da Mensagem (editável)</li><li>Até 3 parágrafos por sermão</li></ul></div>
+    <div class="step t1"><span class="tm">Tempo 1 · ~1 s (estimado)</span><h4>IA monta o plano de busca</h4>
+      <p>O Gemini devolve um JSON fixo (schema), não uma resposta:</p>
+      <ul><li>tipo do trecho (história, profecia, doutrina, citação)</li><li>2 a 4 consultas <b>com as palavras da tradução</b> ("automóvel parecido com um ovo")</li><li>filtros: anos, local, série</li><li>sermões prováveis, conferidos com os 415 do catálogo</li></ul></div>
+    <div class="step t2"><span class="tm">Tempo 2 · ~1–2 s (estimado)</span><h4>IA confere os textos reais</h4>
+      <p>As consultas do plano rodam no índice e os ~30 melhores parágrafos voltam ao Gemini com a pergunta.</p>
+      <ul><li>Ele escolhe e ordena <b>só IDs da lista</b>: não inventa sermão</li><li>Nota 0–10 e motivo em 1 linha</li><li>Resumo escrito a partir desses trechos, com citação</li></ul></div>
+    <div class="step t3"><span class="tm">Fase 3 · opcional</span><h4>Busca por significado</h4>
+      <p>Vetores (embeddings) dos 91 mil parágrafos, calculados uma vez. Acha descrições com palavras diferentes do texto.</p>
+      <ul><li>Decidir depois de medir as fases 1 e 2</li><li>Sem numpy (ver nota abaixo)</li></ul></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Problema → mudança</h3>
+      <table class="t">
+        <tr><th>Hoje</th><th>Proposta</th></tr>
+        <tr><td>IA chuta título e parágrafo</td><td>IA só planeja (Tempo 1) e escolhe entre textos reais (Tempo 2)</td></tr>
+        <tr><td>Um OR com tudo, corte em 70</td><td>Várias consultas pequenas, juntadas por posição (RRF), corte em 200 antes de reordenar</td></tr>
+        <tr><td>Título sem peso</td><td>Título casado = bônus forte; "sermões prováveis" do plano filtram</td></tr>
+        <tr><td>1 parágrafo por sermão, 8 no total</td><td>Até 3 por sermão, 12 sermões, com "+N neste sermão"</td></tr>
+        <tr><td>Tela vazia até a IA voltar</td><td>Local na hora; IA reordena quando chega (o daemon responde 2 vezes)</td></tr>
+        <tr><td>4 modelos em série, 12 s cada, thinking ligado</td><td>1 modelo configurável no <code>LetrasConfig.ini</code>, thinking desligado, limite total de 8 s</td></tr>
+        <tr><td>Resumo antes de ver os textos</td><td>Resumo depois do Tempo 2, citando os resultados</td></tr>
+        <tr><td>JSON lido com <code>Pos('}')</code> no Delphi</td><td><code>TJsonValor</code>/<code>LerJson</code> que já existe em <code>uLetraWebProvedores</code></td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h3>Exemplo do plano (Tempo 1)</h3>
+      <pre class="code"><span class="c">// pergunta: "visão do carro elétrico e as mulheres de cabelo curto"</span>
+{
+  "tipo": "profecia",
+  "consultas": [
+    "automóvel parecido com um ovo",
+    "carro sem volante controlado",
+    "sete coisas 1933 visão"
+  ],
+  "obrigatorios": ["ovo"],
+  "filtros": { "ano_de": null, "ano_ate": null, "local": null },
+  "sermoes_provaveis": [],
+  "resposta_curta": false
+}</pre>
+      <h3 style="margin-top:14px">Exemplo do pedido do Tempo 2</h3>
+      <pre class="code"><span class="c">Pergunta: ...
+Trechos (use só estes IDs):          (IDs ilustrativos)
+[48211] CISTERNAS ROTAS (1964) §54: "...fará um automóvel que se parecerá com um ovo..."
+[39102] A VOZ DO SINAL (1964) §117: "...Vejo automóveis parecidos com um ovo..."
+...
+Devolva: {"escolhidos":[{"id":48211,"nota":10,"motivo":"..."}], "resumo":"... [48211] ..."}</span></pre>
+    </div>
+  </div>
+
+  <div class="grid3" style="margin-top:16px">
+    <div class="card"><h3>Velocidade</h3><ul class="clean">
+      <li>Desligar o thinking no Flash (<code>thinkingBudget: 0</code>) e pedir JSON com schema.</li>
+      <li>Tempo 1 e a busca local em paralelo; Tempo 2 só com os 30 melhores (~4 mil tokens).</li>
+      <li>Cache do plano e da reordenação por pergunta normalizada (a tabela <code>wmb_ia_cache</code> já existe).</li>
+      <li>Sem a cadeia de 4 modelos: se a IA falhar ou passar de 8 s, fica o resultado local, que já está na tela.</li>
+      <li>Daemon aquecido ao abrir o módulo, não no primeiro Enter.</li>
+    </ul></div>
+    <div class="card"><h3>Como medir se ficou mais certeiro</h3>
+      <p style="margin-top:0;color:var(--ink2)">Um <b>gabarito</b> com 20 a 30 perguntas reais que você já fez, cada uma com o sermão e o § esperados. Um script roda tudo e mostra:</p>
+      <table class="t"><tr><th>Medida</th><th>O que diz</th></tr>
+        <tr><td>acerto no 1º</td><td>o certo veio em primeiro</td></tr>
+        <tr><td>acerto nos 5</td><td>o certo está entre os 5 primeiros</td></tr>
+        <tr><td>tempo</td><td>local e com IA, por pergunta</td></tr></table>
+      <p class="muted">Cada ajuste no motor é comparado com o anterior antes de ir para o app.</p></div>
+    <div class="card"><h3>Sobre a fase 3 (embeddings)</h3>
+      <p style="margin-top:0;color:var(--ink2)">Testei aqui: o <b>numpy</b> instalado no seu Python 3.14 é um build experimental (MINGW) e <b>fechou o processo sem erro</b> ao multiplicar a matriz. Não dá para depender dele num culto.</p>
+      <p style="color:var(--ink2)">Caminhos sem numpy: a extensão <b>sqlite-vec</b> (uma DLL carregada no SQLite) ou o cálculo no próprio Delphi com vetores compactados (int8).</p>
+      <div class="note blue">Como as fases 1 e 2 já resolvem os casos do diagnóstico, a sugestão é medir com o gabarito antes de decidir.</div></div>
+  </div>
+</section>
+
+<!-- ======================================================= 5. PLANO -->
+<section class="page" id="p-plano">
+  <p class="lead">Na mesma linha do que foi feito nas Matérias: cortes pequenos, código movido sem mudar comportamento primeiro, e você revisa o diff no GitHub Desktop entre um passo e outro.</p>
+
+  <div class="phase"><div class="ph"><div class="num">1</div><h3>Separar os módulos (o que você pediu primeiro)</h3></div>
+    <ol>
+      <li>Tirar o cliente da IA do form: <code>TWmbDaemonClient</code> e <code>TBuscaWmbIAThread</code> vão para <code>uWmbPesquisaCliente.pas</code>, sem mudar comportamento.</li>
+      <li>Criar <code>uFormPesquisaEscrituras.pas/.dfm</code> com o layout da aba 2, levando Busca Bíblia, Busca Mensagens, Pesquisa IA e Estudos.</li>
+      <li>Ponte "Enviar ao Preview / Fila do culto": uma função única que abre a Projeção e chama <code>DefinirItemPreview</code> (como o <code>uFormPrincipal</code> já faz no controle remoto).</li>
+      <li>Enxugar o <code>uFormBibliaMens</code>: sai das 6 abas para Navegação (Bíblia | Mensagem) + texto + monitores, no layout da variante escolhida.</li>
+      <li>Menu e atalho para o novo módulo; <kbd>F3</kbd> na Projeção abre a Pesquisa.</li>
+    </ol></div>
+
+  <div class="phase"><div class="ph"><div class="num">2</div><h3>Motor novo da pesquisa (Python, testável sem abrir o app)</h3></div>
+    <ol>
+      <li>Gabarito de perguntas + script de medição (antes de mexer no ranking).</li>
+      <li>Tempo 0: peso do título, cobertura, radicais, sinônimos, até 3 parágrafos por sermão.</li>
+      <li>Tempo 1: plano em JSON com schema, 1 modelo configurável, thinking desligado.</li>
+      <li>Tempo 2: reordenação com os textos reais e resumo com citação.</li>
+      <li>Daemon com resposta em duas etapas (local, depois IA) e a tela atualizando sem piscar.</li>
+      <li>A Busca Mensagens passa a usar o mesmo índice SQLite (sai o <code>CONTAINING</code> no Firebird); a Bíblia entra no mesmo índice para o modo "Ambos".</li>
+    </ol></div>
+
+  <div class="phase" style="border-style:dashed"><div class="ph"><div class="num" style="background:var(--mute)">3</div><h3>Busca por significado (opcional, depois de medir)</h3></div>
+    <ol><li>Embeddings dos 91.166 parágrafos, calculados uma vez e guardados no <code>wmb_index.db</code>.</li><li>Busca vetorial com sqlite-vec ou no Delphi (sem numpy).</li></ol></div>
+
+  <h2 style="margin-top:20px">Decisões que dependem de você</h2>
+  <div class="dec">
+    <div class="card"><h4>1. Layout da Projeção</h4>
+      <div class="opt rec"><b>A</b> — monitores à direita, empilhados. Mais espaço para o texto. (recomendada)</div>
+      <div class="opt"><b>B</b> — monitores em cima, recolhíveis. Mais parecida com hoje.</div></div>
+    <div class="card"><h4>2. Onde ficam os Estudos</h4>
+      <div class="opt rec"><b>No módulo Pesquisa</b> (preparação), aparecendo na Projeção como fila. (recomendado)</div>
+      <div class="opt"><b>Na Projeção</b>, como hoje.</div></div>
+    <div class="card"><h4>3. Como a Pesquisa abre</h4>
+      <div class="opt rec"><b>Aba do sistema, com opção de janela solta</b> para o 2º monitor. (recomendado)</div>
+      <div class="opt"><b>Só janela solta.</b></div></div>
+    <div class="card"><h4>4. Gabarito da IA</h4>
+      <div class="opt rec">Você me passa <b>20 a 30 pesquisas reais</b> (as que erraram são as melhores), com o sermão/§ que esperava.</div>
+      <div class="opt">Eu monto um gabarito inicial e você corrige.</div></div>
+  </div>
+</section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===================================================== dados reais (wmb_index.db) */
+const EX = {
+  carro: {
+    q: "visão do carro elétrico e as mulheres de cabelo curto",
+    entendi: [["tipo","Profecia / visão"],["época","visões de 1933"],["procurar","automóvel parecido com um ovo"],["procurar","carro sem volante"],["procurar","moral das mulheres"]],
+    resumo: "Faz parte das visões de 1933. O Irmão Branham conta que viu automóveis em forma de ovo, controlados sem volante, e logo em seguida a queda moral das mulheres. O trecho que tem as duas coisas juntas é <a data-i='0'>Cisternas Rotas §54–55</a>; o relato mais direto do carro está em <a data-i='1'>A Voz do Sinal §117</a>.",
+    res: [
+      {tit:"CISTERNAS ROTAS", ano:1964, data:"26/07/1964", local:"Jeffersonville, Indiana", par:54, nota:10,
+       why:"§54 descreve o automóvel parecido com um ovo, sem volante; §55, logo depois, a queda moral das mulheres.",
+       badges:[["ia","Escolhido pela IA"],["ok","Cobre as duas partes da pergunta"]],
+       ctx:[[53,"E então disse, que: “Há três ismos; nazismo, fascismo, e comunismo.” E eu disse: “Todos eles finalizarão no comunismo. A Rússia se apropriará de tudo isto, no comunismo.”"],
+            [54,"E eu disse: “Então a ciência será tão grande, o homem se tornará tão inteligente, que inventará tantas coisas, que fará um <mark>automóvel</mark> que se <mark>parecerá com um ovo</mark>, que terá a parte superior nele como vidro, e seria controlado por algum outro poder que não um <mark>volante</mark>.” E eles têm esse carro."],
+            [55,"E eu disse: “Então a <mark>moral de nossas mulheres</mark> cairá em coisas tão degradadas, que elas serão uma desgraça para todas as nações. Elas usarão roupas de homens. Elas continuarão a tirar suas roupas…”"]],
+       mais:[[55,"E eu disse: “Então a moral de nossas mulheres cairá em coisas tão degradadas…”"]]},
+      {tit:"A VOZ DO SINAL", ano:1964, data:"21/03/1964", local:"Denham Springs, Louisiana", par:117, nota:9,
+       why:"Relato direto da visão: carros parecidos com um ovo, sem precisar dirigir, família jogando damas.",
+       badges:[["ia","Escolhido pela IA"]],
+       ctx:[[116,"E eu disse: “Há três ismos: Comunismo, fascismo e nazismo. Todos eles resultarão, a partir da Rússia, em comunismo.” E irá… destruir o catolicismo. Vejam se não irá!"],
+            [117,"Eu disse: “Haverá grande progresso!” Disse: “Vejo <mark>automóveis parecidos com um ovo</mark>, indo pela estrada. Há carros que vão pelas rodovias, com algum tipo de controle, não precisam dirigi-los. Vi uma família americana jogando damas na parte de trás de um carro.” … Poderiam imaginar, em 1933, a aparência dos carros, comparada com agora?"],
+            [118,"E então, predisse de novo que permitiriam as mulheres votarem e o que elas fariam…"]]},
+      {tit:"AS SETENTA SEMANAS DE DANIEL", ano:1961, data:"06/08/1961", local:"Jeffersonville, Indiana", par:205, nota:9,
+       why:"“A quinta coisa”: carro que não precisa de dirigente, em forma de ovo até o tempo do fim.",
+       badges:[["ia","Escolhido pela IA"]],
+       ctx:[[204,"A quarta, eu disse, “Nossa guerra será com a Alemanha, e eles construirão um grande lugar de concreto e se fortificarão ali…”"],
+            [205,"Agora, a quinta coisa. “A ciência progredirá em tal forma que farão um <mark>carro</mark> que não necessitará de ser guiado por um dirigente, e os carros continuarão em <mark>forma de ovo</mark> até a consumação” – o tempo final. Eu vi uma família Americana viajando pela estrada numa larga avenida…"],
+            [206,"Agora, isso nos traz a eleição do Presidente Kennedy, e este carro vindo à cena, trazendo cinco das sete coisas que tem ocorrido exatamente."]]},
+      {tit:"PERGUNTAS E RESPOSTAS - Nº 1", ano:1964, data:"23/08/1964", local:"Jeffersonville, Indiana", par:17, nota:8,
+       why:"Repete a profecia do automóvel em forma de ovo; no §18 cita a foto tirada na Feira Mundial.",
+       badges:[["ia","Escolhido pela IA"]],
+       ctx:[[16,"Aqui Paul Boyd escreveu concernente a essas sete coisas que vi no ano de 1933, que haveria de acontecer…"],
+            [17,"E agora, também disse, “E acontecerá que antes que venha o tempo do fim, que os <mark>automóveis</mark> tomarão sobre si a <mark>forma de ovo</mark>… E não tinham volante no automóvel. E era controlado por alguma força sem um volante”. Quantos se recordam de mim profetizando isto…?"],
+            [18,"Agora, na Feira Mundial já tem o automóvel no mercado… E aí está, exatamente na forma de um ovo, com dois assentos colocados nessa forma…"]],
+       mais:[[18,"Agora, na Feira Mundial já tem o automóvel no mercado…"]]}
+    ],
+    antes: [["LIDERANÇA",1965,282,"E Elias. Após repreender mulheres de cabelo curto e tudo mais…"],
+            ["O TERCEIRO ÊXODO",1963,235,"As mulheres, hoje, pensam: “Bem, esta mulher, Susie, ela pertence à igreja. Ela tem cabelo curto…”"],
+            ["PERGUNTAS E RESPOSTAS SOBRE OS SELOS",1963,215,"Vocês, mulheres, que têm cabelo curto, deixem-no crescer…"],
+            ["INFLUÊNCIA",1963,109,"E vocês, mulheres de cabelo cortado curto, sabem de uma coisa?…"],
+            ["ALMAS QUE ESTÃO EM PRISÃO AGORA",1963,177,"E vocês, Assembléias de Deus, deixam essas mulheres cortarem curto o cabelo delas…"]],
+    veredito: "Nenhum dos 5 fala do carro. “Cabelo curto” é comum e domina o OU; a palavra “elétrico” nem aparece nos textos da visão."
+  },
+  serpente: {
+    q: "o que a mensagem ensina sobre a semente da serpente e Eva",
+    entendi: [["tipo","Doutrina"],["sermão provável","A Semente da Serpente (1958)"],["procurar","semente da serpente"],["procurar","Eva · adultério · Caim"]],
+    resumo: "O sermão central é <a data-i='0'>A Semente da Serpente (28/09/1958)</a>. Ali o ensino é que a semente da serpente veio do adultério com Eva (§221) e segue pela linhagem de Caim (§180–181). Em 1963 o tema volta nas <a data-i='1'>Perguntas e Respostas sobre os Selos §198</a>, ligado aos cavaleiros dos Selos.",
+    res: [
+      {tit:"A SEMENTE DA SERPENTE", ano:1958, data:"28/09/1958", local:"Jeffersonville, Indiana", par:221, nota:10,
+       why:"Responde direto: “O que foi a semente da serpente? Adultério… com Eva.”",
+       badges:[["blue","Título do sermão"],["ia","Escolhido pela IA"]],
+       ctx:[[220,"Você é cristão porque Deus, por Sua graça, o salva. E você conhece Isso. E algo mudou sua vida, que você vive diferente…"],
+            [221,"Mas estão vendo onde a <mark>semente da serpente</mark>? O que foi a <mark>semente da serpente</mark>? <mark>Adultério</mark>. Estão acompanhando? Adultério com <mark>Eva</mark>. Que aconteceu com isso? O que produziu isso? Que é isso esta noite?"],
+            [222,"Vejam lá atrás, faz alguns anos, quando a primeira música saiu…"]],
+       mais:[[181,"E observem a semente da serpente. Agora, observem. Lembrem-se, a semente da serpente é religiosa…"],[180,"…filhos caídos de Deus; que vieram através de seu pai, o diabo, através de Caim. Aí está o elo perdido."]]},
+      {tit:"PERGUNTAS E RESPOSTAS SOBRE OS SELOS", ano:1963, data:"24/03/1963", local:"Jeffersonville, Indiana", par:198, nota:8,
+       why:"Semente da serpente × Semente da mulher, ligada aos cavalos dos Selos.",
+       badges:[["ia","Escolhido pela IA"]],
+       ctx:[[197,"Agora lembre-se. Jesus, quando Ele morreu, Ele foi ao inferno… E Jesus foi para testificar que Ele era Aquele de que foi falado, a… Semente da mulher."],
+            [198,"A <mark>semente da serpente</mark>, está vendo o que a semente da serpente fez? Anticristo; termina em morte, separação, o cavalo vermelho. A Semente da mulher, Vida, termina no cavalo branco, Jesus Cristo… a semente da serpente contra a Semente da mulher."],
+            [199,"Sim. Isso mesmo. Cumpre. Essa é fácil…"]]},
+      {tit:"HOJE TEM SE CUMPRIDO ESTA ESCRITURA", ano:1965, data:"19/02/1965", local:"Jeffersonville, Indiana", par:103, nota:5,
+       why:"Só menciona o tema como mistério revelado. Serve de referência, não de explicação.",
+       badges:[["amb","Menção"]],
+       ctx:[[103,"Agora aqui nos encontramos entendendo o mistério da “<mark>Semente da Serpente</mark>” e nuns poucos dias, Deus permitindo, entenderemos o correto quanto a “Casamento e Divórcio”…"],
+            [104,"Na revista “Life”, a edição de 17 de maio de 1963, saiu um artigo acerca desta nuvem sobrenatural…"]]}
+    ],
+    biblia: {tit:"GÊNESIS 3:15", ref:"Gn 3:15", nota:9, why:"Versículo base da doutrina: a semente da serpente e a Semente da mulher.",
+       ctx:[[14,"Então o Senhor Deus disse à serpente: Porquanto fizeste isto, maldita serás mais que toda a fera…"],
+            [15,"E porei inimizade entre ti e a mulher, e entre a tua <mark>semente</mark> e a sua <mark>semente</mark>; esta te ferirá a cabeça, e tu lhe ferirás o calcanhar."],
+            [16,"E à mulher disse: Multiplicarei grandemente a tua dor, e a tua conceição…"]]},
+    antes: [["DEUS SENDO MAL ENTENDIDO",1961,245,"Hoje sou mal compreendido no meu ministério, pois Ele me enviou para o povo…"],
+            ["PROVANDO A SUA PALAVRA",1964,157,"Ele disse agora: “Se Tu fores o Filho de Deus.” Veja, ele sempre duvidou Dela…"],
+            ["PERGUNTAS E RESPOSTAS SOBRE OS SELOS",1963,135,"Note, então, se você quer levar-lhes um pouco mais de técnica. Veja. Eva falou aqui…"],
+            ["A ERA DA IGREJA DE ÉFESO",1960,118,"Agora, eu sei respondendo a uma pergunta, outra sempre aparece; e o povo me pergunta: “Se Eva caiu desta maneira…”"],
+            ["OUVI, MAS AGORA VEJO",1965,107,"E exatamente como foi difícil para os católicos verem Lutero…"]],
+    veredito: "O sermão “A Semente da Serpente” nem aparece: o título não pesa no ranking, e “Eva” e “ensina” puxam trechos soltos."
+  },
+  esquilos: {
+    q: "a história em que Deus criou esquilos quando ele estava caçando",
+    entendi: [["tipo","História / testemunho"],["procurar","esquilos criados"],["procurar","Abraão · carneiro · Jeová-Jiré"],["procurar","Hattie Wright"]],
+    resumo: "É o testemunho dos esquilos criados. Na mata, uma Voz disse que ele precisava de esquilos como Abraão precisava de um carneiro; os esquilos apareceram, e a irmã Hattie Wright disse que aquilo era a Verdade. Relatos mais completos: <a data-i='0'>Meu Novo Ministério §60–62</a> e <a data-i='1'>Ouvi, mas Agora Vejo §132–134</a>.",
+    res: [
+      {tit:"MEU NOVO MINISTÉRIO", ano:1959, data:"15/11/1959", local:"Jeffersonville, Indiana", par:61, nota:10,
+       why:"Conta a história com detalhes e a liga a Jeová-Jiré e ao carneiro de Abraão; a irmã Hattie aparece no §62.",
+       badges:[["ia","Escolhido pela IA"]],
+       ctx:[[60,"Estava falando a eles sobre essa experiência… E eu disse: “Quero perguntar algo a vocês. O que colocou aqueles <mark>esquilos</mark> ali? Não há esquilo na mata…”"],
+            [61,"Quando Ele estava no topo da montanha, e ele necessitou de um sacrifício em lugar de seu filho, <mark>Jeová-Jiré</mark> realizou um milagre e colocou um cordeiro lá da distância de uma centena de milhas…"],
+            [62,"Eu disse: “Aquele mesmo Jeová-Jiré… Ele pôde falar e trazer à existência a minha necessidade assim como Ele pôde falar e trazer à existência a necessidade de <mark>Abraão</mark>.” … a irmã <mark>Hattie</mark>… disse: “Isto não é nada a não ser a Verdade.”"]],
+       mais:[[62,"…a irmã Hattie… disse: “Isto não é nada a não ser a Verdade.”"]]},
+      {tit:"OUVI, MAS AGORA VEJO", ano:1965, data:"27/11/1965", local:"Shreveport, Louisiana", par:133, nota:9,
+       why:"O momento da Voz na mata: “você precisa de esquilos exatamente como Abraão precisava de um carneiro”.",
+       badges:[["ia","Escolhido pela IA"]],
+       ctx:[[132,"E eu falava com Alguém, assentado no meio da mata. Nenhum esquilo, estava ali por três dias, não havia nenhum esquilo ali. E eu estava assentado numa moita de sicômoro…"],
+            [133,"E Aquilo disse: “Você está <mark>caçando</mark>, e você precisa de <mark>esquilos</mark> exatamente como <mark>Abraão</mark> precisava de um <mark>carneiro</mark>.”"],
+            [134,"Eu pensei: “A Verdade sempre me foi dita, mas isto parece engraçado.” E eu me levantei de onde estava assentado, olhei ao redor: “Onde está esta Pessoa que estava falando comigo?”…"]],
+       mais:[[136,"…eu simplesmente vou pedir três, três esquilos. Eu quero três esquilos vermelhos novos."]]},
+      {tit:"COMO FUI COM MOISÉS, ASSIM SEREI CONTIGO", ano:1960, data:"11/09/1960", local:"Jeffersonville, Indiana", par:171, nota:8,
+       why:"Lembra o fato com Hattie Wright e as “sete vezes sucessivas que Deus criou algo”.",
+       badges:[["ia","Escolhido pela IA"]],
+       ctx:[[170,"Agora, quando o povo vem na fila, para oração…"],
+            [171,"Hattie Wright… Ela foi a primeira, quando nós vimos aqueles <mark>esquilos</mark>; … sete vezes sucessivas que Deus <mark>criou</mark> algo. Eu disse, “Isso é o mesmo Deus que pôde criar um carneiro para <mark>Abraão</mark>… é o mesmo Deus que pode criar um esquilo, porque isso é o que eu precisei”."],
+            [172,"E a pequena, velha Hattie Wright aí, assentada atrás do edifício…"]]},
+      {tit:"AQUELE QUE ESTÁ EM VÓS", ano:1963, data:"10/11/1963", local:"Jeffersonville, Indiana", par:240, nota:6,
+       why:"Cita de passagem: “Quem criou os esquilos? O mesmo que criou a ovelha para Abraão…”",
+       badges:[["amb","Menção"]],
+       ctx:[[240,"…Quem parou os ventos? Quem <mark>criou os esquilos</mark>? O mesmo que criou a ovelha para <mark>Abraão</mark>… o chamou “Jeová Jiré”…"]]}
+    ],
+    antes: [["OUVI, MAS AGORA VEJO",1965,133,"E Aquilo disse: “Você está caçando, e você precisa de esquilos exatamente como Abraão precisava de um carneiro.”"],
+            ["A VEREDA DA VIDA",1962,123,"Agora, havia... o Sr. Wood e eu estávamos caçando esquilos…"],
+            ["HEBREUS 6 – 3ª PARTE",1957,180,"No dia seguinte, eu estava caçando esquilos, ao lado de uma montanha…"],
+            ["UM PARADOXO",1964,245,"Estávamos em Kentucky, caçando esquilos, no intervalo das minhas reuniões…"],
+            ["O ABSOLUTO",1962,286,"Escrevi uma carta. Pensei: “Eu O vi na floresta.”…"]],
+    veredito: "O 1º acerta; os seguintes são outras caçadas, porque “caçando” pesa mais que “criou”."
+  }
+};
+
+const GN3 = ["Ora, a serpente era mais astuta que todas as alimárias do campo que o SENHOR Deus tinha feito. E esta disse à mulher: É assim que Deus disse: Não comereis de toda a árvore do jardim?","E disse a mulher à serpente: Do fruto das árvores do jardim comeremos,","Mas do fruto da árvore que está no meio do jardim, disse Deus: Não comereis dele, nem nele tocareis para que não morrais.","Então a serpente disse à mulher: Certamente não morrereis.","Porque Deus sabe que no dia em que dele comerdes se abrirão os vossos olhos, e sereis como Deus, sabendo o bem e o mal.","E viu a mulher que aquela árvore era boa para se comer, e agradável aos olhos, e árvore desejável para dar entendimento; tomou do seu fruto, e comeu, e deu também a seu marido, e ele comeu com ela.","Então foram abertos os olhos de ambos, e conheceram que estavam nus; e coseram folhas de figueira, e fizeram para si aventais.","E ouviram a voz do Senhor Deus, que passeava no jardim pela viração do dia; e esconderam-se Adão e sua mulher da presença do Senhor Deus, entre as árvores do jardim.","E chamou o Senhor Deus a Adão, e disse-lhe: Onde estás?","E ele disse: Ouvi a tua voz soar no jardim, e temi, porque estava nu, e escondi-me.","E Deus disse: Quem te mostrou que estavas nu? Comeste tu da árvore de que te ordenei que não comesses?","Então disse Adão: A mulher que me deste por companheira, ela me deu da árvore, e comi.","E disse o Senhor Deus à mulher: Por que fizeste isto? E disse a mulher: A serpente me enganou, e eu comi.","Então o Senhor Deus disse à serpente: Porquanto fizeste isto, maldita serás mais que toda a fera, e mais que todos os animais do campo; sobre o teu ventre andarás, e pó comerás todos os dias da tua vida.","E porei inimizade entre ti e a mulher, e entre a tua semente e a sua semente; esta te ferirá a cabeça, e tu lhe ferirás o calcanhar.","E à mulher disse: Multiplicarei grandemente a tua dor, e a tua conceição; com dor darás à luz filhos; e o teu desejo será para o teu marido, e ele te dominará.","E a Adão disse: Porquanto deste ouvidos à voz de tua mulher, e comeste da árvore de que te ordenei, dizendo: Não comerás dela, maldita é a terra por causa de ti; com dor comerás dela todos os dias da tua vida.","Espinhos, e cardos também, te produzirá; e comerás a erva do campo.","No suor do teu rosto comerás o teu pão, até que te tornes à terra; porque dela foste tomado; porquanto és pó e em pó te tornarás.","E chamou Adão o nome de sua mulher Eva; porquanto era a mãe de todos os viventes.","E fez o Senhor Deus a Adão e à sua mulher túnicas de peles, e os vestiu."];
+const MSG = {tit:"OUVI, MAS AGORA VEJO", info:"27/11/1965 · Shreveport, Louisiana", pars:[
+ [128,"A mesma coisa em Marcos 11:23: “Se disseres a este monte ‘move-te,’ e não duvidares em teu coração, mas creres que o que tu disseste acontecerá, tu podes ter o que disseste.” Mas você não pode se colocar ali atrapalhando-se em sua mente e dizer isto, você tem que estar inspirado para dizer isto. Amém!"],
+ [129,"Desculpem a expressão; porém naquele dia, assentado ali naquela mata (e Deus é o meu juiz, e eu poderia cair morto neste púlpito), quando aquela Escritura me deixou perplexo por toda a minha vida… e aquela Voz falou comigo, Ele disse: “Aquela Escritura é como todas as Escrituras, Ela é verdadeira.”"],
+ [130,"E eu pensei: “Bem, como poderia ser isto?”"],
+ [131,"E Ele disse: “Você…” Eu disse… Ele disse: “Fale, e isto será daquela maneira. Não duvide Disto.”"],
+ [132,"E eu falava com Alguém, assentado no meio da mata. Nenhum esquilo, estava ali por três dias, não havia nenhum esquilo ali. E eu estava assentado numa moita de sicômoro…"],
+ [133,"E Aquilo disse: “Você está caçando, e você precisa de esquilos exatamente como Abraão precisava de um carneiro.”"],
+ [134,"Eu pensei: “A Verdade sempre me foi dita, mas isto parece engraçado.” E eu me levantei de onde estava assentado, olhei ao redor: “Onde está esta Pessoa que estava falando comigo?” Nada; o vento simplesmente soprava muito forte."],
+ [135,"E eu ouvi Aquilo outra vez, dizer: “Você está caçando, e você precisa de caça. Quantos você precisa?”"],
+ [136,"E eu pensei: “Agora, eu não quero exagerar isto, eu simplesmente vou pedir três, três esquilos. Eu quero três esquilos vermelhos novos. Eu os quero.”"],
+ [137,"Ele disse: “Então fale.”"],
+ [138,"E eu disse: “Eu vou obter três esquilos vermelhos novos.”"]]};
+const LIVROS = ["Gênesis","Êxodo","Levítico","Números","Deuteronômio","Josué","Juízes","Rute","1 Samuel","2 Samuel","1 Reis","2 Reis","1 Crônicas","2 Crônicas","Esdras","Neemias","Ester","Jó","Salmos","Provérbios","Eclesiastes","Cânticos","Isaías","Jeremias"];
+const SERMOES = [["A ACUSAÇÃO",1963],["A ARCA",1955],["A SEMENTE DA SERPENTE",1958],["A VOZ DO SINAL",1964],["AS SETENTA SEMANAS DE DANIEL",1961],["CISTERNAS ROTAS",1964],["COMO FUI COM MOISÉS, ASSIM SEREI CONTIGO",1960],["MEU NOVO MINISTÉRIO",1959],["OUVI, MAS AGORA VEJO",1965],["PERGUNTAS E RESPOSTAS SOBRE OS SELOS",1963],["UM PARADOXO",1964]];
+
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const stripTags = s => s.replace(/<[^>]+>/g,"");
+function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),2200);}
+
+/* ===================================================== abas */
+$$("#tabs .tab").forEach(b=>b.onclick=()=>{
+  $$("#tabs .tab").forEach(x=>x.classList.toggle("on",x===b));
+  $$(".page").forEach(p=>p.classList.toggle("on",p.id==="p-"+b.dataset.p));
+  if(b.dataset.p==="proj") renderProj();
+  window.scrollTo(0,0);
+});
+
+/* ===================================================== diagnóstico: comparação */
+function renderCmp(k){
+  const e=EX[k];
+  $("#cmpBox").innerHTML = `<p style="margin:6px 0"><b>Pergunta:</b> “${e.q}”</p>
+  <div class="cmp">
+    <div class="col bad"><h4>Motor atual (parte local, sem Gemini)</h4><ol>${e.antes.map(a=>`<li><b>${a[0]}</b> (${a[1]}) §${a[2]} — <span class="muted">${a[3]}</span></li>`).join("")}</ol>
+      <p style="margin:8px 0 0;font-size:12px;color:#991B1B">${e.veredito}</p></div>
+    <div class="col good"><h4>Proposta (plano da IA + conferência dos textos)</h4><ol>${e.res.map(r=>`<li><b>${r.tit}</b> (${r.ano}) §${r.par} — <span class="muted">${r.why}</span></li>`).join("")}</ol></div>
+  </div>`;
+}
+$$("#cmpSeg button").forEach(b=>b.onclick=()=>{$$("#cmpSeg button").forEach(x=>x.classList.toggle("on",x===b));renderCmp(b.dataset.k);});
+renderCmp("carro");
+
+/* ===================================================== módulo pesquisa */
+const PQ = {ex:"carro", fonte:"msg", sel:0, antes:false, removed:new Set(), loading:false, open:new Set()};
+const FILA = [
+  {k:"b", t:"Gênesis 3:15", s:"Bíblia · Almeida RC", txt:GN3[14], rf:"Gênesis 3:15"},
+  {k:"m", t:"A Semente da Serpente §221", s:"28/09/1958 · Jeffersonville", txt:stripTags(EX.serpente.res[0].ctx[1][1]), rf:"A SEMENTE DA SERPENTE · §221"},
+  {k:"m", t:"Ouvi, mas Agora Vejo §133", s:"27/11/1965 · Shreveport", txt:MSG.pars[5][1], rf:"OUVI, MAS AGORA VEJO · §133"}
+];
+let estudoCount = 3;
+
+function listaAtual(){
+  const e=EX[PQ.ex]; let L=[];
+  if(PQ.fonte!=="bib") L = e.res.map((r,i)=>({...r, tipo:"msg", idx:i}));
+  if(PQ.fonte!=="msg" && e.biblia) L = [{...e.biblia, tipo:"bib"}].concat(L);
+  return L;
+}
+
+function runSearch(){
+  PQ.loading=true; PQ.sel=0; PQ.open.clear(); renderPesq();
+  const st=["#st0","#st1","#st2"].map(s=>$(s));
+  st.forEach(s=>s.className="st");
+  st[0].className="st run";
+  $("#pqTempo").textContent="";
+  setTimeout(()=>{st[0].className="st done";st[0].innerHTML="<i></i>Busca local · 20 ms";st[1].className="st run";},350);
+  setTimeout(()=>{st[1].className="st done";st[1].innerHTML="<i></i>Plano da IA ✓";st[2].className="st run";},1100);
+  setTimeout(()=>{st[2].className="st done";st[2].innerHTML="<i></i>Textos conferidos ✓";PQ.loading=false;
+    $("#pqTempo").textContent="Na tela real a lista local já aparece aos 20 ms; a IA só reordena e explica.";renderPesq();},2000);
+}
+
+function renderPesq(){
+  const e=EX[PQ.ex];
+  $("#pqInput").value=e.q;
+  $$(".exs button").forEach(b=>b.classList.toggle("on",b.dataset.ex===PQ.ex));
+  $$("#pqFonte button").forEach(b=>b.classList.toggle("on",b.dataset.f===PQ.fonte));
+  $("#pqEntendi").innerHTML = `<span class="lbl">Entendi:</span>` + e.entendi.map((c,i)=>PQ.removed.has(PQ.ex+i)?"":
+    `<span class="chip"><small>${c[0]}</small>${c[1]}<button title="Remover e refazer a busca local" data-i="${i}">×</button></span>`).join("") +
+    `<span class="muted" style="font-size:11.5px">· clique no × para ajustar sem nova chamada à IA</span>`;
+  $$("#pqEntendi .chip button").forEach(b=>b.onclick=()=>{PQ.removed.add(PQ.ex+b.dataset.i);toast("Termo removido: a busca local refaz em ~20 ms, sem chamar a IA de novo.");renderPesq();});
+
+  const box=$("#pqRes");
+  if(PQ.loading){box.innerHTML='<div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div>';renderReader(null);return;}
+  const L=listaAtual();
+  let h = `<div class="res-head"><b>${PQ.antes?e.antes.length:L.length} resultado(s)</b><span class="muted">· ordenados pela IA</span><span class="sp"></span>
+    <label style="display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" id="pqAntes" ${PQ.antes?"checked":""}> comparar com o motor atual</label></div>`;
+  if(PQ.antes){
+    h += `<div class="note" style="margin-bottom:8px">Motor atual, parte local (sem Gemini), para a mesma pergunta. ${e.veredito}</div>`;
+    h += e.antes.map(a=>`<div class="rc old"><div class="h"><b>${a[0]}</b><span class="meta">${a[1]} · §${a[2]}</span></div><div class="txt">${a[3]}</div></div>`).join("");
+  } else {
+    if(PQ.fonte!=="bib") h += `<div class="resumo"><b>Resumo da IA</b> — ${e.resumo}</div>`;
+    if(!L.length) h += `<div class="note blue">Este exemplo não tem versículos no protótipo. Com a Bíblia no mesmo índice, “Ambos” mistura versículos e parágrafos na mesma lista.</div>`;
+    h += L.map((r,i)=>{
+      const alvo=r.ctx.find(c=>c[0]===(r.tipo==="bib"?15:r.par))||r.ctx[0];
+      const meta = r.tipo==="bib" ? "Bíblia · Almeida RC" : `${r.ano} · ${r.data} · ${r.local} · <b>§${r.par}</b>`;
+      const badges = (r.badges||[]).map(b=>`<span class="pill ${b[0]}">${b[1]}</span>`).join("") + (r.tipo==="bib"?`<span class="pill ok">Bíblia</span>`:"");
+      const more = r.mais ? (PQ.open.has(i) ? r.mais.map(m=>`<div class="sub"><b>§${m[0]}</b> ${m[1]}</div>`).join("") + `<div class="more" data-more="${i}">▲ recolher</div>`
+                                            : `<div class="more" data-more="${i}">＋${r.mais.length} parágrafo(s) neste sermão</div>`) : "";
+      return `<div class="rc ${i===PQ.sel?"sel":""} ${r.tipo==="bib"?"bib":""}" data-i="${i}">
+        <div class="h"><b>${r.tit}</b><span class="meta">${meta}</span><span class="sp"></span>
+          <span class="score">IA ${r.nota}/10<span class="bar"><i style="width:${r.nota*10}%"></i></span></span></div>
+        <div class="txt">${alvo[1]}</div>
+        <div class="why">✦ ${r.why}</div>
+        <div class="badges">${badges}</div>${more}</div>`;
+    }).join("");
+  }
+  box.innerHTML=h;
+  $("#pqAntes").onchange=ev=>{PQ.antes=ev.target.checked;renderPesq();};
+  $$("#pqRes .rc[data-i]").forEach(c=>c.onclick=ev=>{
+    if(ev.target.dataset.more!==undefined){const m=+ev.target.dataset.more;PQ.open.has(m)?PQ.open.delete(m):PQ.open.add(m);renderPesq();return;}
+    PQ.sel=+c.dataset.i;renderPesq();});
+  $$("#pqRes .resumo a").forEach(a=>a.onclick=()=>{const L2=listaAtual();const i=L2.findIndex(x=>x.tipo==="msg"&&x.idx===+a.dataset.i);if(i>=0){PQ.sel=i;renderPesq();}});
+  renderReader(PQ.antes?null:L[PQ.sel]);
+  $("#pqStatus").textContent = PQ.antes ? "Comparação com o motor atual" : `${L.length} resultado(s) · local 20 ms · IA ✓ · Fonte: ${{msg:"Mensagem",bib:"Bíblia",amb:"Ambos"}[PQ.fonte]}`;
+}
+
+function renderReader(r){
+  if(!r){$("#rdHead").innerHTML='<b class="muted">Contexto</b><small>Selecione um resultado</small>';$("#rdBody").innerHTML="";return;}
+  const alvoN = r.tipo==="bib"?15:r.par;
+  $("#rdHead").innerHTML = r.tipo==="bib" ? `<b>${r.tit}</b><small>Gênesis 3 · versículo anterior e seguinte</small>`
+    : `<b>${r.tit}</b><small>${r.data} · ${r.local} · parágrafo anterior e seguinte</small>`;
+  $("#rdBody").innerHTML = r.ctx.map(c=>`<p class="p ${c[0]===alvoN?"alvo":""}"><span class="n">${r.tipo==="bib"?c[0]:"§"+c[0]}</span>${c[1]}</p>`).join("");
+}
+function itemSelecionado(){
+  const r=listaAtual()[PQ.sel]; if(!r||PQ.antes) return null;
+  if(r.tipo==="bib") return {k:"b", t:r.tit.replace("GÊNESIS","Gênesis"), s:"Bíblia · Almeida RC", txt:stripTags(r.ctx[1][1]), rf:"Gênesis 3:15"};
+  const alvo=r.ctx.find(c=>c[0]===r.par)||r.ctx[0];
+  return {k:"m", t:`${r.tit.charAt(0)+r.tit.slice(1).toLowerCase()} §${r.par}`, s:`${r.data} · ${r.local}`, txt:stripTags(alvo[1]), rf:`${r.tit} · §${r.par}`};
+}
+$("#rdPreview").onclick=()=>{const it=itemSelecionado();if(!it)return;PJ.preview={txt:it.txt,rf:it.rf};toast("Enviado ao Preview do módulo Projeção ("+it.t+")");};
+$("#rdFila").onclick=()=>{const it=itemSelecionado();if(!it)return;it.novo=true;FILA.push(it);toast("Adicionado à Fila do culto. Veja na aba 3.");};
+$("#rdEstudo").onclick=()=>{if(!itemSelecionado())return;estudoCount++;$("#pqEstudoCount").textContent=estudoCount+" itens";toast("Adicionado ao estudo “Culto 21/12 — Gênesis 3”.");};
+$$(".exs button, .rail .hist").forEach(b=>b.onclick=()=>{PQ.ex=b.dataset.ex;PQ.antes=false;if(PQ.ex!=="serpente"&&PQ.fonte==="bib")PQ.fonte="msg";runSearch();});
+$$("#pqFonte button").forEach(b=>b.onclick=()=>{PQ.fonte=b.dataset.f;PQ.sel=0;renderPesq();});
+$("#pqGo").onclick=runSearch;
+$("#pqInput").addEventListener("keydown",e=>{if(e.key==="Enter")runSearch();});
+renderPesq();
+setTimeout(()=>{$$("#pqProg .st").forEach((s,i)=>{s.className="st done";s.innerHTML="<i></i>"+["Busca local · 20 ms","Plano da IA ✓","Textos conferidos ✓"][i];});},0);
+
+/* ===================================================== módulo projeção */
+const PJ = {v:"A", nav:"bib", sel:14, air:-1, preview:null, program:null, black:false, deckMin:false};
+function itensNav(){return PJ.nav==="bib" ? GN3.map((t,i)=>[i+1,t]) : MSG.pars;}
+function refDe(i){const L=itensNav();return PJ.nav==="bib" ? `Gênesis 3:${L[i][0]}` : `${MSG.tit} · §${L[i][0]}`;}
+function setPreviewFromSel(){const L=itensNav();PJ.preview={txt:L[PJ.sel][1],rf:refDe(PJ.sel),navIdx:PJ.sel,nav:PJ.nav};}
+function take(){ if(!PJ.preview) return; PJ.program={...PJ.preview}; PJ.black=false; PJ.air = (PJ.preview.nav===PJ.nav)?PJ.preview.navIdx:-1; renderProj(); }
+
+function monHTML(tipo){
+  const d = tipo==="pv"?PJ.preview:PJ.program;
+  const black = tipo==="pg" && PJ.black;
+  return `<div class="mon ${tipo==="pg"?"pgm":""}"><div class="mh"><span>${tipo==="pv"?"PREVIEW":"PROGRAM"}</span>${tipo==="pg"&&d&&!black?'<span class="onair">NO AR</span>':(tipo==="pg"&&black?'<span class="pill">BLACKOUT</span>':"")}</div>
+    <div class="scr ${black?"black":""}"><div class="tx" style="font-size:${d&&d.txt.length>260?9.5:11}px">${d?d.txt:'<span style="color:#475569">—</span>'}</div><div class="rf">${d?d.rf:""}</div></div></div>`;
+}
+function swHTML(){
+  return `<div class="sw"><button class="btn red" data-a="take">TAKE ⏎</button><button class="btn" data-a="prev">◀</button><button class="btn" data-a="next">▶</button>
+    <button class="btn dark" data-a="black">${PJ.black?"Tirar blackout":"Blackout"}</button><button class="btn" data-a="l3" style="background:#FEF3C7;border-color:#FCD34D">Lower-third</button><button class="btn" data-a="split">Split</button>
+    <label class="wide" style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink2)"><input type="checkbox"> Seguir: ◀ ▶ já projetam</label></div>`;
+}
+function filaHTML(){
+  return `<div class="fila"><div class="fh"><span>FILA DO CULTO · ${FILA.length}</span><span class="muted" style="font-weight:400">vem da Pesquisa e dos Estudos</span></div>
+   <div class="fl">${FILA.map((f,i)=>`<div class="fi ${f.novo?"new":""}" data-f="${i}"><span class="k ${f.k}">${f.k==="b"?"B":"M"}</span><div><b>${i+1}. ${f.t}</b><small>${f.s}</small></div></div>`).join("")}</div></div>`;
+}
+function navHTML(){
+  const lista = PJ.nav==="bib"
+    ? `<div class="flt"><input placeholder="Filtrar livro…"></div><div class="lst">${LIVROS.map((l,i)=>`<div class="it ${i===0?"on":""}"><span>${l}</span><span>${i===0?50:""}</span></div>`).join("")}</div>
+       <div class="caps">${Array.from({length:24},(_,i)=>`<span class="${i===2?"on":""}">${i+1}</span>`).join("")}</div>`
+    : `<div class="flt"><select><option>Todos os anos</option><option>1965</option></select></div><div class="flt"><input placeholder="Filtrar título…"></div>
+       <div class="lst">${SERMOES.map(s=>`<div class="it ${s[0]===MSG.tit?"on":""}"><span>${s[0]}</span><span>${s[1]}</span></div>`).join("")}</div>`;
+  return `<div class="nav"><div class="seg"><button data-n="bib" class="${PJ.nav==="bib"?"on":""}">Bíblia</button><button data-n="msg" class="${PJ.nav==="msg"?"on":""}">Mensagem</button></div>${lista}</div>`;
+}
+function txtHTML(){
+  const L=itensNav();
+  const head = PJ.nav==="bib" ? `<b>Gênesis 3</b><span class="muted">Almeida RC · 24 versículos</span>` : `<b>${MSG.tit}</b><span class="muted">${MSG.info}</span>`;
+  return `<div class="txtcol"><div class="th">${head}<span class="sp"></span><input placeholder="${PJ.nav==="bib"?"Buscar no capítulo":"Buscar neste sermão"}"><input style="width:70px" placeholder="${PJ.nav==="bib"?"vers.":"§"}"></div>
+   <div class="tl">${L.map((x,i)=>`<div class="vs ${i===PJ.sel?"pv":""} ${i===PJ.air?"air":""}" data-v="${i}"><span class="n">${PJ.nav==="bib"?x[0]:"§"+x[0]}</span><span>${x[1]}</span></div>`).join("")}</div></div>`;
+}
+function renderProj(){
+  if(!PJ.preview) setPreviewFromSel();
+  FILA.forEach(f=>{});
+  let h;
+  if(PJ.v==="A"){
+    h = `<div class="pjA">${navHTML()}${txtHTML()}<div class="side">${monHTML("pv")}${swHTML()}${monHTML("pg")}${filaHTML()}</div></div>`;
+    $("#pjVarNote").textContent="Texto com a altura toda; monitores empilhados à direita.";
+  } else {
+    h = `<div class="pjB"><div class="deck ${PJ.deckMin?"min":""}">${monHTML("pv")}<div style="width:230px;display:flex;flex-direction:column;gap:6px">${swHTML()}<button class="btn sm" data-a="min">${PJ.deckMin?"▼ Mostrar monitores":"▲ Recolher monitores"}</button></div>${monHTML("pg")}</div>
+      ${navHTML()}${txtHTML()}<div class="side" style="padding:8px">${filaHTML()}</div></div>`;
+    $("#pjVarNote").textContent="Parecida com hoje, mas o deck recolhe para uma faixa.";
+  }
+  $("#pjBody").innerHTML=h;
+  FILA.forEach(f=>delete f.novo);
+  $$("#pjBody .vs").forEach(el=>{el.onclick=()=>{PJ.sel=+el.dataset.v;setPreviewFromSel();renderProj();}; el.ondblclick=()=>{PJ.sel=+el.dataset.v;setPreviewFromSel();take();};});
+  $$("#pjBody .nav .seg button").forEach(b=>b.onclick=()=>{if(PJ.nav===b.dataset.n)return;PJ.nav=b.dataset.n;PJ.sel=PJ.nav==="bib"?14:5;PJ.air=-1;setPreviewFromSel();renderProj();});
+  $$("#pjBody .fi").forEach(el=>el.onclick=()=>{const f=FILA[+el.dataset.f];PJ.preview={txt:f.txt,rf:f.rf};renderProj();toast("Item da fila no Preview. TAKE para colocar no ar.");});
+  $$("#pjBody [data-a]").forEach(b=>b.onclick=()=>{
+    const a=b.dataset.a, L=itensNav();
+    if(a==="take") take();
+    if(a==="prev"&&PJ.sel>0){PJ.sel--;setPreviewFromSel();renderProj();}
+    if(a==="next"&&PJ.sel<L.length-1){PJ.sel++;setPreviewFromSel();renderProj();}
+    if(a==="black"){PJ.black=!PJ.black;renderProj();}
+    if(a==="min"){PJ.deckMin=!PJ.deckMin;renderProj();}
+    if(a==="l3") toast("Lower-third no Overlay 3 (como hoje).");
+    if(a==="split") toast("Split: compara duas traduções/trechos (como hoje).");
+  });
+  const pv=$("#pjBody .vs.pv"); if(pv) pv.scrollIntoView({block:"nearest"});
+}
+$$("#pjVar button").forEach(b=>b.onclick=()=>{PJ.v=b.dataset.v;$$("#pjVar button").forEach(x=>x.classList.toggle("on",x===b));renderProj();});
+$("#pjOpenPesq").onclick=()=>$('#tabs .tab[data-p="pesq"]').click();
+$("#pjGo").addEventListener("keydown",e=>{if(e.key!=="Enter")return;const v=e.target.value.trim();
+  const m=v.match(/(\d+)\s*$/); if(/^gn|^g[eê]n/i.test(v)&&m){PJ.nav="bib";PJ.sel=Math.min(GN3.length,Math.max(1,+m[1]))-1;}
+  else if(/§\s*(\d+)/.test(v)){const n=+v.match(/§\s*(\d+)/)[1];const i=MSG.pars.findIndex(p=>p[0]===n);if(i>=0){PJ.nav="msg";PJ.sel=i;}}
+  setPreviewFromSel();renderProj();});
+document.addEventListener("keydown",e=>{
+  if(!$("#p-proj").classList.contains("on")||e.target.tagName==="INPUT")return;
+  const L=itensNav();
+  if(e.key==="Enter"){take();e.preventDefault();}
+  if(e.key==="ArrowRight"&&PJ.sel<L.length-1){PJ.sel++;setPreviewFromSel();renderProj();e.preventDefault();}
+  if(e.key==="ArrowLeft"&&PJ.sel>0){PJ.sel--;setPreviewFromSel();renderProj();e.preventDefault();}
+  if(e.key.toLowerCase()==="b"){PJ.black=!PJ.black;renderProj();}
+  if(e.key==="F3"){e.preventDefault();$('#tabs .tab[data-p="pesq"]').click();}
+});
+</script>
+</body>
+</html>

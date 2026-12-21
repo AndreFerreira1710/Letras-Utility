@@ -21,6 +21,8 @@ type
     hskBlankFinal   // Slide final sem texto: apenas fundo limpo
   );
 
+  THinoPresentation = class;
+
   THinoDeckSlide = class
   public
     SlideIndex: Integer;        // 1..N+2
@@ -34,6 +36,8 @@ type
     AutorCapa: string;
     HasCustomBox: Boolean;
     BoxX, BoxY, BoxW, BoxH: Double;
+    { Medley: hino de onde o slide veio (nil = a propria apresentacao) }
+    Origem: THinoPresentation;
     constructor Create;
     destructor Destroy; override;
     function RotuloCurto: string;
@@ -41,8 +45,6 @@ type
 
   TTipoCamadaHino = (tchTexto, tchCaixaMoldura, tchLinhaHorizontal);
   TEscopoSlideHino = (eshTodos, eshCapa, eshLetras);
-
-  THinoPresentation = class;
 
   TCamadaHino = class
   public
@@ -153,6 +155,18 @@ type
     MonitorHinos: Integer;
   end;
 
+  { Item de um medley (sequencia dinamica de hinos) }
+  THinoItemMedley = record
+    IdHino: Integer;
+    CaminhoPPTX: string;
+    Numero: string;
+    Titulo: string;
+    Autor: string;
+    Hinario: string;
+    LetraFallback: string;
+  end;
+  THinoItensMedley = array of THinoItemMedley;
+
   THinoPresentation = class
   private
     FIdHino: Integer;
@@ -171,7 +185,10 @@ type
     FTransicaoPPTXDetectada: Boolean;
     FTransicaoPPTXEstilo: TVMixTransitionStyle;
     FTransicaoPPTXDuracaoMs: Integer;
+    FEhMedley: Boolean;
+    FFilhos: TList;
     procedure LimparSlides;
+    procedure LimparFilhos;
     function ResolverCaminhoPPTX(const ACaminho: string): string;
     procedure ParseTransicaoSlideXML(const AXmlUTF8: string);
     procedure ParseSlideCapaXML(const AXmlUTF8: string; ASlide: THinoDeckSlide);
@@ -184,11 +201,19 @@ type
     destructor Destroy; override;
     function Carregar(AIdHino: Integer; const ACaminhoPPTX, ANumero, ATitulo,
       AAutor, AHinario, ALetraFallback: string): Boolean;
+    function CarregarMedley(const AItens: THinoItensMedley): Boolean;
+    function QtdHinos: Integer;
+    function HinoDoMedley(AIdxHino: Integer): THinoPresentation;
+    function PresDoSlide(AIndex0: Integer): THinoPresentation;
+    function IndiceHinoDoSlide(AIndex0: Integer): Integer;
+    function InicioDoHino(AIdxHino: Integer): Integer;
+    function EncontrarInicioEstrofeNoHino(ANumEstrofe, AIndiceRef0: Integer): Integer;
     function SlideCount: Integer;
     function ObterSlide(AIndex0: Integer): THinoDeckSlide;
     function EncontrarProximoCoro(APartirDe0: Integer): Integer;
     function EncontrarInicioEstrofe(ANumEstrofe: Integer): Integer;
 
+    property EhMedley: Boolean read FEhMedley;
     property IdHino: Integer read FIdHino;
     property Numero: string read FNumero;
     property Titulo: string read FTitulo;
@@ -274,7 +299,7 @@ var
   G_PrivFontColl: Pointer = nil;
   G_InstFontColl: Pointer = nil;
   G_LoadedFonts: TStringList = nil;
-  G_BgCache: array[0..3] of TFondoCacheEntry;
+  G_BgCache: array[0..7] of TFondoCacheEntry;
   G_BgCacheNext: Integer = 0;
   G_EstiloSlideHino: TEstiloSlideHino = nil;
 
@@ -811,6 +836,7 @@ begin
   BlocoNumero := 0;
   FonteSugeridaPt := 0;
   HasCustomBox := False;
+  Origem := nil;
 end;
 
 destructor THinoDeckSlide.Destroy;
@@ -1613,6 +1639,8 @@ constructor THinoPresentation.Create;
 begin
   inherited Create;
   FSlides := TList.Create;
+  FFilhos := TList.Create;
+  FEhMedley := False;
   FSrcSlideWidthEmu := 9144000;
   FSrcSlideHeightEmu := 5143500;
   FFundoPPTXStream := nil;
@@ -1623,8 +1651,173 @@ destructor THinoPresentation.Destroy;
 begin
   LimparSlides;
   FSlides.Free;
+  LimparFilhos;
+  FFilhos.Free;
   FreeAndNil(FFundoPPTXStream);
   inherited Destroy;
+end;
+
+procedure THinoPresentation.LimparFilhos;
+var
+  I: Integer;
+begin
+  if FFilhos = nil then Exit;
+  for I := 0 to FFilhos.Count - 1 do
+    THinoPresentation(FFilhos[I]).Free;
+  FFilhos.Clear;
+end;
+
+function THinoPresentation.CarregarMedley(const AItens: THinoItensMedley): Boolean;
+var
+  I, J: Integer;
+  Filho: THinoPresentation;
+  S: THinoDeckSlide;
+  Cfg: THinoConfigGeral;
+begin
+  LimparSlides;
+  LimparFilhos;
+  FreeAndNil(FFundoPPTXStream);
+  FFundoPPTXSig := '';
+  FEhMedley := True;
+  FIdHino := 0;
+  FNumero := '';
+  FTitulo := Format('Medley (%d hinos)', [Length(AItens)]);
+  FAutor := '';
+  FHinario := '';
+  FCaminhoPPTX := '';
+  FCaminhoPPTXResolvido := '';
+  FCarregadoDePPTX := False;
+  FSrcSlideWidthEmu := 9144000;
+  FSrcSlideHeightEmu := 5143500;
+  FTransicaoPPTXDetectada := False;
+  FTransicaoPPTXEstilo := vtsForma;
+  FTransicaoPPTXDuracaoMs := 300;
+  Cfg := LerConfigApresentacaoHinos;
+
+  for I := 0 to Length(AItens) - 1 do
+  begin
+    Filho := THinoPresentation.Create;
+    Filho.Carregar(AItens[I].IdHino, AItens[I].CaminhoPPTX, AItens[I].Numero,
+      AItens[I].Titulo, AItens[I].Autor, AItens[I].Hinario, AItens[I].LetraFallback);
+    if Filho.SlideCount = 0 then
+    begin
+      Filho.Free;
+      Continue;
+    end;
+    FFilhos.Add(Filho);
+
+    { Os slides passam a pertencer ao medley: do 1o hino entra tudo (capa
+      inclusive); dos demais, so as letras. Os slides finais em branco
+      de cada hino saem; o medley ganha um unico no fim. }
+    for J := 0 to Filho.FSlides.Count - 1 do
+    begin
+      S := THinoDeckSlide(Filho.FSlides[J]);
+      if (S.Kind = hskBlankFinal) or ((S.Kind = hskCapa) and (FFilhos.Count > 1)) then
+        S.Free
+      else
+      begin
+        S.Origem := Filho;
+        FSlides.Add(S);
+      end;
+    end;
+    Filho.FSlides.Clear;
+  end;
+
+  if (FSlides.Count > 0) and Cfg.AutoSlideFinalEmBranco then
+  begin
+    GarantirSlideFinalEmBranco;
+    S := THinoDeckSlide(FSlides[FSlides.Count - 1]);
+    if (S.Kind = hskBlankFinal) and (S.Origem = nil) then
+      S.Origem := THinoPresentation(FFilhos[FFilhos.Count - 1]);
+  end;
+
+  Result := FSlides.Count > 0;
+end;
+
+function THinoPresentation.QtdHinos: Integer;
+begin
+  if FEhMedley then
+    Result := FFilhos.Count
+  else
+    Result := 1;
+end;
+
+function THinoPresentation.HinoDoMedley(AIdxHino: Integer): THinoPresentation;
+begin
+  Result := nil;
+  if FEhMedley then
+  begin
+    if (AIdxHino >= 0) and (AIdxHino < FFilhos.Count) then
+      Result := THinoPresentation(FFilhos[AIdxHino]);
+  end
+  else if AIdxHino = 0 then
+    Result := Self;
+end;
+
+function THinoPresentation.PresDoSlide(AIndex0: Integer): THinoPresentation;
+var
+  S: THinoDeckSlide;
+begin
+  Result := Self;
+  S := ObterSlide(AIndex0);
+  if (S <> nil) and (S.Origem <> nil) then
+    Result := S.Origem;
+end;
+
+function THinoPresentation.IndiceHinoDoSlide(AIndex0: Integer): Integer;
+begin
+  if FEhMedley then
+    Result := FFilhos.IndexOf(PresDoSlide(AIndex0))
+  else
+    Result := 0;
+end;
+
+function THinoPresentation.InicioDoHino(AIdxHino: Integer): Integer;
+var
+  I: Integer;
+  Alvo: THinoPresentation;
+begin
+  Result := -1;
+  Alvo := HinoDoMedley(AIdxHino);
+  if Alvo = nil then Exit;
+  if not FEhMedley then
+  begin
+    if FSlides.Count > 0 then
+      Result := 0;
+    Exit;
+  end;
+  for I := 0 to FSlides.Count - 1 do
+    if PresDoSlide(I) = Alvo then
+    begin
+      Result := I;
+      Exit;
+    end;
+end;
+
+function THinoPresentation.EncontrarInicioEstrofeNoHino(ANumEstrofe,
+  AIndiceRef0: Integer): Integer;
+var
+  I: Integer;
+  S: THinoDeckSlide;
+  Alvo: THinoPresentation;
+begin
+  if not FEhMedley then
+  begin
+    Result := EncontrarInicioEstrofe(ANumEstrofe);
+    Exit;
+  end;
+  Result := -1;
+  Alvo := PresDoSlide(AIndiceRef0);
+  for I := 0 to FSlides.Count - 1 do
+  begin
+    S := THinoDeckSlide(FSlides[I]);
+    if (PresDoSlide(I) = Alvo) and (S.Kind = hskEstrofe) and
+       (S.BlocoNumero = ANumEstrofe) then
+    begin
+      Result := I;
+      Exit;
+    end;
+  end;
 end;
 
 procedure THinoPresentation.LimparSlides;
@@ -2115,6 +2308,8 @@ begin
   FTransicaoPPTXEstilo := vtsForma;
   FTransicaoPPTXDuracaoMs := 300;
   LimparSlides;
+  LimparFilhos;
+  FEhMedley := False;
   FreeAndNil(FFundoPPTXStream);
   FFundoPPTXSig := '';
 
@@ -3076,6 +3271,7 @@ var
   CorSlide: TColor;
   FontBasePt, I: Integer;
   L: TCamadaHino;
+  PresEf: THinoPresentation;
 begin
   if (ABitmapDestino = nil) or (ALargura <= 0) or (AAltura <= 0) then Exit;
 
@@ -3090,8 +3286,18 @@ begin
     Exit;
   end;
 
+  { Medley: fundo e textos vem do hino de origem do slide }
+  PresEf := APres;
+  SlideObj := nil;
+  if APres <> nil then
+  begin
+    SlideObj := APres.ObterSlide(ASlideIdx0);
+    if (SlideObj <> nil) and (SlideObj.Origem <> nil) then
+      PresEf := SlideObj.Origem;
+  end;
+
   { 1. Copia bitmap do fundo cacheado em alta velocidade }
-  FundoBmp := ObterBitmapFundoEscalado(APres, AEstilo, ALargura, AAltura);
+  FundoBmp := ObterBitmapFundoEscalado(PresEf, AEstilo, ALargura, AAltura);
   if FundoBmp <> nil then
     ABitmapDestino.Canvas.Draw(0, 0, FundoBmp)
   else
@@ -3101,7 +3307,6 @@ begin
   end;
 
   if AFundoLimpo or (APres = nil) or (AEstilo = nil) then Exit;
-  SlideObj := APres.ObterSlide(ASlideIdx0);
   if (SlideObj = nil) or (SlideObj.Kind = hskBlankFinal) then Exit;
 
   if not GarantirGdipMotor then Exit;
@@ -3151,7 +3356,7 @@ begin
 
       if L.Tipo = tchCaixaMoldura then Continue;
 
-      TxtRender := AEstilo.ResolverTextoCamada(L, APres, SlideObj);
+      TxtRender := AEstilo.ResolverTextoCamada(L, PresEf, SlideObj);
       if Trim(TxtRender) = '' then Continue;
 
       if not SameText(L.FonteNome + '|' + L.FonteFallback, CurFontReq) or (Fam = nil) then

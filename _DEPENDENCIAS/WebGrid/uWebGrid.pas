@@ -16,6 +16,10 @@ type
     FEmptyIcon: TWebIconKind;
     FAjustandoColunas: Boolean;
     FAtualizandoAtributos: Integer;
+    FCampoDestaque: string;
+    FCorDestaqueFundo: TColor;
+    FCorDestaqueTexto: TColor;
+    function NomeCampoDaColuna(ACol: Longint): string;
     procedure SetHoverRow(Value: Longint);
     procedure SetShowEmptyState(Value: Boolean);
     procedure SetEmptyTitle(const Value: string);
@@ -39,6 +43,9 @@ type
     procedure DrawCell(ACol, ARow: Longint; ARect: TRect; AState: TGridDrawState); override;
   public
     constructor Create(AOwner: TComponent); override;
+    property CampoDestaque: string read FCampoDestaque write FCampoDestaque;
+    property CorDestaqueFundo: TColor read FCorDestaqueFundo write FCorDestaqueFundo;
+    property CorDestaqueTexto: TColor read FCorDestaqueTexto write FCorDestaqueTexto;
   published
     property BorderStyle default bsNone;
     property Ctl3D default False;
@@ -63,6 +70,9 @@ begin
   FShowEmptyState := True;
   FEmptyIcon := wikAuto;
   DoubleBuffered := True;
+  FCampoDestaque := '';
+  FCorDestaqueFundo := RGB(236, 253, 245); { #ECFDF5 }
+  FCorDestaqueTexto := RGB(4, 120, 87);    { #047857 }
   AplicarPropriedadesPadrao;
 end;
 
@@ -653,7 +663,13 @@ begin
   BadgeFg := RGB(51, 65, 85);
 
   { Detecta colunas de Codigo / Score % / Tipo / Status para desenhar Pill Badges estilo Web SaaS }
-  if (ACol = FixedCols) and (Length(CellText) <= 4) then
+  if (FCampoDestaque <> '') and SameText(NomeCampoDaColuna(ACol), FCampoDestaque) then
+  begin
+    DrawAsBadge := True;
+    BadgeBg := FCorDestaqueFundo;
+    BadgeFg := FCorDestaqueTexto;
+  end
+  else if (ACol = FixedCols) and (Length(CellText) <= 4) then
   begin
     DrawAsBadge := True;
     if IsActiveRow then
@@ -766,6 +782,16 @@ begin
 
     DrawText(Canvas.Handle, PChar(CellText), Length(CellText), TextR, Flags);
   end;
+end;
+
+function TWebGrid.NomeCampoDaColuna(ACol: Longint): string;
+var
+  Idx: Integer;
+begin
+  Result := '';
+  Idx := ACol - (FixedCols - FixedDataCols);
+  if (Idx >= 0) and (Idx < GridFieldCount) and Assigned(GridFields[Idx]) then
+    Result := GridFields[Idx].FieldName;
 end;
 
 procedure Register;
