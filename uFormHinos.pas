@@ -47,6 +47,7 @@ type
     mmoLetra: TWebMemo;
     pnlStatus: TWebPanel;
     lblContador: TWebLabel;
+    btnDesmarcaSelec: TWebButton;
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FormShow(Sender: TObject);
@@ -63,6 +64,7 @@ type
     procedure btnGerarHinoClick(Sender: TObject);
     procedure btnLimparClick(Sender: TObject);
     procedure btnReindexarClick(Sender: TObject);
+    procedure btnDesmarcaSelecClick(Sender: TObject);
   private
     FCarregando: Boolean;
     FInicializado: Boolean;
@@ -87,6 +89,7 @@ type
     FMatchLookupScores: array of Integer;
     FMatchLookupHits: array of Integer;
     FCacheHinosCarregado: Boolean;
+    procedure MarcarHinoSelecionado;
     procedure GarantirInicializacaoDados;
     procedure TimerPreviewTimer(Sender: TObject);
     procedure TimerBuscaTimer(Sender: TObject);
@@ -122,6 +125,10 @@ type
     FBtnAddAgenda: TWebButton;
     FBtnAtemDsk: TWebButton;
     FPmnAtemDsk: TPopupMenu;
+    FBtnMedley: TWebButton;
+    procedure btnMedleyClick(Sender: TObject);
+    procedure AtualizarBotaoMedley;
+    procedure DesmarcarHinoAtual;
   public
     procedure SelecionarHinarioPorNome(const APastaRaw: string);
   end;
@@ -340,6 +347,7 @@ begin
       dmDados.qrHinos.FieldsIndex.Text :=
         'NUMERO' + #13#10 +
         'TITULO' + #13#10 +
+        'SELECIONADO' + #13#10 +
         'DT_SCORE' + #13#10 +
         'DT_HITS' + #13#10 +
         'AUTOR' + #13#10 +
@@ -349,6 +357,11 @@ begin
     ConfigurarColunasGridBusca(False);
 
     grdHinos.DataSource := dmDados.dsHinos;
+
+    grdHinos.CampoDestaque := 'SELECIONADO';
+    grdHinos.CorDestaqueFundo := RGB(5, 150, 105);   { #059669 Esmeralda sólido }
+    grdHinos.CorDestaqueTexto := clWhite;            { #FFFFFF }
+
     dmDados.qrHinos.AfterScroll := DataSetAfterScroll;
 
     { Extracao de letra mudou desde a ultima reindexacao: regrava as letras
@@ -962,6 +975,7 @@ procedure TFormHinos.FormShow(Sender: TObject);
 begin
   AjustarLayoutResponsivo;
   GarantirInicializacaoDados;
+  AtualizarBotaoMedley;
   if edtPesquisa.CanFocus then
     edtPesquisa.SetFocus;
 end;
@@ -1320,6 +1334,25 @@ begin
     btnLimpar.Left := btnFiltroDtSearch.Left + btnFiltroDtSearch.Width + 8;
     btnReindexar.Left := btnLimpar.Left + btnLimpar.Width + 6;
 
+    { Selecao de hinos: Desmarcar + Medley logo apos o Reindexar }
+    if FBtnMedley = nil then
+    begin
+      FBtnMedley := TWebButton.Create(Self);
+      FBtnMedley.Parent := pnlFiltros;
+      FBtnMedley.Top := btnDesmarcaSelec.Top;
+      FBtnMedley.Height := btnDesmarcaSelec.Height;
+      FBtnMedley.ButtonStyle := wbsSuccess;
+      FBtnMedley.Font.Assign(btnDesmarcaSelec.Font);
+      FBtnMedley.Caption := 'Medley (0)';
+      FBtnMedley.ShowHint := True;
+      FBtnMedley.Hint := 'Abre os hinos marcados (tecla S) em sequ'#234'ncia numa nova aba' + #13#10 +
+        'S: marcar  |  Delete: desmarcar o hino  |  Ctrl+Delete: desmarcar todos';
+      FBtnMedley.OnClick := btnMedleyClick;
+    end;
+    FBtnMedley.Width := 112;
+    btnDesmarcaSelec.Left := btnReindexar.Left + btnReindexar.Width + 10;
+    FBtnMedley.Left := btnDesmarcaSelec.Left + btnDesmarcaSelec.Width + 6;
+
     if FBtnAtemDsk = nil then
     begin
       FBtnAtemDsk := TWebButton.Create(Self);
@@ -1342,9 +1375,9 @@ begin
       AtemBtnW := 152;
     FBtnAtemDsk.Width := AtemBtnW;
     FBtnAtemDsk.Left := pnlFiltros.ClientWidth - 16 - AtemBtnW;
-    if FBtnAtemDsk.Left < btnReindexar.Left + btnReindexar.Width + 10 then
+    if FBtnAtemDsk.Left < FBtnMedley.Left + FBtnMedley.Width + 10 then
     begin
-      Excesso := (btnReindexar.Left + btnReindexar.Width + 10) - FBtnAtemDsk.Left;
+      Excesso := (FBtnMedley.Left + FBtnMedley.Width + 10) - FBtnAtemDsk.Left;
       NovaPesqW := edtPesquisa.Width - Excesso;
       if NovaPesqW < 110 then NovaPesqW := 110;
       edtPesquisa.Width := NovaPesqW;
@@ -1352,6 +1385,8 @@ begin
       btnFiltroDtSearch.Left := cboTipoFiltro.Left + cboTipoFiltro.Width + 10;
       btnLimpar.Left := btnFiltroDtSearch.Left + btnFiltroDtSearch.Width + 8;
       btnReindexar.Left := btnLimpar.Left + btnLimpar.Width + 6;
+      btnDesmarcaSelec.Left := btnReindexar.Left + btnReindexar.Width + 10;
+      FBtnMedley.Left := btnDesmarcaSelec.Left + btnDesmarcaSelec.Width + 6;
     end;
     AtualizarBotaoAtemDsk;
   end;
@@ -1590,7 +1625,7 @@ begin
 
     if MatchCount = 0 then
     begin
-      SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE 1=0';
+      SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, SELECIONADO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE 1=0';
     end
     else
     begin
@@ -1600,7 +1635,7 @@ begin
         OrderClause := BuildRankOrderClause(Results, MatchCount);
 
       // Clusula ID_HINO IN (...) em blocos de 900 para Firebird 2.5
-      SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE ';
+      SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, SELECIONADO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE ';
       IdList := '';
       ClSqlIn := '';
       for I := 0 to MatchCount - 1 do
@@ -1643,7 +1678,7 @@ begin
     SetLength(FMatchLookupScores, 0);
     SetLength(FMatchLookupHits, 0);
 
-    SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE 1=1 ';
+    SqlBase := 'SELECT ID_HINO, NUMERO, TITULO, SELECIONADO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO FROM HINOS WHERE 1=1 ';
     if RestringirPastas then
       SqlBase := SqlBase + ' AND PASTA IN (' + ClSqlPastas + ')';
     SqlBase := SqlBase + ' ORDER BY NUMERO, TITULO';
@@ -1845,6 +1880,24 @@ begin
   begin
     Key := 0;
     btnImprimirLetraClick(nil);
+  end
+  else if (Key = Ord('S')) and not (ssCtrl in Shift) and not (ssAlt in Shift) then
+  begin
+    Key := 0;
+    MarcarHinoSelecionado;
+  end
+  else if (Key = VK_DELETE) and (Shift = []) then
+  begin
+    Key := 0;
+    DesmarcarHinoAtual;
+  end
+  else if (Key = VK_DELETE) and (Shift = [ssCtrl]) then
+  begin
+    Key := 0;
+    if WebConfirmar('Desmarcar Hinos',
+      'Desmarcar todos os hinos selecionados para o medley?',
+      'Sim, desmarcar todos', 'Cancelar') then
+      btnDesmarcaSelecClick(nil);
   end;
 end;
 
@@ -2142,6 +2195,197 @@ procedure TFormHinos.btnAtemDskClick(Sender: TObject);
 begin
   AtemSwitcher.ExecutarBotaoPrincipal(Self);
   AtualizarBotaoAtemDsk;
+end;
+
+procedure TFormHinos.MarcarHinoSelecionado;
+var
+  qMaxSelecionados: TIB_Query;
+  iProximo, iIDHinos: Integer;
+begin
+  if (dmDados.qrHinos = nil) or (not dmDados.qrHinos.Active) or
+     dmDados.qrHinos.IsEmpty then Exit;
+  if Trim(dmDados.qrHinos.FieldByName('SELECIONADO').AsString) <> '' then Exit;
+
+  iIDHinos := dmDados.qrHinos.FieldByName('ID_HINO').AsInteger;
+
+  dmDados.criaQuery(qMaxSelecionados);
+  try
+    { MAX+1 (e nao COUNT+1): depois de desmarcar um hino do meio,
+      o proximo nao repete um numero que ainda esta em uso }
+    qMaxSelecionados.SQL.Text :=
+      'SELECT MAX(CAST(SUBSTRING(SELECIONADO FROM 2) AS INTEGER)) AS QTD ' +
+      'FROM HINOS WHERE COALESCE(SELECIONADO, '''') <> ''''';
+    qMaxSelecionados.Open;
+    iProximo := qMaxSelecionados.FieldByName('QTD').AsInteger + 1;
+  finally
+    qMaxSelecionados.Free;
+  end;
+
+  try
+    dmDados.ExecutarComandoSQL(
+      'UPDATE HINOS SET SELECIONADO = ' + QuotedStr('S' + IntToStr(iProximo)) +
+      ' WHERE ID_HINO = ' + IntToStr(iIDHinos));
+  except
+    on E: Exception do
+    begin
+      WebAlerta('Não foi possível marcar o hino: ' + E.Message,
+        'Selecionar Hino', wdkWarning);
+      Exit;
+    end;
+  end;
+
+  dmDados.qrHinos.Refresh;
+  dmDados.qrHinos.Locate('ID_HINO', iIDHinos, []);
+  AtualizarBotaoMedley;
+end;
+
+procedure TFormHinos.DesmarcarHinoAtual;
+var
+  iIDHinos: Integer;
+begin
+  if (dmDados.qrHinos = nil) or (not dmDados.qrHinos.Active) or
+     dmDados.qrHinos.IsEmpty then Exit;
+  if Trim(dmDados.qrHinos.FieldByName('SELECIONADO').AsString) = '' then Exit;
+
+  iIDHinos := dmDados.qrHinos.FieldByName('ID_HINO').AsInteger;
+  try
+    dmDados.ExecutarComandoSQL(
+      'UPDATE HINOS SET SELECIONADO = NULL WHERE ID_HINO = ' + IntToStr(iIDHinos));
+  except
+    on E: Exception do
+    begin
+      WebAlerta('N'#227'o foi poss'#237'vel desmarcar o hino: ' + E.Message,
+        'Desmarcar Hino', wdkWarning);
+      Exit;
+    end;
+  end;
+
+  dmDados.qrHinos.Refresh;
+  dmDados.qrHinos.Locate('ID_HINO', iIDHinos, []);
+  AtualizarBotaoMedley;
+end;
+
+procedure TFormHinos.AtualizarBotaoMedley;
+var
+  q: TIB_Query;
+  Qtd: Integer;
+begin
+  if FBtnMedley = nil then Exit;
+  Qtd := 0;
+  try
+    dmDados.criaQuery(q);
+    try
+      q.SQL.Text :=
+        'SELECT COUNT(*) AS QTD FROM HINOS WHERE COALESCE(SELECIONADO, '''') <> ''''';
+      q.Open;
+      Qtd := q.FieldByName('QTD').AsInteger;
+    finally
+      q.Free;
+    end;
+  except
+    { sem banco disponivel: mantem o contador zerado }
+  end;
+  FBtnMedley.Caption := Format('Medley (%d)', [Qtd]);
+end;
+
+procedure TFormHinos.btnMedleyClick(Sender: TObject);
+var
+  q: TIB_Query;
+  Itens: THinoItensMedley;
+  N: Integer;
+  Cfg: THinoConfigGeral;
+begin
+  SetLength(Itens, 0);
+  try
+    dmDados.criaQuery(q);
+    try
+      q.SQL.Text :=
+        'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, LETRA_TEXTO ' +
+        'FROM HINOS WHERE COALESCE(SELECIONADO, '''') <> '''' ' +
+        'ORDER BY CAST(SUBSTRING(SELECIONADO FROM 2) AS INTEGER), ID_HINO';
+      q.Open;
+      while not q.Eof do
+      begin
+        N := Length(Itens);
+        SetLength(Itens, N + 1);
+        Itens[N].IdHino := q.FieldByName('ID_HINO').AsInteger;
+        Itens[N].Numero := Trim(q.FieldByName('NUMERO').AsString);
+        Itens[N].Titulo := Trim(q.FieldByName('TITULO').AsString);
+        Itens[N].Autor := Trim(q.FieldByName('AUTOR').AsString);
+        Itens[N].Hinario := Trim(q.FieldByName('PASTA').AsString);
+        Itens[N].CaminhoPPTX := Trim(q.FieldByName('CAMINHO_ARQUIVO').AsString);
+        Itens[N].LetraFallback := q.FieldByName('LETRA_TEXTO').AsString;
+        q.Next;
+      end;
+    finally
+      q.Free;
+    end;
+  except
+    on E: Exception do
+    begin
+      WebAlerta('N'#227'o foi poss'#237'vel ler os hinos selecionados: ' + E.Message,
+        'Medley de Hinos', wdkWarning);
+      Exit;
+    end;
+  end;
+
+  AtualizarBotaoMedley;
+  if Length(Itens) = 0 then
+  begin
+    WebAlerta('Nenhum hino marcado.' + #13#10 +
+      'No grid, aperte S nos hinos que v'#227'o entrar no medley (na ordem desejada).',
+      'Medley de Hinos', wdkInfo);
+    Exit;
+  end;
+
+  Cfg := LerConfigApresentacaoHinos;
+  if not Cfg.UsarApresentadorNativo then
+  begin
+    if not WebConfirmar('Medley de Hinos',
+      'O medley s'#243' funciona no apresentador nativo (o PowerPoint externo abre um arquivo por vez).' + #13#10 +
+      'Abrir o medley no apresentador nativo assim mesmo?',
+      'Sim, abrir', 'Cancelar') then
+      Exit;
+  end;
+
+  AbrirMedleyHinosEmAba(Itens);
+end;
+
+procedure TFormHinos.btnDesmarcaSelecClick(Sender: TObject);
+var
+  qValidaSelec : TIB_Query;
+  iIDHinos : Integer;
+begin
+  iIDHinos := dmDados.qrHinos.FieldByName('ID_HINO').AsInteger;
+
+  dmDados.criaQuery(qValidaSelec);
+  try
+    qValidaSelec.Close;
+    qValidaSelec.SQL.Clear;
+    qValidaSelec.SQL.Add(' SELECT SELECIONADO FROM HINOS WHERE COALESCE(SELECIONADO, '''') <> '''' ');
+    qValidaSelec.Open;
+
+    if qValidaSelec.IsEmpty then Exit;
+  finally
+    qValidaSelec.Free;
+  end;
+
+  try
+    dmDados.ExecutarComandoSQL(
+      'UPDATE HINOS SET SELECIONADO = NULL ' +
+      ' WHERE SELECIONADO IS NOT NULL ');
+  except
+    on E: Exception do
+    begin
+      WebAlerta('Não foi possível desmarcar os hinos: ' + E.Message,
+        'Desmarcar Hinos', wdkWarning);
+      Exit;
+    end;
+  end;
+
+  dmDados.qrHinos.Refresh;
+  dmDados.qrHinos.Locate('ID_HINO', iIDHinos, []);
+  AtualizarBotaoMedley;
 end;
 
 end.

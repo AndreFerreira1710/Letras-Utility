@@ -149,12 +149,14 @@ object dmDados: TdmDados
       'NUMERO=N'#186
       'TITULO=Nome do Hino'
       'AUTOR=Autor'
-      'PASTA=Hin'#225'rio / Pasta')
+      'PASTA=Hin'#225'rio / Pasta'
+      'SELECIONADO=Selec.')
     FieldsDisplayWidth.Strings = (
       'NUMERO=58'
       'TITULO=270'
       'AUTOR=170'
-      'PASTA=290')
+      'PASTA=290'
+      'SELECIONADO=80')
     FieldsVisible.Strings = (
       'ID_HINO=FALSE'
       'CAMINHO_ARQUIVO=FALSE'
@@ -162,13 +164,14 @@ object dmDados: TdmDados
       'NUMERO=TRUE'
       'TITULO=TRUE'
       'AUTOR=TRUE'
-      'PASTA=TRUE')
+      'PASTA=TRUE'
+      'SELECIONADO=TRUE')
     IB_Connection = cnMestre
     IB_Transaction = IB_Transaction1
     SQL.Strings = (
       
-        'SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO, L' +
-        'ETRA_TEXTO'
+        'SELECT ID_HINO, NUMERO, TITULO, SELECIONADO, AUTOR, PASTA, CAMIN' +
+        'HO_ARQUIVO, LETRA_TEXTO'
       'FROM HINOS'
       'ORDER BY NUMERO, TITULO')
     GeneratorLinks.Strings = (

@@ -1932,7 +1932,7 @@ begin
     if Frm is TFormBibliaMens then
     begin
       if UpperCase(Copy(AReg.RefChave, 1, 7)) = 'ESTUDO:' then
-        TFormBibliaMens(Frm).AbrirEstudoPorID(AReg.RefId, AProjetarAgora)
+        TFormBibliaMens(Frm).AbrirEstudoNaFila(AReg.RefId, AProjetarAgora)
       else if (AReg.RefId > 0) and (Pos('|', AReg.RefChave) = 0) then
       begin
         ChaveLimpa := AReg.RefChave;
@@ -1951,7 +1951,7 @@ begin
             TFormBibliaMens(Frm).AbrirMensagemWmbPorID(StrToIntDef(IdMsgStr, 0), StrToIntDef(ParStr, 1), AProjetarAgora);
         end
         else if AReg.RefId > 0 then
-          TFormBibliaMens(Frm).AbrirEstudoPorID(AReg.RefId, AProjetarAgora);
+          TFormBibliaMens(Frm).AbrirEstudoNaFila(AReg.RefId, AProjetarAgora);
       end;
     end;
   end

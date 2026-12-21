@@ -121,6 +121,11 @@ type
     FBtnAtemDsk: TWebButton;
     FBtnAtemDskOnAir: TWebButton;
     FPmnAtemDsk: TPopupMenu;
+    FItensMedley: THinoItensMedley;
+    FCardRects: array of TRect;
+    FBandasR: array of TRect;
+    FBandasTxt: array of string;
+    FGridAlturaConteudo: Integer;
 
     function TemFocoTeclado: Boolean;
     function TratarTeclaApresentador(var KeyCode: Word; Shift: TShiftState): Boolean;
@@ -165,9 +170,14 @@ type
     procedure btnAtemDskOnAirClick(Sender: TObject);
     procedure OnAtemEstadoAlterado(Sender: TObject);
     procedure AtualizarBotoesAtemDsk;
+    procedure ConcluirCarga;
+    procedure MontarLayoutCards;
+    function RotuloHinoDoSlide(AIdx: Integer): string;
+    procedure PularHinoMedley(ADelta: Integer);
   public
     procedure CarregarHino(AIdHino: Integer; const ACaminhoPPTX,
       ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string);
+    procedure CarregarMedley(const AItens: THinoItensMedley);
     procedure RecarregarEstiloGlobal;
     procedure NotificarPerdaTelao;
     procedure EditarTextoSlideAtual;
@@ -202,6 +212,7 @@ type
 function AbrirApresentadorHinoEmAba(AIdHino: Integer; const ACaminhoPPTX,
   ANumero, ATitulo, AAutor, AHinario, ALetraFallback: string;
   AReutilizarAba: Boolean = False): TFormApresentadorHino;
+function AbrirMedleyHinosEmAba(const AItens: THinoItensMedley): TFormApresentadorHino;
 function ObterApresentadorHinoAtivo: TFormApresentadorHino;
 
 implementation
@@ -288,6 +299,23 @@ begin
   begin
     Result := TFormApresentadorHino(Frm);
     Result.CarregarHino(AIdHino, ACaminhoPPTX, ANumero, ATitulo, AAutor, AHinario, ALetraFallback);
+  end;
+end;
+
+function AbrirMedleyHinosEmAba(const AItens: THinoItensMedley): TFormApresentadorHino;
+var
+  Frm: TForm;
+  ChaveAba, TitAba: string;
+begin
+  Result := nil;
+  if Length(AItens) = 0 then Exit;
+  ChaveAba := 'HINO_MEDLEY_' + FormatDateTime('yyyymmddhhnnsszzz', Now);
+  TitAba := Format('Medley: %d hinos', [Length(AItens)]);
+  GerenciadorAbas.AbrirAbaMultipla(TFormApresentadorHino, TitAba, ChaveAba, Frm);
+  if (Frm <> nil) and (Frm is TFormApresentadorHino) then
+  begin
+    Result := TFormApresentadorHino(Frm);
+    Result.CarregarMedley(AItens);
   end;
 end;
 
@@ -750,6 +778,24 @@ begin
   FEstilo.TransicaoDuracaoMs := FDuracaoTransMs;
 
   FPres.Carregar(AIdHino, ACaminhoPPTX, ANumero, ATitulo, AAutor, AHinario, ALetraFallback);
+  SetLength(FItensMedley, 0);
+  ConcluirCarga;
+end;
+
+procedure TFormApresentadorHino.CarregarMedley(const AItens: THinoItensMedley);
+begin
+  FLetraFallbackSalva := '';
+  FCfgGeral := LerConfigApresentacaoHinos;
+  FEstilo.AssignFrom(EstiloSlideHinoGlobal);
+  FEstilo.TransicaoEstilo := FTransicaoAtiva;
+  FEstilo.TransicaoDuracaoMs := FDuracaoTransMs;
+  FItensMedley := Copy(AItens, 0, Length(AItens));
+  FPres.CarregarMedley(FItensMedley);
+  ConcluirCarga;
+end;
+
+procedure TFormApresentadorHino.ConcluirCarga;
+begin
   if FCfgGeral.PularParaSegundoSlideAoAbrir and (FPres.SlideCount >= 2) then
     FSelSlideIdx := 1
   else
@@ -759,6 +805,9 @@ begin
   FBlackout := False;
   FFundoLimpo := False;
   FOverlayGcAtivo := ProjectionManagerAtivo and ProjectionManager.OverlayAtivo(3);
+  { No medley a edicao de texto fica desativada (cada slide vem de um PPTX) }
+  if FBtnEditarSlide <> nil then
+    FBtnEditarSlide.Enabled := not FPres.EhMedley;
 
   GerarThumbnails;
   AjustarLayoutResponsivo;
@@ -1015,7 +1064,7 @@ end;
 
 procedure TFormApresentadorHino.RecalcularLayoutGrade;
 var
-  AvailW, Rows, ThumbImgH, TotalH: Integer;
+  AvailW, ThumbImgH, TotalH: Integer;
 begin
   if (sbxThumbs = nil) or (pnlThumbsHost = nil) or (pbThumbs = nil) then Exit;
 
@@ -1043,12 +1092,8 @@ begin
   { 30px cabecalho interno + miniatura + 8px margem inferior }
   FGridCellH := 30 + ThumbImgH + 8;
 
-  if FPres.SlideCount > 0 then
-    Rows := (FPres.SlideCount + FGridCols - 1) div FGridCols
-  else
-    Rows := 1;
-
-  TotalH := (FGridMargin * 2) + (Rows * FGridCellH) + (Max(0, Rows - 1) * FGridGap);
+  MontarLayoutCards;
+  TotalH := FGridAlturaConteudo;
   if TotalH < sbxThumbs.ClientHeight then
     TotalH := sbxThumbs.ClientHeight;
 
@@ -1059,20 +1104,105 @@ begin
   pbThumbs.Invalidate;
 end;
 
-function TFormApresentadorHino.RetanguloCardPorIndice(AIdx: Integer): TRect;
+procedure TFormApresentadorHino.MontarLayoutCards;
+const
+  ALT_BANDA = 26;
 var
-  Col, Row, X0, Y0: Integer;
+  I, Col, X, Y, HinoAnt, HinoAtual, LargTotal, N: Integer;
+  P: THinoPresentation;
+  Txt: string;
 begin
-  if (AIdx < 0) or (FGridCols <= 0) then
+  { Posicao de cada card calculada uma vez. No medley, cada hino comeca
+    numa linha nova, abaixo de uma faixa com o nome dele. }
+  SetLength(FCardRects, FPres.SlideCount);
+  SetLength(FBandasR, 0);
+  SetLength(FBandasTxt, 0);
+  if FGridCols <= 0 then FGridCols := 1;
+  LargTotal := (FGridCols * FGridCellW) + (Max(0, FGridCols - 1) * FGridGap);
+  Y := FGridMargin;
+  Col := 0;
+  HinoAnt := -1;
+  for I := 0 to FPres.SlideCount - 1 do
   begin
-    Result := Rect(0, 0, 0, 0);
+    if FPres.EhMedley then
+    begin
+      HinoAtual := FPres.IndiceHinoDoSlide(I);
+      if HinoAtual <> HinoAnt then
+      begin
+        if Col > 0 then
+        begin
+          Y := Y + FGridCellH + FGridGap;
+          Col := 0;
+        end;
+        P := FPres.PresDoSlide(I);
+        if Trim(P.Numero) <> '' then
+          Txt := Format('%d  '#183'  Hino %s - %s', [HinoAtual + 1, Trim(P.Numero), Trim(P.Titulo)])
+        else
+          Txt := Format('%d  '#183'  %s', [HinoAtual + 1, Trim(P.Titulo)]);
+        N := Length(FBandasR);
+        SetLength(FBandasR, N + 1);
+        SetLength(FBandasTxt, N + 1);
+        FBandasR[N] := Rect(FGridMargin, Y, FGridMargin + LargTotal, Y + ALT_BANDA);
+        FBandasTxt[N] := Txt;
+        Y := Y + ALT_BANDA + 8;
+        HinoAnt := HinoAtual;
+      end;
+    end;
+    X := FGridMargin + Col * (FGridCellW + FGridGap);
+    FCardRects[I] := Rect(X, Y, X + FGridCellW, Y + FGridCellH);
+    Inc(Col);
+    if Col >= FGridCols then
+    begin
+      Col := 0;
+      Y := Y + FGridCellH + FGridGap;
+    end;
+  end;
+  if Col > 0 then
+    Y := Y + FGridCellH
+  else if FPres.SlideCount > 0 then
+    Y := Y - FGridGap;
+  FGridAlturaConteudo := Y + FGridMargin;
+end;
+
+function TFormApresentadorHino.RotuloHinoDoSlide(AIdx: Integer): string;
+var
+  P: THinoPresentation;
+begin
+  Result := '';
+  if (FPres = nil) or (not FPres.EhMedley) then Exit;
+  P := FPres.PresDoSlide(AIdx);
+  if P = nil then Exit;
+  Result := Format('Hino %d/%d', [FPres.IndiceHinoDoSlide(AIdx) + 1, FPres.QtdHinos]);
+  if Trim(P.Numero) <> '' then
+    Result := Result + ' '#183' ' + Trim(P.Numero) + ' - ' + Trim(P.Titulo)
+  else
+    Result := Result + ' '#183' ' + Trim(P.Titulo);
+end;
+
+procedure TFormApresentadorHino.PularHinoMedley(ADelta: Integer);
+var
+  Alvo, Idx: Integer;
+begin
+  if (FPres = nil) or (not FPres.EhMedley) then Exit;
+  Alvo := FPres.IndiceHinoDoSlide(SlideAtivoIndex) + ADelta;
+  if (Alvo < 0) or (Alvo >= FPres.QtdHinos) then
+  begin
+    FocarParaAtalhos;
     Exit;
   end;
-  Col := AIdx mod FGridCols;
-  Row := AIdx div FGridCols;
-  X0 := FGridMargin + Col * (FGridCellW + FGridGap);
-  Y0 := FGridMargin + Row * (FGridCellH + FGridGap);
-  Result := Rect(X0, Y0, X0 + FGridCellW, Y0 + FGridCellH);
+  Idx := FPres.InicioDoHino(Alvo);
+  if Idx >= 0 then
+    IrParaSlidePorModo(Idx, True)
+  else
+    FocarParaAtalhos;
+end;
+
+function TFormApresentadorHino.RetanguloCardPorIndice(AIdx: Integer): TRect;
+begin
+  if (AIdx < 0) or (AIdx >= Length(FCardRects)) then
+    Result := Rect(0, 0, 0, 0)
+  else
+    Result := FCardRects[AIdx];
 end;
 
 procedure TFormApresentadorHino.DesenharBitmapComCantos(ACanvas: TCanvas;
@@ -1338,6 +1468,7 @@ procedure TFormApresentadorHino.RenderizarGridCache;
 var
   C: TCanvas;
   I, ImgW, ImgH: Integer;
+  BandR: TRect;
 begin
   if (pbThumbs.Width <= 0) or (pbThumbs.Height <= 0) then Exit;
 
@@ -1354,6 +1485,23 @@ begin
     ImgH := Round(ImgW * 0.36)
   else
     ImgH := Round(ImgW * 9 / 16);
+
+  { Medley: faixa com o nome de cada hino }
+  for I := 0 to Length(FBandasR) - 1 do
+  begin
+    DrawSmoothRoundRect(C, FBandasR[I], 6, RGB(219, 234, 254), RGB(191, 219, 254), 1);
+    C.Font.Name := ObterNomeFonte;
+    C.Font.Size := 9;
+    C.Font.Style := [fsBold];
+    C.Font.Color := RGB(30, 58, 138);
+    C.Brush.Style := bsClear;
+    BandR := FBandasR[I];
+    BandR.Left := BandR.Left + 10;
+    BandR.Right := BandR.Right - 10;
+    DrawText(C.Handle, PChar(FBandasTxt[I]), Length(FBandasTxt[I]), BandR,
+      DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS);
+  end;
+  C.Brush.Style := bsSolid;
 
   for I := 0 to FPres.SlideCount - 1 do
     DesenharCardSlideGrid(C, I, ImgW, ImgH);
@@ -1429,31 +1577,30 @@ end;
 
 function TFormApresentadorHino.SlideIndexPorPonto(X, Y: Integer): Integer;
 var
-  Col, Row, RelX, RelY, Idx: Integer;
+  I: Integer;
 begin
   Result := -1;
-  if (X < FGridMargin) or (Y < FGridMargin) then Exit;
-  Col := (X - FGridMargin) div (FGridCellW + FGridGap);
-  Row := (Y - FGridMargin) div (FGridCellH + FGridGap);
-  if (Col < 0) or (Col >= FGridCols) or (Row < 0) then Exit;
-
-  RelX := (X - FGridMargin) mod (FGridCellW + FGridGap);
-  RelY := (Y - FGridMargin) mod (FGridCellH + FGridGap);
-  if (RelX > FGridCellW) or (RelY > FGridCellH) then Exit;
-
-  Idx := Row * FGridCols + Col;
-  if (Idx >= 0) and (Idx < FPres.SlideCount) then
-    Result := Idx;
+  for I := 0 to Min(Length(FCardRects), FPres.SlideCount) - 1 do
+    if PtInRect(FCardRects[I], Point(X, Y)) then
+    begin
+      Result := I;
+      Exit;
+    end;
 end;
 
 procedure TFormApresentadorHino.ScrollParaSlide(AIdx: Integer);
 var
-  Row, TopY, BotY: Integer;
+  R: TRect;
+  I, TopY, BotY: Integer;
 begin
-  if (sbxThumbs = nil) or (AIdx < 0) or (FGridCols <= 0) then Exit;
-  Row := AIdx div FGridCols;
-  TopY := FGridMargin + Row * (FGridCellH + FGridGap);
-  BotY := TopY + FGridCellH + FGridMargin;
+  if (sbxThumbs = nil) or (AIdx < 0) or (AIdx >= Length(FCardRects)) then Exit;
+  R := FCardRects[AIdx];
+  TopY := R.Top;
+  { Medley: no primeiro slide de um hino, mostra tambem a faixa do hino }
+  for I := 0 to Length(FBandasR) - 1 do
+    if (FBandasR[I].Bottom <= R.Top) and (R.Top - FBandasR[I].Bottom <= 10) then
+      TopY := FBandasR[I].Top;
+  BotY := R.Bottom + FGridMargin;
   if TopY < sbxThumbs.VertScrollBar.Position then
     sbxThumbs.VertScrollBar.Position := Max(0, TopY - FGridMargin)
   else if BotY > sbxThumbs.VertScrollBar.Position + sbxThumbs.ClientHeight then
@@ -1567,6 +1714,8 @@ begin
     InfoTxt := Format('%s  (%d/%d)', [SAtivo.RotuloCurto, AtivoIdx + 1, FPres.SlideCount])
   else
     InfoTxt := Format('Slide %d/%d', [AtivoIdx + 1, FPres.SlideCount]);
+  if FPres.EhMedley then
+    InfoTxt := RotuloHinoDoSlide(AtivoIdx) + '  |  ' + InfoTxt;
 
   C.Font.Size := 8;
   C.Font.Style := [fsBold];
@@ -1648,6 +1797,7 @@ var
   BaseIdx, NextIdx: Integer;
   SProx: THinoDeckSlide;
   TagTxt, InfoTxt: string;
+  MudaHino: Boolean;
 begin
   R := pbNextHeader.ClientRect;
   C := pbNextHeader.Canvas;
@@ -1662,12 +1812,25 @@ begin
   NextIdx := BaseIdx + 1;
 
   TagTxt := 'PR'#211'XIMO';
+  { Medley: o proximo slide ja e de outro hino }
+  MudaHino := FPres.EhMedley and (NextIdx < FPres.SlideCount) and
+    (FPres.IndiceHinoDoSlide(NextIdx) <> FPres.IndiceHinoDoSlide(BaseIdx));
+  if MudaHino then
+    TagTxt := 'PR'#211'XIMO HINO';
   C.Font.Name := ObterNomeFonte;
   C.Font.Size := 8;
   C.Font.Style := [fsBold];
   PillR := Rect(R.Left, R.Top + 1, R.Left + C.TextWidth(TagTxt) + 16, R.Bottom - 1);
-  DrawSmoothRoundRect(C, PillR, 6, RGB(241, 245, 249), RGB(203, 213, 225), 1);
-  C.Font.Color := RGB(51, 65, 85);
+  if MudaHino then
+  begin
+    DrawSmoothRoundRect(C, PillR, 6, RGB(236, 253, 245), RGB(110, 231, 183), 1);
+    C.Font.Color := RGB(4, 120, 87);
+  end
+  else
+  begin
+    DrawSmoothRoundRect(C, PillR, 6, RGB(241, 245, 249), RGB(203, 213, 225), 1);
+    C.Font.Color := RGB(51, 65, 85);
+  end;
   C.Brush.Style := bsClear;
   DrawText(C.Handle, PChar(TagTxt), Length(TagTxt), PillR, DT_CENTER or DT_VCENTER or DT_SINGLELINE);
 
@@ -1681,6 +1844,9 @@ begin
     else
       InfoTxt := Format('Slide %d', [NextIdx + 1]);
   end;
+
+  if MudaHino then
+    InfoTxt := RotuloHinoDoSlide(NextIdx);
 
   C.Font.Color := RGB(71, 85, 105);
   InfoR := Rect(PillR.Right + 8, R.Top, R.Right, R.Bottom);
@@ -1855,6 +2021,7 @@ var
   OldSel, OldLive: Integer;
   SlideCur: THinoDeckSlide;
   TitHino, DetHino, TxtHino: string;
+  PresH: THinoPresentation;
 begin
   if FPres.SlideCount = 0 then Exit;
   if ASlideIdx < 0 then ASlideIdx := 0;
@@ -1901,22 +2068,26 @@ begin
   AtualizarCabecalhoEControles;
 
   SlideCur := FPres.ObterSlide(FLiveSlideIdx);
-  if Trim(FPres.Numero) <> '' then
-    TitHino := 'Hino ' + Trim(FPres.Numero) + ' - ' + Trim(FPres.Titulo)
+  { Medley: o historico registra o hino de origem do slide }
+  PresH := FPres.PresDoSlide(FLiveSlideIdx);
+  if Trim(PresH.Numero) <> '' then
+    TitHino := 'Hino ' + Trim(PresH.Numero) + ' - ' + Trim(PresH.Titulo)
   else
-    TitHino := Trim(FPres.Titulo);
+    TitHino := Trim(PresH.Titulo);
   if SlideCur <> nil then
   begin
-    DetHino := Format('%s | Slide %d/%d (%s)', [FPres.Hinario, FLiveSlideIdx + 1, FPres.SlideCount, SlideCur.RotuloCurto]);
+    DetHino := Format('%s | Slide %d/%d (%s)', [PresH.Hinario, FLiveSlideIdx + 1, FPres.SlideCount, SlideCur.RotuloCurto]);
     TxtHino := SlideCur.TextoCorrido;
   end
   else
   begin
-    DetHino := Format('%s | Slide %d/%d', [FPres.Hinario, FLiveSlideIdx + 1, FPres.SlideCount]);
+    DetHino := Format('%s | Slide %d/%d', [PresH.Hinario, FLiveSlideIdx + 1, FPres.SlideCount]);
     TxtHino := '';
   end;
+  if FPres.EhMedley then
+    DetHino := Format('Medley %d/%d | ', [FPres.IndiceHinoDoSlide(FLiveSlideIdx) + 1, FPres.QtdHinos]) + DetHino;
   RegistrarHistoricoCulto('HINO', 'PROJETOU_HINO', TitHino, DetHino, TxtHino,
-    FPres.IdHino, FPres.CaminhoPPTXResolvido);
+    PresH.IdHino, PresH.CaminhoPPTXResolvido);
 
   PublicarOverlayGcSeAtivo;
   FocarParaAtalhos;
@@ -1987,6 +2158,11 @@ begin
       OrigStr := 'PPTX Nativo'
     else
       OrigStr := 'Base DB';
+    if FPres.EhMedley then
+    begin
+      AutStr := Format('%d hinos', [FPres.QtdHinos]);
+      OrigStr := 'Medley';
+    end;
     LayoutCurto := ObterNomeCurtoPresetHino(FEstilo.IdPreset);
 
     Canvas.Font.Assign(lblSubHino.Font);
@@ -2015,17 +2191,22 @@ begin
 
   if lblSlidesInfo <> nil then
   begin
-    if lblSlidesInfo.Width < 365 then
-      lblSlidesInfo.Caption := Format('SLIDES DO HINO (%d)  |  2x/Enter: Projetar', [FPres.SlideCount])
+    if FPres.EhMedley then
+      Cand := 'SLIDES DO MEDLEY'
     else
-      lblSlidesInfo.Caption := Format('SLIDES DO HINO (%d)  |  Clique: Preview  |  2x/Enter: Projetar', [FPres.SlideCount]);
+      Cand := 'SLIDES DO HINO';
+    if lblSlidesInfo.Width < 365 then
+      lblSlidesInfo.Caption := Format('%s (%d)  |  2x/Enter: Projetar', [Cand, FPres.SlideCount])
+    else
+      lblSlidesInfo.Caption := Format('%s (%d)  |  Clique: Preview  |  2x/Enter: Projetar', [Cand, FPres.SlideCount]);
   end;
 end;
 
 procedure TFormApresentadorHino.AtualizarCabecalhoEControles;
 var
   NumTit, AutStr, OrigStr, FonteAtiva, HintStr: string;
-  AtivoIdx, NextIdx: Integer;
+  AtivoIdx, NextIdx, I: Integer;
+  PresH: THinoPresentation;
 begin
   if Trim(FPres.Numero) <> '' then
     NumTit := FPres.Numero + ' - ' + AnsiUpperCase(FPres.Titulo)
@@ -2033,6 +2214,19 @@ begin
     NumTit := AnsiUpperCase(FPres.Titulo);
   lblTituloHino.Caption := 'HINO ' + NumTit;
   lblTituloHino.Hint := 'Apresentador de Hino: ' + NumTit;
+  if FPres.EhMedley then
+  begin
+    lblTituloHino.Caption := 'MEDLEY  '#183'  SEQU'#202'NCIA DIN'#194'MICA';
+    NumTit := '';
+    for I := 0 to FPres.QtdHinos - 1 do
+    begin
+      PresH := FPres.HinoDoMedley(I);
+      if PresH <> nil then
+        NumTit := NumTit + #13#10 + IntToStr(I + 1) + '. ' +
+          Trim(Trim(PresH.Numero) + ' - ' + Trim(PresH.Titulo));
+    end;
+    lblTituloHino.Hint := 'Medley de hinos:' + NumTit;
+  end;
 
   AutStr := Trim(FPres.Autor);
   if AutStr = '' then AutStr := 'Autor Desconhecido';
@@ -2040,6 +2234,11 @@ begin
     OrigStr := 'PPTX Nativo'
   else
     OrigStr := 'Base DB + Background';
+  if FPres.EhMedley then
+  begin
+    AutStr := Format('%d hinos', [FPres.QtdHinos]);
+    OrigStr := 'Medley';
+  end;
 
   FonteAtiva := ResolverNomeFonteAtiva(FEstilo);
   HintStr := AutStr + '  |  ' + OrigStr + '  |  ' + IntToStr(FPres.SlideCount) + ' Slides';
@@ -2223,6 +2422,13 @@ begin
     FocarParaAtalhos;
     Exit;
   end;
+  if FPres.EhMedley then
+  begin
+    WebAlerta('No medley a edi'#231#227'o de texto fica desativada.' + #13#10 +
+      'Abra o hino sozinho para editar o slide.', 'Medley de Hinos', wdkInfo);
+    FocarParaAtalhos;
+    Exit;
+  end;
 
   if FEstaNoAr and (G_ActiveHinoPresenter = Self) then
     Idx := FLiveSlideIdx
@@ -2359,8 +2565,11 @@ begin
   OldSel := FSelSlideIdx;
   OldLive := FLiveSlideIdx;
 
-  CarregarHino(FPres.IdHino, FPres.CaminhoPPTX, FPres.Numero,
-    FPres.Titulo, FPres.Autor, FPres.Hinario, FLetraFallbackSalva);
+  if FPres.EhMedley then
+    CarregarMedley(FItensMedley)
+  else
+    CarregarHino(FPres.IdHino, FPres.CaminhoPPTX, FPres.Numero,
+      FPres.Titulo, FPres.Autor, FPres.Hinario, FLetraFallbackSalva);
 
   if FPres.SlideCount > 0 then
   begin
@@ -2434,19 +2643,22 @@ end;
 procedure TFormApresentadorHino.btnAbrirPPTExtClick(Sender: TObject);
 var
   AlvoPPT, TitRes: string;
+  P: THinoPresentation;
 begin
-  AlvoPPT := Trim(FPres.CaminhoPPTXResolvido);
+  { Medley: abre o PPTX do hino do slide atual }
+  P := FPres.PresDoSlide(SlideAtivoIndex);
+  AlvoPPT := Trim(P.CaminhoPPTXResolvido);
   if AlvoPPT = '' then
-    AlvoPPT := Trim(FPres.CaminhoPPTX);
+    AlvoPPT := Trim(P.CaminhoPPTX);
   if (AlvoPPT <> '') and dmDados.AbrirArquivoPowerPoint(AlvoPPT) then
   begin
-    if Trim(FPres.Numero) <> '' then
-      TitRes := Trim(FPres.Numero + ' - ' + FPres.Titulo)
+    if Trim(P.Numero) <> '' then
+      TitRes := Trim(P.Numero + ' - ' + P.Titulo)
     else
-      TitRes := Trim(FPres.Titulo);
+      TitRes := Trim(P.Titulo);
     RegistrarHistoricoCulto('HINO', 'ABRIU_PPT_HINO', TitRes,
-      'Apresentador de Hinos | PowerPoint Externo | ' + Trim(FPres.Hinario),
-      FLetraFallbackSalva, FPres.IdHino, AlvoPPT);
+      'Apresentador de Hinos | PowerPoint Externo | ' + Trim(P.Hinario),
+      FLetraFallbackSalva, P.IdHino, AlvoPPT);
   end
   else
     WebAlerta('Arquivo .pptx n'#227'o encontrado para abrir no PowerPoint externo.' + #13#10 +
@@ -2461,7 +2673,7 @@ end;
 
 procedure TFormApresentadorHino.btnSaltoCoroClick(Sender: TObject);
 var
-  BaseIdx, CoroIdx: Integer;
+  BaseIdx, CoroIdx, HinoBase, I: Integer;
 begin
   if FEstaNoAr and (G_ActiveHinoPresenter = Self) then
     BaseIdx := FLiveSlideIdx
@@ -2469,6 +2681,25 @@ begin
     BaseIdx := FSelSlideIdx;
 
   CoroIdx := FPres.EncontrarProximoCoro(BaseIdx);
+  if FPres.EhMedley then
+  begin
+    { Medley: procura o coro dentro do hino atual (depois; se nao houver, antes) }
+    HinoBase := FPres.IndiceHinoDoSlide(BaseIdx);
+    CoroIdx := -1;
+    for I := BaseIdx + 1 to FPres.SlideCount - 1 do
+      if (FPres.IndiceHinoDoSlide(I) = HinoBase) and (FPres.ObterSlide(I).Kind = hskCoro) then
+      begin
+        CoroIdx := I;
+        Break;
+      end;
+    if CoroIdx < 0 then
+      for I := 0 to BaseIdx do
+        if (FPres.IndiceHinoDoSlide(I) = HinoBase) and (FPres.ObterSlide(I).Kind = hskCoro) then
+        begin
+          CoroIdx := I;
+          Break;
+        end;
+  end;
   if CoroIdx < 0 then
   begin
     WebAlerta('Este hino n'#227'o possui slide marcado como Coro / Refr'#227'o.', 'Coro', wdkInfo);
@@ -2632,13 +2863,29 @@ begin
       end;
     VK_RIGHT, VK_DOWN, VK_NEXT, VK_SPACE:
       begin
-        Key := 0;
-        btnSlideProxClick(Self);
+        if (Key = VK_RIGHT) and (ssCtrl in Shift) and FPres.EhMedley then
+        begin
+          Key := 0;
+          PularHinoMedley(1);
+        end
+        else
+        begin
+          Key := 0;
+          btnSlideProxClick(Self);
+        end;
       end;
     VK_LEFT, VK_UP, VK_PRIOR:
       begin
-        Key := 0;
-        btnSlideAntClick(Self);
+        if (Key = VK_LEFT) and (ssCtrl in Shift) and FPres.EhMedley then
+        begin
+          Key := 0;
+          PularHinoMedley(-1);
+        end
+        else
+        begin
+          Key := 0;
+          btnSlideAntClick(Self);
+        end;
       end;
     VK_HOME:
       begin
@@ -2725,7 +2972,7 @@ begin
         begin
           NumEstrofe := Key - Ord('0');
           Key := 0;
-          EstIdx := FPres.EncontrarInicioEstrofe(NumEstrofe);
+          EstIdx := FPres.EncontrarInicioEstrofeNoHino(NumEstrofe, SlideAtivoIndex);
           if EstIdx >= 0 then
             IrParaSlidePorModo(EstIdx, True);
         end;
@@ -2736,7 +2983,7 @@ begin
         begin
           NumEstrofe := Key - VK_NUMPAD0;
           Key := 0;
-          EstIdx := FPres.EncontrarInicioEstrofe(NumEstrofe);
+          EstIdx := FPres.EncontrarInicioEstrofeNoHino(NumEstrofe, SlideAtivoIndex);
           if EstIdx >= 0 then
             IrParaSlidePorModo(EstIdx, True);
         end;
@@ -2858,12 +3105,16 @@ var
   SlideCur: THinoDeckSlide;
   I: Integer;
   LinhasTxt: string;
+  PresH: THinoPresentation;
 begin
   Result := DefaultGtTitlePayload(gtkHinoLetra);
-  if (FPres <> nil) and (Trim(FPres.Numero) <> '') then
-    Result.Headline := 'Hino ' + Trim(FPres.Numero) + ' - ' + Trim(FPres.Titulo)
-  else if FPres <> nil then
-    Result.Headline := Trim(FPres.Titulo);
+  PresH := nil;
+  if FPres <> nil then
+    PresH := FPres.PresDoSlide(ASlideIdx);
+  if (PresH <> nil) and (Trim(PresH.Numero) <> '') then
+    Result.Headline := 'Hino ' + Trim(PresH.Numero) + ' - ' + Trim(PresH.Titulo)
+  else if PresH <> nil then
+    Result.Headline := Trim(PresH.Titulo);
 
   LinhasTxt := '';
   if FPres <> nil then
@@ -2882,7 +3133,7 @@ begin
       if LinhasTxt = '' then
       begin
         if SlideCur.Kind = hskBlankFinal then
-          LinhasTxt := Trim(FPres.Hinario)
+          LinhasTxt := Trim(PresH.Hinario)
         else
           LinhasTxt := SlideCur.RotuloCurto;
       end;
@@ -2939,7 +3190,8 @@ begin
     ProjectionManager.ExibirTituloOverlayGT(3, Payload, ObterMonitorAlvo);
     RegistrarHistoricoCulto('HINO', 'PROJETOU_HINO', Payload.Headline,
       Trim('GC Ovl 3 Ao Vivo | Slide ' + IntToStr(SlideAtivoIndex + 1) + '/' + IntToStr(FPres.SlideCount)),
-      Payload.Subhead, FPres.IdHino, FPres.CaminhoPPTXResolvido);
+      Payload.Subhead, FPres.PresDoSlide(SlideAtivoIndex).IdHino,
+      FPres.PresDoSlide(SlideAtivoIndex).CaminhoPPTXResolvido);
   end;
   AtualizarCabecalhoEControles;
 end;
