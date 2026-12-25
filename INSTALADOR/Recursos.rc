@@ -1,0 +1,31 @@
+/* Recursos do instalador. O versao.h e gerado pelo build_release.ps1 a partir do version.json */
+#include "versao.h"
+
+MAINICON ICON "Instalador.ico"
+LOGO RCDATA "..\\logo.png"
+INTER RCDATA "..\\FONTS\\Inter-Variable.ttf"
+1 24 "InstaladorLetrasUtility.manifest"
+
+1 VERSIONINFO
+FILEVERSION VERSAO_NUMEROS
+PRODUCTVERSION VERSAO_NUMEROS
+FILEOS 0x4
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041604E4"
+    BEGIN
+      VALUE "CompanyName", "Igreja Evangélica Tabernáculo Cristão - Somente Crer\0"
+      VALUE "FileDescription", "Instalador do Letras Utility\0"
+      VALUE "FileVersion", VERSAO_TEXTO
+      VALUE "LegalCopyright", "Somente Crer Uberlândia\0"
+      VALUE "ProductName", "Letras Utility\0"
+      VALUE "ProductVersion", VERSAO_TEXTO
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0416, 0x04E4
+  END
+END

@@ -1,5 +1,6 @@
 @echo off
 chcp 65001 >nul
+if exist "C:\LetrasUtility\DATA\LETRAS.FDB" goto ja_instalado
 net session >nul 2>&1 || (echo Execute como ADMINISTRADOR ^(botao direito - Executar como administrador^). & pause & exit /b 1)
 set "SRC=%~dp0"
 echo [1/4] Copiando Firebird 2.5 para C:\Firebird\Firebird_2_5 ...
@@ -36,3 +37,18 @@ if exist "C:\ffmpeg\bin\ffmpeg.exe" (echo   [OK] FFmpeg detectado em C:\ffmpeg\b
 echo.
 echo Instalacao concluida. Use o atalho "Letras Utility" na Area de Trabalho.
 pause
+exit /b 0
+
+:ja_instalado
+echo.
+echo ATENCAO: este computador ja tem o Letras Utility em C:\LetrasUtility.
+echo Instalar de novo trocaria o banco dele (hinos, materias, agenda) pelo banco limpo.
+echo Nada foi alterado.
+echo.
+echo Para atualizar: feche o programa e extraia o pacote de atualizacao
+echo (LetrasUtility_v..._Delta.zip) por cima da pasta C:\LetrasUtility.
+echo.
+echo Para instalar do zero: antes, renomeie a pasta C:\LetrasUtility.
+echo.
+pause
+exit /b 1

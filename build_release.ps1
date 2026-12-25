@@ -1,6 +1,7 @@
 param(
   [switch]$RebuildAll,
-  [switch]$PackageDelta
+  [switch]$PackageDelta,
+  [switch]$Instalador
 )
 
 $ErrorActionPreference = 'Stop'
@@ -202,4 +203,39 @@ if ($PackageDelta) {
   Compress-Archive -Path $DeltaFiles -DestinationPath $ZipOut -CompressionLevel Optimal
   $ZipItem = Get-Item $ZipOut
   Write-Host ("  - Pacote Delta ZIP: {0} ({1:N0} bytes)" -f $ZipItem.FullName, $ZipItem.Length) -ForegroundColor Cyan
+}
+
+# Instalador em um executavel so: as telas (INSTALADOR) mais os arquivos do sistema e do Firebird (INSTALACAO)
+if ($Instalador) {
+  Write-Host "[Instalador] Compilando..." -ForegroundColor Yellow
+  $InstDir = Join-Path $RootDir 'INSTALADOR'
+  $InstDcu = Join-Path $DcuDir 'instalador'
+  $RelDir = Join-Path $RootDir '_RELEASES'
+  foreach ($Dir in @($InstDcu, $RelDir)) {
+    if (-not (Test-Path $Dir)) { New-Item -ItemType Directory -Path $Dir | Out-Null }
+  }
+  $VersaoH = "#define VERSAO_NUMEROS $Maj,$Min,$Rel,0`r`n#define VERSAO_TEXTO `"$FileVersion\0`"`r`n"
+  [System.IO.File]::WriteAllText((Join-Path $InstDcu 'versao.h'), $VersaoH, [System.Text.Encoding]::ASCII)
+
+  # So a biblioteca do proprio Delphi: o instalador nao usa componente de terceiros
+  $InstSearch = "$InstDir;$RootDir;$DelphiRoot\Lib"
+  Push-Location $InstDir
+  try {
+    & $Brcc32 "-i$InstDcu" '-foRecursos.res' 'Recursos.rc' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar Recursos.rc (ExitCode=$LASTEXITCODE)" }
+    foreach ($Proj in @('InstaladorLetrasUtility', 'EmpacotaArquivos')) {
+      & $Dcc32 '-B' '-Q' "-N$InstDcu" "-E$InstDcu" "-U$InstSearch" "-R$InstDir" "$Proj.dpr"
+      if ($LASTEXITCODE -ne 0) { throw "Falha na compilacao de $Proj.dpr (ExitCode=$LASTEXITCODE)" }
+    }
+  }
+  finally {
+    Pop-Location
+  }
+
+  Write-Host "[Instalador] Juntando os arquivos (leva cerca de um minuto)..." -ForegroundColor Yellow
+  $InstOut = Join-Path $RelDir ("Instalador_LetrasUtility_v{0}.exe" -f $Version)
+  & (Join-Path $InstDcu 'EmpacotaArquivos.exe') (Join-Path $InstDcu 'InstaladorLetrasUtility.exe') $RootDir $Version $ReleaseNum $InstOut
+  if ($LASTEXITCODE -ne 0) { throw 'Falha ao juntar os arquivos do instalador' }
+  $InstItem = Get-Item $InstOut
+  Write-Host ("  - Instalador: {0} ({1:N0} bytes)" -f $InstItem.FullName, $InstItem.Length) -ForegroundColor Cyan
 }
