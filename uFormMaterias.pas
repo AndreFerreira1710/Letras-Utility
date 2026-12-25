@@ -237,6 +237,10 @@ type
     { Estado do Preview }
     FPreviewVideoAberto: Boolean;
     FPreviewPendenteLoad: Boolean;
+    FPreviewCarregando: Boolean;        { abertura do video do Preview em andamento (nao reentrar) }
+    FPreviewAtualizarPendente: Boolean; { pediram outra carga durante a abertura: refaz no timer }
+    FPreviewFalhaCaminho: string;       { video que nao abriu: o timer nao fica tentando sem parar }
+    FPlayPreviewPendenteId: Integer;    { Play clicado antes da copia de rede terminar }
     FEstaTocandoPreview: Boolean;
     FPosSegPreview: Double;
     FDurSegPreview: Double;
@@ -571,6 +575,10 @@ type
     procedure GarantirContainerPreview;
     procedure IniciarPlayerPreview(const Caminho: string; StartSec: Integer = 0);
     procedure CarregarPreviewVideoPausado(const Caminho: string; StartSec: Double = 0);
+    procedure ExecutarCargaPreviewPausado(const Caminho: string; StartSec: Double);
+    procedure ExecutarPlayPreview(const Caminho: string; StartSec: Integer);
+    procedure AbrirPreviewSeCacheProntoRede;
+    procedure AtualizarDisponibilidadeRede;
     procedure RenderizarImagemNoMonitor(AImage: TImage; const Titulo, Caminho: string; ModoProgram: Boolean);
     procedure PararPlayerPreview;
     procedure PausarOuContinuarPreview;
@@ -1288,6 +1296,15 @@ begin
   St := ncsNone;
   Pct := 0;
   NetMediaCache.ObterProgresso(Cam, St, Pct);
+  if NetMediaCache.RemotoInacessivel(Cam) then
+  begin
+    { NAS fora do ar / arquivo removido: abrir direto da rede so congelaria a tela }
+    Result := False;
+    AvisoOperador('TAKE CANCELADO: "' + Tit + '" inacess'#237'vel na rede. Tentando de novo em segundo plano.');
+    if HandleAllocated then
+      NetMediaCache.SolicitarPrefetch(Cam, True, Handle, WM_MATERIA_NETCACHE_READY, False);
+    Exit;
+  end;
   if St = ncsFailed then
   begin
     { Copia para o cache falhou (ex.: arquivo maior que NetCacheMaxFileMB): o operador
@@ -1358,16 +1375,72 @@ begin
     end;
   end;
 
+  AtualizarDisponibilidadeRede;
+
   if (FTake.CaminhoPreview = '') or (not EhCaminhoRede(FTake.CaminhoPreview)) then Exit;
 
   if NetMediaCache.TentarObterLocalPronto(FTake.CaminhoPreview, LocalPath) then
   begin
     if SameText(FTake.TipoPreview, 'IMAGEM') then
       RenderizarImagemNoMonitor(imgPreview, FTake.TituloPreview, FTake.CaminhoPreview, False)
-    else if SameText(FTake.TipoPreview, 'VIDEO') and (not FPreviewVideoAberto) and
-            (not FSuprimirAutoLoadPreviewVideo) then
-      CarregarPreviewVideoPausado(LocalPath, FPosSegPreview);
+    else if SameText(FTake.TipoPreview, 'VIDEO') then
+      AbrirPreviewSeCacheProntoRede;
+  end
+  else if Msg.WParam = 0 then
+  begin
+    St := ncsNone;
+    Pct := 0;
+    NetMediaCache.ObterProgresso(FTake.CaminhoPreview, St, Pct);
+    if St = ncsFailed then
+    begin
+      FPlayPreviewPendenteId := 0;
+      AvisoOperador('Rede: "' + FTake.TituloPreview + '" - ' +
+        NetMediaCache.ObterUltimoErro(FTake.CaminhoPreview));
+    end;
   end;
+end;
+
+procedure TFormMaterias.AtualizarDisponibilidadeRede;
+var
+  I: Integer;
+  Ok, Mudou: Boolean;
+begin
+  { A lista e montada sem consultar o NAS; aqui o indicador do card e corrigido com o que
+    as threads de copia descobriram. }
+  Mudou := False;
+  EnterCriticalSection(FCacheLock);
+  try
+    for I := 0 to High(FListaCache) do
+    begin
+      if (FListaCache[I].Caminho = '') or IsLiveSourceSpec(FListaCache[I].Caminho) or
+         (not EhCaminhoRede(FListaCache[I].Caminho)) then
+        Continue;
+      Ok := ArquivoExisteFast(FListaCache[I].Caminho);
+      if Ok <> FListaCache[I].ArquivoOk then
+      begin
+        FListaCache[I].ArquivoOk := Ok;
+        Mudou := True;
+      end;
+    end;
+  finally
+    LeaveCriticalSection(FCacheLock);
+  end;
+  if Mudou then
+    InvalidarDeckAtivo;
+end;
+
+procedure TFormMaterias.AbrirPreviewSeCacheProntoRede;
+var
+  LocalP: string;
+begin
+  if FPreviewVideoAberto or FPreviewCarregando or FSuprimirAutoLoadPreviewVideo then Exit;
+  if (FPreviewFalhaCaminho <> '') and SameText(FPreviewFalhaCaminho, FTake.CaminhoPreview) then Exit;
+  if not NetMediaCache.TentarObterLocalPronto(FTake.CaminhoPreview, LocalP) then Exit;
+
+  if (FPlayPreviewPendenteId > 0) and (FPlayPreviewPendenteId = FTake.IdPreview) then
+    IniciarPlayerPreview(FTake.CaminhoPreview, Round(FPosSegPreview))
+  else
+    CarregarPreviewVideoPausado(LocalP, FPosSegPreview);
 end;
 
 procedure TFormMaterias.WMMateriaStartMirror(var Msg: TMessage);
@@ -1394,14 +1467,28 @@ var
   BoundedWait: Cardinal;
   IsImg: Boolean;
   Ext: string;
+  St: TNetCacheState;
+  Pct: Integer;
 begin
   ALocalPath := Trim(ACaminho);
   Result := True;
   if (ALocalPath = '') or IsLiveSourceSpec(ALocalPath) or (not EhCaminhoRede(ALocalPath)) then
     Exit;
 
-  if NetMediaCache.TentarObterLocalPronto(ALocalPath, ALocalPath) then
+  if NetMediaCache.TentarObterLocalPronto(ACaminho, ALocalPath) then
     Exit;
+  ALocalPath := Trim(ACaminho);
+
+  { A copia ja falhou com o arquivo acessivel (ex.: maior que NetCacheMaxFileMB): usa direto
+    da rede. Pedir a copia de novo aqui voltava o estado para "copiando" e o video nunca tocava. }
+  St := ncsNone;
+  Pct := 0;
+  NetMediaCache.ObterProgresso(ACaminho, St, Pct);
+  if (St = ncsFailed) and (not NetMediaCache.RemotoInacessivel(ACaminho)) then
+  begin
+    Result := False;
+    Exit;
+  end;
 
   FNetSyncBaseTitle := ATitulo;
   if FNetSyncBaseTitle = '' then
@@ -1420,9 +1507,12 @@ begin
   Result := NetMediaCache.GarantirLocalParaUso(ACaminho, BoundedWait, ALocalPath);
   if not Result then
   begin
+    ALocalPath := Trim(ACaminho);
+    St := ncsNone;
+    NetMediaCache.ObterProgresso(ACaminho, St, Pct);
+    if St = ncsFailed then Exit;
     if HandleAllocated then
       NetMediaCache.SolicitarPrefetch(ACaminho, True, Handle, WM_MATERIA_NETCACHE_READY, IsImg);
-    ALocalPath := Trim(ACaminho);
     if lblStudioStatusBar <> nil then
       lblStudioStatusBar.Caption := 'Sincronizando midia de rede em segundo plano: ' + FNetSyncBaseTitle;
   end;
@@ -2021,6 +2111,25 @@ end;
 
 procedure TFormMaterias.CarregarPreviewVideoPausado(const Caminho: string; StartSec: Double);
 var
+  CaminhoCopia: string;
+begin
+  { Uma abertura por vez: abrir de novo no meio da carga fechava o player em uso }
+  if FPreviewCarregando then
+  begin
+    FPreviewAtualizarPendente := True;
+    Exit;
+  end;
+  CaminhoCopia := Caminho;
+  FPreviewCarregando := True;
+  try
+    ExecutarCargaPreviewPausado(CaminhoCopia, StartSec);
+  finally
+    FPreviewCarregando := False;
+  end;
+end;
+
+procedure TFormMaterias.ExecutarCargaPreviewPausado(const Caminho: string; StartSec: Double);
+var
   InitPos, DurReal: Double;
   IdxCache, MatId: Integer;
   Efetivo: string;
@@ -2028,6 +2137,8 @@ begin
   PararPlayerPreview;
   Efetivo := NetMediaCache.ResolverCaminhoEfetivoRapido(Caminho);
   if (Efetivo = '') or (not ArquivoExisteFast(Efetivo)) then Exit;
+  { O quadro parado do Preview so e montado a partir da copia local, nunca pela rede }
+  if NetMediaCache.Enabled and EhCaminhoRede(Efetivo) then Exit;
 
   GarantirContainerPreview;
   imgPreview.Visible := False;
@@ -2081,10 +2192,47 @@ begin
     FPnlPreviewVideo.Visible := False;
     imgPreview.Visible := True;
     DesenharCardMonitor(imgPreview, FTake.TituloPreview, Caminho, ArquivoExisteFast(Efetivo), False);
+    if not FPreviewAtualizarPendente then
+    begin
+      FPreviewFalhaCaminho := FTake.CaminhoPreview;
+      lblTimePreview.Caption := FormatarTempoTriplo(FPosSegPreview, FDurSegPreview);
+      AvisoOperador('N'#227'o foi poss'#237'vel abrir "' + FTake.TituloPreview + '" no Preview (formato/codec).');
+    end;
   end;
 end;
 
 procedure TFormMaterias.IniciarPlayerPreview(const Caminho: string; StartSec: Integer);
+var
+  CaminhoCopia: string;
+  Pct: Integer;
+begin
+  if FPreviewCarregando then Exit;
+  CaminhoCopia := Caminho;
+  FPlayPreviewPendenteId := 0;
+  FPreviewFalhaCaminho := '';
+
+  { Video de rede ainda copiando: antes o Play abria direto do NAS na thread da interface e
+    travava o programa. Agora fica armado e comeca sozinho quando a copia local terminar. }
+  if NetMediaCache.AguardandoCopiaRede(CaminhoCopia, Pct) or
+     (NetMediaCache.Enabled and NetMediaCache.RemotoInacessivel(CaminhoCopia)) then
+  begin
+    FPlayPreviewPendenteId := FTake.IdPreview;
+    if HandleAllocated then
+      NetMediaCache.SolicitarPrefetch(CaminhoCopia, True, Handle, WM_MATERIA_NETCACHE_READY, False);
+    AvisoOperador(Format('Copiando "%s" da rede (%d%%). O Play come'#231'a sozinho ao terminar.',
+      [FTake.TituloPreview, Pct]));
+    Exit;
+  end;
+
+  FPreviewCarregando := True;
+  try
+    ExecutarPlayPreview(CaminhoCopia, StartSec);
+  finally
+    FPreviewCarregando := False;
+  end;
+end;
+
+procedure TFormMaterias.ExecutarPlayPreview(const Caminho: string; StartSec: Integer);
 var
   InitPos, DurReal: Double;
   IdxCache, MatId: Integer;
@@ -2135,6 +2283,11 @@ begin
   begin
     FPnlPreviewVideo.Visible := False;
     imgPreview.Visible := True;
+    if not FPreviewAtualizarPendente then
+    begin
+      FPreviewFalhaCaminho := FTake.CaminhoPreview;
+      AvisoOperador('N'#227'o foi poss'#237'vel abrir "' + FTake.TituloPreview + '" no Preview (formato/codec).');
+    end;
   end;
 end;
 
@@ -4438,9 +4591,11 @@ begin
   if not SameWebPreview then
     FecharWebBrowserPreview;
   PararPlayerPreview;
+  FPreviewFalhaCaminho := '';
 
   if (dmDados = nil) or (not dmDados.qrMaterias.Active) or dmDados.qrMaterias.IsEmpty then
   begin
+    FPlayPreviewPendenteId := 0;
     FTake.IdPreview := 0;
     FTake.RecNoPreview := 0;
     FTake.TipoPreview := '';
@@ -4472,6 +4627,8 @@ begin
   FTake.CaminhoPreview := Caminho;
   FTake.TituloPreview := Titulo;
   FTake.IdPreview := CurId;
+  if FPlayPreviewPendenteId <> CurId then
+    FPlayPreviewPendenteId := 0;
   FTake.RecNoPreview := dmDados.qrMaterias.RecNo;
 
   FMarkInPreview := 0;
@@ -4513,6 +4670,9 @@ begin
     lblInfoItem.Caption := Titulo + ' (' + ExtractFileName(Caminho) + ')';
 
   Valido := ValidarArquivoMidia(Caminho, MsgErro);
+  if (not Valido) and HandleAllocated and EhCaminhoRede(Caminho) then
+    { Estava inacessivel na ultima tentativa: tenta de novo em background (NAS pode ter voltado) }
+    NetMediaCache.SolicitarPrefetch(Caminho, True, Handle, WM_MATERIA_NETCACHE_READY, Tipo = 'IMAGEM');
 
   if Tipo = 'IMAGEM' then
   begin
@@ -4814,6 +4974,11 @@ begin
     NetStTmp := ncsNone;
     NetPctTmp := 0;
     NetMediaCache.ObterProgresso(Caminho, NetStTmp, NetPctTmp);
+    if NetMediaCache.RemotoInacessivel(Caminho) then
+    begin
+      AvisoOperador('TAKE CANCELADO: "' + Titulo + '" inacess'#237'vel na rede.');
+      Exit;
+    end;
     if NetStTmp <> ncsFailed then
     begin
       AvisoOperador(Format('"%s" ainda esta copiando da rede (%d%%). Aguarde e tente de novo.', [Titulo, NetPctTmp]));
@@ -5684,6 +5849,7 @@ end;
 procedure TFormMaterias.tbTBarChange(Sender: TObject);
 var
   PosPercent, VolOut, VolIn, VolMat, IdxCache: Integer;
+  NetPct: Integer;
   UsarTelaoExterno, TinhaProgramAntes: Boolean;
   StartPosPrev: Double;
   Tipo, Caminho, CaminhoLocal, Titulo, UrlLive: string;
@@ -5691,6 +5857,27 @@ var
 begin
   if FTake.TBarAtualizando then Exit;
   PosPercent := tbTBar.Position;
+
+  { Mesma protecao do Cut/Fade: nao inicia transicao com video de rede ainda copiando }
+  if (PosPercent > 0) and (not FTake.TBarCapturado) and
+     (SameText(FTake.TipoPreview, 'VIDEO') or SameText(FTake.TipoPreview, 'AUDIO')) and
+     (not IsLiveSourceSpec(FTake.CaminhoPreview)) and
+     NetMediaCache.AguardandoCopiaRede(FTake.CaminhoPreview, NetPct) then
+  begin
+    if HandleAllocated then
+      NetMediaCache.SolicitarPrefetch(FTake.CaminhoPreview, True, Handle, WM_MATERIA_NETCACHE_READY, False);
+    FTake.TBarAtualizando := True;
+    try
+      tbTBar.Position := 0;
+    finally
+      FTake.TBarAtualizando := False;
+    end;
+    lblTBarTitulo.Caption := 'T-BAR 0%';
+    if pbTBarVertical <> nil then pbTBarVertical.Invalidate;
+    AvisoOperador(Format('T-BAR: "%s" ainda est'#225' copiando da rede (%d%%). Aguarde terminar.',
+      [FTake.TituloPreview, NetPct]));
+    Exit;
+  end;
   lblTBarTitulo.Caption := Format('T-BAR %d%%', [PosPercent]);
 
   if (PosPercent > 0) and (FormExibicao = nil) then
@@ -6791,6 +6978,7 @@ var
   StopPos: Double;
   StopPathLocal: string;
 begin
+  FPlayPreviewPendenteId := 0;
   if FMarkInPreview > 0 then
     StopPos := FMarkInPreview
   else
@@ -9629,7 +9817,7 @@ var
   PosSeg, DurSeg, EffEnd, RemSeg, RenderMs, Fps: Double;
   Ch, ActiveOvls, IdxProg, NetPct: Integer;
   DeveAutoAvancar: Boolean;
-  Motor, LocalPrev: string;
+  Motor: string;
   Prof: TInputProProfile;
   NetSt: TNetCacheState;
 begin
@@ -9656,6 +9844,13 @@ begin
   else
     lblTempoVideo.Caption := 'vMix GPU LIVE';
 
+  if FPreviewAtualizarPendente and (not FPreviewCarregando) then
+  begin
+    FPreviewAtualizarPendente := False;
+    if not FPreviewVideoAberto then
+      AtualizarPreviewItem;
+  end;
+
   if FPreviewVideoAberto and (not FDraggingScrubPrev) then
   begin
     AtualizarEstadoPreview;
@@ -9674,9 +9869,16 @@ begin
         else
           lblTimePreview.Caption := 'SINCRONIZANDO REDE -> CACHE LOCAL...';
       end
-      else if (NetSt = ncsReady) and (not FSuprimirAutoLoadPreviewVideo) and
-              NetMediaCache.TentarObterLocalPronto(FTake.CaminhoPreview, LocalPrev) then
-        CarregarPreviewVideoPausado(LocalPrev, FPosSegPreview);
+      else if NetSt = ncsFailed then
+      begin
+        FPlayPreviewPendenteId := 0;
+        if NetMediaCache.RemotoInacessivel(FTake.CaminhoPreview) then
+          lblTimePreview.Caption := 'ARQUIVO INACESS'#205'VEL NA REDE'
+        else
+          lblTimePreview.Caption := 'SEM C'#211'PIA LOCAL (PLAY TOCA DA REDE)';
+      end
+      else if NetSt = ncsReady then
+        AbrirPreviewSeCacheProntoRede;
     end;
   end;
 
@@ -9884,14 +10086,15 @@ end;
 procedure TFormMaterias.btnHealthCheckClick(Sender: TObject);
 var
   I, MissingCnt, RelinkedCnt: Integer;
-  DirBusca, Cand: string;
+  DirBusca, Cand, MsgErro: string;
 begin
   MissingCnt := 0;
   for I := 0 to High(FListaCache) do
   begin
     FListaCache[I].ArquivoOk := (FListaCache[I].Caminho <> '') and
       (IsLiveSourceSpec(FListaCache[I].Caminho) or
-       ArquivoExisteFast(NetMediaCache.ResolverCaminhoEfetivoRapido(FListaCache[I].Caminho)));
+       NetMediaCache.ValidarArquivoMidiaFast(
+         NetMediaCache.ResolverCaminhoEfetivoRapido(FListaCache[I].Caminho), MsgErro, True));
     if not FListaCache[I].ArquivoOk then
       Inc(MissingCnt);
   end;

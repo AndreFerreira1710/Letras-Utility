@@ -597,6 +597,7 @@ type
     FMFCallback: IMFPMediaPlayerCallback;
     FUsandoMF: Boolean;
     FMFItemReady: Boolean;
+    FCargaGen: Cardinal; { muda a cada Fechar: detecta carga substituida por outra }
     FMFError: Boolean;
     FMFStateEvent: THandle;
     FPendingPlay: Boolean;
@@ -776,6 +777,63 @@ var
   G_MFShutdown: TMFShutdownProc = nil;
   G_MFCreateAttributes: TMFCreateAttributesProc = nil;
   G_MFPlatTentado: Boolean = False;
+
+{ Entrega so o que o Media Foundation / EVR precisa para abrir o video (janelas internas deles,
+  pintura). Teclado, mouse, WM_TIMER e comandos do proprio programa ficam na fila ate a carga
+  terminar. Antes tudo era despachado aqui dentro: o timer da tela (250ms) via o Preview "ainda
+  fechado" e mandava abrir o MESMO video de novo por cima da carga em andamento, em cascata -
+  com video de rede o programa travava ou dava Access Violation.
+  Retorna False se o programa esta encerrando. }
+function BombearMensagensDeCarga: Boolean;
+const
+  FAIXAS: array[0..4, 0..1] of UINT = (
+    ($0000, $009F),   { janela / WM_PAINT }
+    ($00AE, $00FE),   { pula mouse nao-cliente e WM_INPUT }
+    ($010A, $0111),   { pula teclado, WM_SYSCOMMAND e WM_TIMER }
+    ($0114, $01FF),
+    ($0258, $FFFF));  { pula mouse, drop de arquivos e touch }
+var
+  I, N: Integer;
+  Msg: TMsg;
+  Adiadas: array of TMsg;
+begin
+  Result := True;
+  N := 0;
+  SetLength(Adiadas, 0);
+  for I := Low(FAIXAS) to High(FAIXAS) do
+  begin
+    while PeekMessage(Msg, 0, FAIXAS[I, 0], FAIXAS[I, 1], PM_REMOVE) do
+    begin
+      if Msg.message = WM_QUIT then
+      begin
+        PostQuitMessage(Msg.wParam);
+        Result := False;
+        Break;
+      end;
+      if ((Msg.message = WM_HOTKEY) or (Msg.message >= WM_USER)) and
+         ((Msg.hwnd = 0) or (FindControl(Msg.hwnd) <> nil)) then
+      begin
+        SetLength(Adiadas, N + 1);
+        Adiadas[N] := Msg;
+        Inc(N);
+      end
+      else
+      begin
+        TranslateMessage(Msg);
+        DispatchMessage(Msg);
+      end;
+    end;
+    if not Result then Break;
+  end;
+  { Devolve na mesma ordem para serem tratadas depois da carga }
+  for I := 0 to N - 1 do
+  begin
+    if Adiadas[I].hwnd <> 0 then
+      PostMessage(Adiadas[I].hwnd, Adiadas[I].message, Adiadas[I].wParam, Adiadas[I].lParam)
+    else
+      PostThreadMessage(GetCurrentThreadId, Adiadas[I].message, Adiadas[I].wParam, Adiadas[I].lParam);
+  end;
+end;
 
 function GarantirMFPlayDLL: Boolean;
 begin
@@ -1035,6 +1093,7 @@ end;
 
 procedure TDirectShowPlayer.Fechar;
 begin
+  FCargaGen := (FCargaGen + 1) and $7FFFFFFF;
   if FMediaEngine <> nil then
   begin
     try
@@ -1111,11 +1170,7 @@ begin
         Result := True;
         Exit;
       end;
-      while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) do
-      begin
-        TranslateMessage(Msg);
-        DispatchMessage(Msg);
-      end;
+      if not BombearMensagensDeCarga then Exit;
     end
     else
     begin
@@ -1268,9 +1323,10 @@ var
   HR: HResult;
   PV: TPropVariant;
   IsNetPath: Boolean;
-  WaitMs: Cardinal;
+  WaitMs, Gen: Cardinal;
 begin
   Result := False;
+  Gen := FCargaGen;
   if (AParentHwnd = 0) or (not IsWindow(AParentHwnd)) then
     Exit;
   if not GarantirMFPlayDLL then Exit;
@@ -1328,6 +1384,10 @@ begin
 
     { Aguarda pelo evento de topologia pronta sem travar fila de mensagens }
     EsperarEventoCOMSeguro(FMFStateEvent, WaitMs, True);
+
+    { Outra carga/fechamento aconteceu durante a espera: esta aqui nao vale mais }
+    if (FCargaGen <> Gen) or (FMFPlayer = nil) then
+      Exit;
 
     if FMFError then
     begin
@@ -1971,9 +2031,11 @@ function TDirectShowPlayer.CarregarArquivo(const ACaminho: string; AParentHwnd: 
 var
   Rct: TRect;
   Efetivo: string;
+  Gen: Cardinal;
 begin
   Result := False;
   Fechar;
+  Gen := FCargaGen;
 
   Efetivo := NetMediaCache.ResolverCaminhoEfetivoRapido(ACaminho);
   if (Efetivo = '') or (not ArquivoExisteFast(Efetivo)) then Exit;
@@ -1991,14 +2053,14 @@ begin
   if FBackendPreferido = vpbDirectShowEVR then
   begin
     Result := TentarCarregarDirectShowEVR(Efetivo, AParentHwnd);
-    if not Result then
+    if (not Result) and (FCargaGen = Gen) then
       Result := TentarCarregarMediaFoundation(Efetivo, AParentHwnd);
   end
   else
   begin
     { Padrao vMix GPU: Media Foundation DXVA2/EVR primario + DirectShow EVR fallback }
     Result := TentarCarregarMediaFoundation(Efetivo, AParentHwnd);
-    if not Result then
+    if (not Result) and (FCargaGen = Gen) then
       Result := TentarCarregarDirectShowEVR(Efetivo, AParentHwnd);
   end;
 end;
@@ -2008,8 +2070,7 @@ function TDirectShowPlayer.CarregarArquivoPausado(const ACaminho: string; AParen
 var
   OrigMute: Boolean;
   OrigVol: Integer;
-  StartTick: Cardinal;
-  Msg: TMsg;
+  StartTick, Gen: Cardinal;
   TargetPos: Double;
   MFState: DWORD;
   DSState: OAFilterState;
@@ -2022,6 +2083,7 @@ begin
 
   if not CarregarArquivo(ACaminho, AParentHwnd) then Exit;
   Result := True;
+  Gen := FCargaGen;
 
   try
     TargetPos := AStartSeg;
@@ -2039,10 +2101,10 @@ begin
       StartTick := GetTickCount;
       while (not FMFItemReady) and (not FMFError) and ((GetTickCount - StartTick) < 450) do
       begin
-        while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) do
+        if (not BombearMensagensDeCarga) or (FCargaGen <> Gen) then
         begin
-          TranslateMessage(Msg);
-          DispatchMessage(Msg);
+          Result := False;
+          Exit;
         end;
         if FMFItemReady or FMFError then Break;
         Sleep(5);
@@ -2069,10 +2131,10 @@ begin
       StartTick := GetTickCount;
       while (GetTickCount - StartTick) < 65 do
       begin
-        while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) do
+        if (not BombearMensagensDeCarga) or (FCargaGen <> Gen) then
         begin
-          TranslateMessage(Msg);
-          DispatchMessage(Msg);
+          Result := False;
+          Exit;
         end;
         Sleep(5);
       end;
@@ -2081,10 +2143,10 @@ begin
       StartTick := GetTickCount;
       while (GetTickCount - StartTick) < 90 do
       begin
-        while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) do
+        if (not BombearMensagensDeCarga) or (FCargaGen <> Gen) then
         begin
-          TranslateMessage(Msg);
-          DispatchMessage(Msg);
+          Result := False;
+          Exit;
         end;
         MFState := 0;
         if Succeeded(FMFPlayer.GetState(MFState)) and (MFState = MFP_MEDIAPLAYER_STATE_PAUSED) then
@@ -2097,10 +2159,10 @@ begin
       StartTick := GetTickCount;
       while FSeekPendingMF and ((GetTickCount - StartTick) < 100) do
       begin
-        while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) do
+        if (not BombearMensagensDeCarga) or (FCargaGen <> Gen) then
         begin
-          TranslateMessage(Msg);
-          DispatchMessage(Msg);
+          Result := False;
+          Exit;
         end;
         Sleep(5);
       end;

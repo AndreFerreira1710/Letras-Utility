@@ -301,7 +301,7 @@ end;
 
 function NormalizarCaminhoDropParaBanco(const AWPath: WideString; out ACaminhoAnsi: string): Boolean;
 var
-  CandAnsi: string;
+  CandAnsi, MsgErro: string;
   ShortBuf: array[0..1023] of WideChar;
   ShortLen: DWORD;
 begin
@@ -331,7 +331,8 @@ begin
     end;
   end;
 
-  if (CandAnsi <> '') and (Length(CandAnsi) <= 300) and ArquivoExisteFast(CandAnsi) then
+  if (CandAnsi <> '') and (Length(CandAnsi) <= 300) and
+     NetMediaCache.ValidarArquivoMidiaFast(CandAnsi, MsgErro, True) then
   begin
     ACaminhoAnsi := CandAnsi;
     Result := True;
