@@ -78,6 +78,9 @@ var
   G_CaminhoHinos: string;
   G_CaminhoDestaques: string;
   G_MonitorPadrao: Integer;
+  { Computador adicional: usa o banco de outro computador, mas as pastas e o
+    telao sao os deste, lidos so do LetrasConfig.ini ([PATHS] SomenteEsteComputador=1) }
+  G_PastasDesteComputador: Boolean;
   G_ServidorFB: string;
   G_BancoFB: string;
   G_UsuarioFB: string;
@@ -150,6 +153,7 @@ begin
 
     G_CaminhoHinos     := Ini.ReadString('PATHS', 'Hinos', AppDir + 'HINOS');
     G_CaminhoDestaques := Ini.ReadString('PATHS', 'Destaques', AppDir + 'DESTAQUES');
+    G_PastasDesteComputador := Ini.ReadInteger('PATHS', 'SomenteEsteComputador', 0) = 1;
     G_MonitorPadrao    := Ini.ReadInteger('PROJECTION', 'DefaultMonitor', 0);
     G_TamFontDestaques := Trim(Ini.ReadString('FONT', 'Tamanho Fonte Destaques', '11'));
     if (G_TamFontDestaques = '') or (StrToIntDef(G_TamFontDestaques, 0) <= 0) then
@@ -185,10 +189,10 @@ begin
   if not ((Length(G_BancoFB) >= 2) and (G_BancoFB[2] = ':')) then
     G_BancoFB := ExpandFileName(AppDir + G_BancoFB);
 
-  if not ((Length(G_CaminhoHinos) >= 2) and (G_CaminhoHinos[2] = ':')) then
+  if not ((Length(G_CaminhoHinos) >= 2) and ((G_CaminhoHinos[2] = ':') or (Copy(G_CaminhoHinos, 1, 2) = '\\'))) then
     G_CaminhoHinos := ExpandFileName(AppDir + G_CaminhoHinos);
 
-  if not ((Length(G_CaminhoDestaques) >= 2) and (G_CaminhoDestaques[2] = ':')) then
+  if not ((Length(G_CaminhoDestaques) >= 2) and ((G_CaminhoDestaques[2] = ':') or (Copy(G_CaminhoDestaques, 1, 2) = '\\'))) then
     G_CaminhoDestaques := ExpandFileName(AppDir + G_CaminhoDestaques);
 
   CarregarConfigVMixIni;
@@ -308,16 +312,19 @@ begin
     qrConfig.Open;
     if not qrConfig.IsEmpty then
     begin
-      if Trim(qrConfig.FieldByName('CAMINHO_HINOS').AsString) <> '' then
-        G_CaminhoHinos := qrConfig.FieldByName('CAMINHO_HINOS').AsString;
-      if Trim(qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString) <> '' then
-        G_CaminhoDestaques := qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString;
+      if not G_PastasDesteComputador then
+      begin
+        if Trim(qrConfig.FieldByName('CAMINHO_HINOS').AsString) <> '' then
+          G_CaminhoHinos := qrConfig.FieldByName('CAMINHO_HINOS').AsString;
+        if Trim(qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString) <> '' then
+          G_CaminhoDestaques := qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString;
+        G_MonitorPadrao := qrConfig.FieldByName('MONITOR_PADRAO').AsInteger;
+      end;
       // Caminhos relativos sao resolvidos a partir da pasta do executavel
       if not ((Length(G_CaminhoHinos) >= 2) and ((G_CaminhoHinos[2] = ':') or (G_CaminhoHinos[1] = '\'))) then
         G_CaminhoHinos := ExpandFileName(ExtractFilePath(ParamStr(0)) + G_CaminhoHinos);
       if not ((Length(G_CaminhoDestaques) >= 2) and ((G_CaminhoDestaques[2] = ':') or (G_CaminhoDestaques[1] = '\'))) then
         G_CaminhoDestaques := ExpandFileName(ExtractFilePath(ParamStr(0)) + G_CaminhoDestaques);
-      G_MonitorPadrao := qrConfig.FieldByName('MONITOR_PADRAO').AsInteger;
 
       if qrConfig.FindField('TAM_FONT_DESTAQUES') <> nil then
       begin
@@ -367,9 +374,14 @@ begin
       else
         qrConfig.Edit;
 
-      qrConfig.FieldByName('CAMINHO_HINOS').AsString := G_CaminhoHinos;
-      qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString := G_CaminhoDestaques;
-      qrConfig.FieldByName('MONITOR_PADRAO').AsInteger := G_MonitorPadrao;
+      { No computador adicional estes tres ficam so no .ini: gravar no banco
+        trocaria a pasta e o telao do computador principal }
+      if not G_PastasDesteComputador then
+      begin
+        qrConfig.FieldByName('CAMINHO_HINOS').AsString := G_CaminhoHinos;
+        qrConfig.FieldByName('CAMINHO_DESTAQUES').AsString := G_CaminhoDestaques;
+        qrConfig.FieldByName('MONITOR_PADRAO').AsInteger := G_MonitorPadrao;
+      end;
       qrConfig.FieldByName('TAM_FONT_DESTAQUES').AsString := G_TamFontDestaques;
       qrConfig.Post;
       IB_Transaction1.CommitRetaining;
@@ -1366,6 +1378,9 @@ begin
         Inc(AQtdDel);
       end;
 
+      { O computador adicional so acrescenta e atualiza: um hino que falta na pasta
+        dele continua existindo no computador principal, entao nao sai do banco }
+      if not G_PastasDesteComputador then
       for I := 0 to High(Snaps) do
       begin
         if not Snaps[I].Seen then
@@ -1446,6 +1461,9 @@ function TdmDados.ExtratorLetraDesatualizado: Boolean;
 var
   Ini: TIniFile;
 begin
+  { No computador adicional as letras ja vem prontas do banco: quem regrava e o principal }
+  Result := False;
+  if G_PastasDesteComputador then Exit;
   Ini := TIniFile.Create(FIniFileName);
   try
     Result := Ini.ReadInteger('HINOS', 'ExtratorLetraVersao', 1) < HINO_EXTRATOR_LETRA_VERSAO;

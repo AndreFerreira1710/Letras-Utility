@@ -4,10 +4,11 @@ INSTALACAO - LETRAS UTILITY
 CONTEUDO
   INSTALAR.bat    -> Instala tudo automaticamente (execute como Administrador)
   Firebird\       -> Firebird 2.5 (servidor de banco de dados, 64 bits)
-  LetrasUtility\  -> Sistema completo pronto para uso (Versao 1.1.8 - Release 023):
-                     - LetrasUtility.exe (executavel principal compilado em v1.1.8)
+  LetrasUtility\  -> Sistema completo pronto para uso (Versao 1.2.4 - Release 028):
+                     - LetrasUtility.exe (executavel principal compilado em v1.2.4)
                      - LetrasImgLoader.exe (abertura instantanea de imagens via IPC)
-                     - DATA\LETRAS.FDB (banco limpo na Release 23 com Biblia ARC completa,
+                     - DATA\LETRAS.FDB (banco limpo, que o programa leva sozinho para a
+                       Release 28 na primeira abertura, com Biblia ARC completa,
                        acervo WMB, snippets de cultos, perfis de stream/audio/titulos,
                        horarios de cultos e operadores padrao)
                      - DATA\wmb_index.db e DATA\mensagens_wmb_completo.json (indice FTS5 WMB)
@@ -21,11 +22,12 @@ CONTEUDO
                      - Manuais: MANUAL_DO_SISTEMA_LETRAS_UTILITY.pdf,
                        MANUAL_CONFIGURACAO_IA_LETRAS_UTILITY.pdf e
                        Letras_Utility_v1.1.8_Melhorias_Interativo.html
-                     - FONTS\, HINOS_IMPRESSOS\, logos, INIs (LetrasConfig.ini,
+                     - ASSETS\ (editor do cadastro de destaques), FONTS\,
+                       HINOS_IMPRESSOS\, logos, INIs (LetrasConfig.ini,
                        EstilosHino.ini, EstilosBiblia.ini) e pastas vazias
                        (HINOS, DESTAQUES, MOBILE_UPLOADS, RECORDINGS, REPLAY, DATA\BACKUPS)
 
-RECURSOS INCLUIDOS (Versao 1.1.8 - Release 023)
+RECURSOS INCLUIDOS (Versao 1.2.4 - Release 028)
   - Biblia Sagrada ARC: 66 livros e 31.106 versiculos com suporte multiversao
   - Acervo Completo William M. Branham: 415 mensagens e 91.165 paragrafos +
     Busca Hibrida SQLite FTS5 / Gemini IA (inclui modo --local-only offline)
@@ -47,7 +49,18 @@ RECURSOS INCLUIDOS (Versao 1.1.8 - Release 023)
     controle remoto ao vivo do Telao e Estudio
   - Backup automatico via gbak.exe e Crash Recovery (LetrasRecovery.ini)
 
-COMO INSTALAR NO OUTRO COMPUTADOR
+INSTALADOR EM UM ARQUIVO SO (o jeito mais simples)
+  - O arquivo _RELEASES\Instalador_LetrasUtility_v1.2.4.exe leva o sistema, o banco
+    limpo e o Firebird. Copie so ele para o outro computador e abra.
+  - Computador novo: as telas perguntam as pastas, o monitor do telao, a senha dos
+    usuarios admin e estudio, o acesso pela rede e os recursos extras (Python,
+    Node.js e FFmpeg, que sao baixados da internet se forem marcados).
+  - Computador que ja tem o sistema: guarda uma copia do banco e troca so o programa.
+  - Computador adicional: usa pela rede o banco do computador principal.
+  - A chave do Gemini nao vai no arquivo: e digitada na tela Recursos extras.
+  - Para gerar de novo: build_release.ps1 -Instalador
+
+COMO INSTALAR NO OUTRO COMPUTADOR COM ESTA PASTA
   1. Copie esta pasta INSTALACAO inteira para o outro computador (pen drive ou rede)
      ou descompacte LetrasUtility.rar mantendo a estrutura de pastas.
   2. Clique com o botao direito em INSTALAR.bat > Executar como administrador.
@@ -88,6 +101,10 @@ REQUISITOS NO OUTRO PC (nao inclusos)
   - VLC Media Player (C:\Program Files\VideoLAN\VLC) -> opcional para midia legada
 
 NOTAS
+  - Se o outro PC ja tem o sistema em C:\LetrasUtility, o INSTALAR.bat avisa e para
+    sem alterar nada, para nao trocar o banco dele pelo banco limpo. Para atualizar,
+    abra o instalador em um arquivo so, ou feche o programa e extraia o pacote
+    LetrasUtility_v..._Delta.zip por cima da pasta.
   - Os hinos (.pptx) e o indice deles NAO acompanham a instalacao: cada PC
     define a sua pasta de hinos.
   - Se o Firebird 2.5 ja estiver instalado no outro PC, pule a etapa dele.

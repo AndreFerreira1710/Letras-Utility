@@ -57,3 +57,6 @@ LetrasRecovery.ini
 # Node / Mobile server dependencies & secrets
 node_modules/
 .env
+
+# Recursos do instalador, gerados por build_release.ps1 -Instalador
+INSTALADOR/Recursos.res

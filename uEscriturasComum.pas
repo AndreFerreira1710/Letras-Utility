@@ -23,6 +23,31 @@ type
     Versiculo: Integer;
     Referencia: string;
     Texto: string;
+    function Copia: TItemBuscaBiblia;
+  end;
+
+  { Uma palavra digitada na busca, ou a frase inteira. E a regra do motor das Mensagens
+    (_termo_digitado, em gemini_wmb_search.py): mudou la, mude aqui.
+    - A palavra vale no comeco das palavras; com ate 3 letras, e os numeros, so inteira ou no
+      plural. Na frase, todas inteiras e na mesma ordem.
+    - Letra digitada com acento tem de estar igual ou com crase, que os textos trazem por engano
+      no lugar dos outros acentos; digitada sem acento, vale em qualquer forma.
+    - APedaco: segunda tentativa, quando nada foi achado. A palavra vale no meio das outras,
+      e a frase pode parar no meio da ultima. }
+  TTermoBusca = class
+  private
+    FPalavras: string;    { como em SoPalavras, sem os espacos das pontas }
+    FAcentos: string;     { as letras digitadas com acento, nas mesmas posicoes; '?' nas outras }
+    FSequencia: Boolean;  { frase, ou mais de uma palavra }
+    FComeco: Boolean;     { basta o comeco da palavra }
+    FPlural: Boolean;     { inteira ou no plural }
+    function Posicao(const ATexto: string; AInicio: Integer; APedaco: Boolean): Integer;
+  public
+    constructor Create(const ADigitado: string; AFrase: Boolean);
+    { ATexto vem de SoPalavras }
+    function EstaEm(const ATexto: string; APedaco: Boolean): Boolean;
+    function TemAcento(APedaco: Boolean): Boolean;
+    function ComMesmoAcento(const ATextoOriginal: string; APedaco: Boolean): Boolean;
   end;
   { Estrutura em memoria para o Catalogo das 415 Mensagens de W. M. Branham }
   TItemCatMensagem = class
@@ -83,6 +108,16 @@ procedure ExtrairPalavrasBusca(const ATermo: string; AList: TStringList;
   ARemoverComuns: Boolean = True);
 function TextoCasaComBusca(const ATextoSemAcento: string;
   APalavras: TStringList; AModo: Integer; const AFraseSemAcento: string): Boolean;
+{ So as palavras do texto, em maiusculas e com um espaco de cada lado: ' HAJA LUZ '. As formas
+  com e sem acento tem as letras nas mesmas posicoes. }
+function SoPalavras(const ATexto: string; AComAcento: Boolean = False): string;
+{ Onde a palavra aparece no texto (os dois sem acento e em maiusculas), pela regra da busca:
+  no comeco de uma palavra; com ate 3 letras, so inteira ou no plural.
+  Com ANoMeio, em qualquer lugar. }
+function PosPalavra(const APalavra, ATexto: string; AInicio: Integer;
+  ANoMeio: Boolean = False): Integer;
+{ Em quantas linhas o texto cabe na largura dada, com quebra so nos espacos }
+function ContarLinhas(ACanvas: TCanvas; const ATexto: string; ALargura: Integer): Integer;
 procedure DesenharTextoComDestaque(ACanvas: TCanvas; const ARect: TRect;
   const ATexto: string; APalavrasDestaque: TStringList;
   ACorTexto: TColor; AFonteTam: Integer);
@@ -95,7 +130,7 @@ function TentarInterpretarReferencia(const ATexto: string;
 implementation
 
 uses
-  IB_Components, IB_Access, udmDados, uTextoUtils, uWebButton;
+  StrUtils, IB_Components, IB_Access, udmDados, uTextoUtils, uWebButton;
 
 procedure LimparListaObjetos(ALista: TList);
 
@@ -240,6 +275,198 @@ begin
 
 end;
 
+function TItemBuscaBiblia.Copia: TItemBuscaBiblia;
+begin
+  Result := TItemBuscaBiblia.Create;
+  Result.IDVersiculo := IDVersiculo;
+  Result.IDLivro := IDLivro;
+  Result.NomeLivro := NomeLivro;
+  Result.Abreviacao := Abreviacao;
+  Result.Testamento := Testamento;
+  Result.Capitulo := Capitulo;
+  Result.Versiculo := Versiculo;
+  Result.Referencia := Referencia;
+  Result.Texto := Texto;
+end;
+
+function SoPalavras(const ATexto: string; AComAcento: Boolean): string;
+var
+  SemAcento, Letras: string;
+  I, N: Integer;
+begin
+  SemAcento := UpperCase(uTextoUtils.RemoverAcentos(ATexto));
+  if AComAcento then
+    Letras := AnsiUpperCase(ATexto)
+  else
+    Letras := SemAcento;
+  SetLength(Result, Length(ATexto) + 2);
+  Result[1] := ' ';
+  N := 1;
+  for I := 1 to Length(SemAcento) do
+    if SemAcento[I] in ['A'..'Z', '0'..'9'] then
+    begin
+      Inc(N);
+      Result[N] := Letras[I];
+    end
+    else if Result[N] <> ' ' then
+    begin
+      Inc(N);
+      Result[N] := ' ';
+    end;
+  if Result[N] <> ' ' then
+  begin
+    Inc(N);
+    Result[N] := ' ';
+  end;
+  SetLength(Result, N);
+end;
+
+constructor TTermoBusca.Create(const ADigitado: string; AFrase: Boolean);
+var
+  I: Integer;
+  Numero: Boolean;
+begin
+  FPalavras := Trim(SoPalavras(ADigitado));
+  FSequencia := AFrase or (Pos(' ', FPalavras) > 0);
+  FAcentos := Trim(SoPalavras(ADigitado, True));
+  Numero := True;
+  for I := 1 to Length(FPalavras) do
+  begin
+    Numero := Numero and (FPalavras[I] in ['0'..'9']);
+    if FAcentos[I] = FPalavras[I] then
+      FAcentos[I] := '?';
+  end;
+  FPlural := (not FSequencia) and (not Numero) and (Length(FPalavras) <= 3);
+  FComeco := (not FSequencia) and (not Numero) and (Length(FPalavras) > 3);
+end;
+
+{ Posicao da primeira letra do termo na proxima vez em que ele aparece, ou 0 }
+function TTermoBusca.Posicao(const ATexto: string; AInicio: Integer; APedaco: Boolean): Integer;
+var
+  Procurado: string;
+  Fim: Integer;
+begin
+  Result := 0;
+  if FPalavras = '' then Exit;
+  if APedaco and (not FSequencia) then
+  begin
+    Result := PosEx(FPalavras, ATexto, AInicio);
+    Exit;
+  end;
+  Procurado := ' ' + FPalavras;
+  Result := PosEx(Procurado, ATexto, AInicio);
+  while Result > 0 do
+  begin
+    Fim := Result + Length(Procurado);
+    if APedaco or FComeco or (ATexto[Fim] = ' ') or
+       (FPlural and ((Copy(ATexto, Fim, 2) = 'S ') or (Copy(ATexto, Fim, 3) = 'ES '))) then
+    begin
+      Inc(Result);
+      Exit;
+    end;
+    Result := PosEx(Procurado, ATexto, Result + 1);
+  end;
+end;
+
+function TTermoBusca.EstaEm(const ATexto: string; APedaco: Boolean): Boolean;
+begin
+  Result := Posicao(ATexto, 1, APedaco) > 0;
+end;
+
+{ Na frase pela metade o acento nao conta }
+function TTermoBusca.TemAcento(APedaco: Boolean): Boolean;
+begin
+  Result := (FAcentos <> StringOfChar('?', Length(FAcentos))) and not (APedaco and FSequencia);
+end;
+
+function TTermoBusca.ComMesmoAcento(const ATextoOriginal: string; APedaco: Boolean): Boolean;
+var
+  Texto, Escrito: string;
+  P, I: Integer;
+
+  function Aceita(ADigitada, AEscrita: Char): Boolean;
+  const
+    CRASES = [#192, #200, #204, #210, #217];  { o agudo e o caractere seguinte }
+  begin
+    Result := (ADigitada = '?') or (AEscrita = ADigitada) or (AEscrita in CRASES) or
+      ((ADigitada in CRASES) and (AEscrita = Succ(ADigitada)));
+  end;
+
+begin
+  Result := False;
+  Texto := SoPalavras(ATextoOriginal);
+  Escrito := SoPalavras(ATextoOriginal, True);
+  P := Posicao(Texto, 1, APedaco);
+  while (P > 0) and (not Result) do
+  begin
+    Result := True;
+    for I := 1 to Length(FAcentos) do
+      Result := Result and Aceita(FAcentos[I], Escrito[P + I - 1]);
+    P := Posicao(Texto, P + 1, APedaco);
+  end;
+end;
+
+function PosPalavra(const APalavra, ATexto: string; AInicio: Integer;
+  ANoMeio: Boolean): Integer;
+
+  function Letra(AIndice: Integer): Boolean;
+  begin
+    Result := (AIndice >= 1) and (AIndice <= Length(ATexto)) and
+      (ATexto[AIndice] in ['A'..'Z', '0'..'9']);
+  end;
+
+var
+  Fim: Integer;
+begin
+  Result := 0;
+  if APalavra = '' then Exit;
+  Result := PosEx(APalavra, ATexto, AInicio);
+  while (Result > 0) and (not ANoMeio) do
+  begin
+    if not Letra(Result - 1) then
+    begin
+      if Length(APalavra) > 3 then Exit;
+      Fim := Result + Length(APalavra);
+      if Copy(ATexto, Fim, 2) = 'ES' then
+        Inc(Fim, 2)
+      else if Copy(ATexto, Fim, 1) = 'S' then
+        Inc(Fim);
+      if not Letra(Fim) then Exit;
+    end;
+    Result := PosEx(APalavra, ATexto, Result + 1);
+  end;
+end;
+
+{ Uma chamada so ao Windows: o DrawText com DT_CALCRECT leva uns 2 ms por paragrafo, e a
+  lista de resultados chega a 600 }
+function ContarLinhas(ACanvas: TCanvas; const ATexto: string; ALargura: Integer): Integer;
+var
+  Ate: array of Integer;  { largura do inicio do texto ate cada letra }
+  Tam: TSize;
+  I, XLinha, XPalavra: Integer;
+begin
+  Result := 1;
+  if ATexto = '' then Exit;
+  SetLength(Ate, Length(ATexto) + 1);
+  Ate[0] := 0;
+  GetTextExtentExPoint(ACanvas.Handle, PChar(ATexto), Length(ATexto), 0, nil, @Ate[1], Tam);
+  XLinha := 0;
+  I := 1;
+  while I <= Length(ATexto) do
+  begin
+    XPalavra := Ate[I - 1];
+    while (I <= Length(ATexto)) and (ATexto[I] <> ' ') do
+      Inc(I);
+    if (Ate[I - 1] - XLinha > ALargura) and (XPalavra > XLinha) then
+    begin
+      Inc(Result);
+      XLinha := XPalavra;
+    end;
+    while (I <= Length(ATexto)) and (ATexto[I] = ' ') do
+      Inc(I);
+  end;
+end;
+
 procedure DesenharTextoComDestaque(ACanvas: TCanvas; const ARect: TRect;
 
   const ATexto: string; APalavrasDestaque: TStringList;
@@ -252,7 +479,7 @@ var
 
   I, J, CurX, CurY, LineH, W, SpaceW: Integer;
 
-  Token, TokenNorm, PalNorm, S: string;
+  Token, TokenNorm, TextoNorm, PalNorm, S: string;
 
   Destacar: Boolean;
 
@@ -305,6 +532,8 @@ begin
     if Length(S) > 360 then
 
       S := Copy(S, 1, 357) + '...';
+
+    TextoNorm := UpperCase(uTextoUtils.RemoverAcentos(S));
 
 
 
@@ -368,7 +597,9 @@ begin
 
         PalNorm := UpperCase(uTextoUtils.RemoverAcentos(APalavrasDestaque[J]));
 
-        if (PalNorm <> '') and (Pos(PalNorm, TokenNorm) > 0) then
+        { no meio de outra palavra, so se o trecho nao tiver a palavra propriamente dita }
+
+        if PosPalavra(PalNorm, TokenNorm, 1, PosPalavra(PalNorm, TextoNorm, 1) = 0) > 0 then
 
         begin
 
