@@ -7,9 +7,9 @@ uses
 
 const
   // Versao atual do sistema / executavel
-  VERSAO_SISTEMA_ATUAL  = '1.2.3';
+  VERSAO_SISTEMA_ATUAL  = '1.2.4';
   // Codigo numerico sequencial da ultima release implementada no codigo-fonte
-  ULTIMA_RELEASE_CODIGO = 27;
+  ULTIMA_RELEASE_CODIGO = 28;
 
 { Execucao de comandos SQL no banco de dados }
 function ExecutarComandoSQL(const ASQL: string; out AErro: string): Boolean; overload;
@@ -65,7 +65,7 @@ procedure ResetarCacheReleases;
 implementation
 
 uses
-  udmDados, IB_Components, IB_Access;
+  udmDados, IB_Components, IB_Access, uCorrecoesBiblia;
 
 var
   G_UltimaBancoVerificado: string = '';
@@ -2092,6 +2092,35 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 027 concluida com sucesso.'#13#10;
 end;
 
+{ Release 28: Correcoes de digitacao no texto da Biblia (lista em uCorrecoesBiblia) }
+function AplicarRelease_028(var ALog: string; out AErro: string): Boolean;
+var
+  Trechos: Integer;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) +
+    ' - Aplicando Release 028: Correcoes de digitacao no texto da Biblia.'#13#10;
+
+  if TabelaExiste('BIBLIA_VERSICULOS') then
+  begin
+    if not CorrigirTextoBiblia(dmDados.cnMestre, Trechos, AErro) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Trechos corrigidos: ' + IntToStr(Trechos) + #13#10;
+  end;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 028 concluida com sucesso.'#13#10;
+end;
+
 
 { ----------------------------------------------------------------------------
   Rotina orquestradora: executa todas as releases pendentes em sequencia
@@ -2733,6 +2762,27 @@ begin
       begin
         RegistrarRelease(27, '1.2.3', 'Medley de hinos dinamico (HINOS.SELECIONADO) e Pesquisa de Escrituras', LogRelease + ' ERRO: ' + Erro, 'ERRO');
         AMensagens := 'Falha na Release 027: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 28 ---
+    if (iReleaseBanco < 28) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_028(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(28, '1.2.4', 'Correcoes de digitacao no texto da Biblia', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(28, '1.2.4', 'Correcoes no texto da Biblia');
+        iReleaseBanco := 28;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(28, '1.2.4', 'Correcoes de digitacao no texto da Biblia', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 028: ' + Erro;
         Result := False;
         Exit;
       end;

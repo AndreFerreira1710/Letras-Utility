@@ -19,14 +19,17 @@ def build_index(json_path=None, db_path=None):
     print(f"[*] Fonte: {json_path}")
     print(f"[*] Destino: {db_path}")
 
-    # Remove banco antigo se existir
-    if os.path.exists(db_path):
+    # Monta em arquivo separado, que so vira o indice depois de pronto: fechar o programa no
+    # meio nao deixa um indice pela metade.
+    db_novo = db_path + ".novo"
+    if os.path.exists(db_novo):
         try:
-            os.remove(db_path)
-        except Exception as e:
-            print(f"[AVISO] Nao foi possivel remover banco existente: {e}")
+            os.remove(db_novo)
+        except OSError:
+            print("[AVISO] O indice ja esta sendo montado por outro processo.")
+            return False
 
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_novo)
     cur = conn.cursor()
 
     cur.execute("PRAGMA synchronous = OFF;")
@@ -99,9 +102,26 @@ def build_index(json_path=None, db_path=None):
         updated_at INTEGER
     );
     """)
+    # De qual acervo o indice nasceu: se o arquivo mudar, o motor remonta o indice
+    cur.execute("CREATE TABLE IF NOT EXISTS wmb_meta (chave TEXT PRIMARY KEY, valor TEXT);")
+    cur.execute("INSERT INTO wmb_meta VALUES ('acervo', ?)", (str(os.path.getsize(json_path)),))
     cur.execute("INSERT INTO wmb_fts(wmb_fts) VALUES('optimize');")
     conn.commit()
+
+    # Onde cada passagem biblica e citada nos sermoes. Se faltar, o motor cria na 1a pesquisa.
+    try:
+        import gemini_wmb_search
+        total_ref = gemini_wmb_search.criar_indice_referencias(conn)
+        print(f"[*] Citacoes biblicas indexadas: {total_ref}")
+    except Exception as e:
+        print(f"[AVISO] Indice de citacoes nao gerado agora: {e}")
     conn.close()
+    try:
+        os.replace(db_novo, db_path)
+    except OSError as e:
+        print(f"[ERRO] O indice atual esta em uso; feche o programa e tente de novo: {e}")
+        os.remove(db_novo)
+        return False
 
     t1 = time.time()
     db_size = os.path.getsize(db_path)

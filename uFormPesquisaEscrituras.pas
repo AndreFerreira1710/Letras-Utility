@@ -184,6 +184,9 @@ type
     FUltimoResumoIA: string;
     FBuscaIAEmAndamento: Boolean;
     FBuscaIAGeneration: Integer;
+    FTermoIA: string;        { pergunta que esta com a IA }
+    FSoNoMeio: Boolean;      { a ultima busca so achou pedacos de outras palavras }
+    FBiblia: TStringList;    { a Biblia toda: texto pronto para a busca e TItemBuscaBiblia }
     FJanelaIA: HWND;         { recebe a resposta da IA; nao muda ao virar janela solta }
     FTimerDica: TTimer;
     FDesacoplado: Boolean;
@@ -204,18 +207,26 @@ type
     procedure AtualizarDica;
     function DetectarModo(const ATermo: string): TModoPesquisa;
     procedure ExecutarPesquisa;
-    procedure LimparResultados;
+    procedure LimparResultados(AManterLeitor: Boolean = False);
     procedure FinalizarListaResultados;
     procedure PesquisarPalavras(const ATermo: string; AModoIdx: Integer);
+    procedure CarregarBiblia;
+    procedure LimparBiblia;
     function BuscarBiblia(const ATermo: string; AModoIdx: Integer;
       var AContagens: TContagens; AComGrupo: Boolean): Integer;
     function BuscarMensagens(const ATermo: string; AModoIdx: Integer;
       var AContagens: TContagens; AComGrupo: Boolean; out AAnoIni, AAnoFim: Integer): Integer;
+    function BuscarMensagensNoIndice(const ATermo: string; AModoIdx: Integer;
+      var AContagens: TContagens; AAnoIni, AAnoFim: Integer): Integer;
+    function BuscarMensagensNoBanco(const ATermo: string; AModoIdx: Integer;
+      var AContagens: TContagens; AAnoIni, AAnoFim: Integer): Integer;
     procedure ObterPeriodo(out AAnoIni, AAnoFim: Integer);
     procedure MostrarCapitulo(ALivroID, ACapitulo, AVersiculo: Integer);
     procedure IniciarPesquisaIA(const ATermo: string);
-    procedure ProcessarResultadoIA(const AJsonStr, AErroMsg: string);
-    procedure MostrarResumoIA(const ATexto: string);
+    procedure CancelarBuscaIA;
+    procedure ProcessarResultadoIA(const AJsonStr, AErroMsg: string; AParcial: Boolean);
+    procedure MostrarResumoIA(const ATitulo, ATexto: string);
+    procedure AjustarPainelResumo;
     procedure OcultarResumoIA;
     procedure DefinirStatus(const ATexto: string);
     function ItemResultado(AIndex: Integer): TObject;
@@ -276,7 +287,7 @@ function ObterPesquisaEscrituras(AVoltarParaProjecao: Boolean): TFormPesquisaEsc
 implementation
 
 uses
-  Math, Clipbrd, IniFiles, ShellAPI, udmDados, uAbas, uWebDialog, uTextoUtils,
+  Math, StrUtils, Clipbrd, IniFiles, ShellAPI, udmDados, uAbas, uWebDialog, uTextoUtils,
   uWmbPesquisaCliente, uFormBibliaMens, uFormAgendaCulto, uFormSelecaoParagrafosMsg,
   uAtualizaRelease;
 
@@ -295,6 +306,7 @@ type
   TLinhaLeitor = class
     Item: TObject;
     Texto: string;
+    AlturaTexto: Integer;   { medida ao quebrar o paragrafo }
     Primeira, Ultima: Boolean;
   end;
 
@@ -303,6 +315,7 @@ type
 const
   MAX_EXIBIDOS = 600;           { por fonte, como era nas abas antigas }
   MAX_CHARS_CARD = 330;
+  ALTURA_MOTIVO = 19;           { linha do cartao com o motivo dado pela IA }
   CONTEXTO_PAR = 2;             { paragrafos antes e depois no leitor }
   CONTEXTO_VERS = 3;            { versiculos antes e depois no leitor }
   MAX_RECENTES = 12;
@@ -313,7 +326,7 @@ const
   CLR_FUNDO_LISTA = $00F9F5F1;  { RGB(241,245,249) }
 
 type
-  { Cabecalho de grupo na lista (Fonte = Ambas) }
+  { Cabecalho de grupo na lista (Fonte = Ambas e respostas da IA) }
   TItemGrupoPesquisa = class
   public
     Titulo: string;
@@ -321,13 +334,27 @@ type
     Total: Integer;
   end;
 
-  { Paragrafo vindo da IA (desenhado com selo proprio) }
+  { Paragrafo vindo da pesquisa com IA (desenhado com selo proprio) }
   TItemParagrafoIA = class(TItemParagrafoMsg)
+  public
+    Nota: Integer;     { 3 = responde a pergunta, 2 = trata do mesmo assunto, 0 = busca local }
+    Posicao: Integer;  { numero citado no resumo, como [3]; 0 = busca local }
+    Motivo: string;    { por que o trecho responde a pergunta }
   end;
 
 function CaminhoIni: string;
 begin
   Result := ExtractFilePath(ParamStr(0)) + 'LetrasConfig.ini';
+end;
+
+{ Motor de pesquisa das Mensagens (Python); vazio se nao estiver instalado }
+function CaminhoMotor: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'gemini_wmb_search.py';
+  if not FileExists(Result) then
+    Result := ExtractFilePath(ParamStr(0)) + 'SCRIPTS\gemini_wmb_search.py';
+  if not FileExists(Result) then
+    Result := '';
 end;
 
 function SemAcentoMaiusculo(const S: string): string;
@@ -415,6 +442,7 @@ begin
   FLinhasLeitor := TList.Create;
   FLeitorFoco := -1;
   FPalavras := TStringList.Create;
+  FBiblia := TStringList.Create;
   FListaEstudos := TList.Create;
   FItensEstudoAtivo := TList.Create;
   FFonte := fpMensagens;
@@ -438,6 +466,7 @@ end;
 
 procedure TFormPesquisaEscrituras.FormDestroy(Sender: TObject);
 begin
+  CancelarBuscaIA;
   FBuscaIAGeneration := -1;
   if FTimerDica <> nil then
     FTimerDica.Enabled := False;
@@ -456,6 +485,8 @@ begin
   LimparListaObjetos(FLinhasLeitor);
   FLinhasLeitor.Free;
   FPalavras.Free;
+  LimparBiblia;
+  FBiblia.Free;
   LimparListaObjetos(FListaEstudos);
   FListaEstudos.Free;
   LimparListaObjetos(FItensEstudoAtivo);
@@ -480,6 +511,7 @@ begin
   InicializarCombos;
   CarregarListaEstudos;
   AtualizarEstudoAtivoInfo;
+  ObterWmbDaemon.Aquecer(CaminhoMotor);
 end;
 
 procedure TFormPesquisaEscrituras.InicializarCombos;
@@ -603,7 +635,8 @@ begin
   { Leitor ocupa ~34% em telas largas, minimo 340 }
   if tsResultados.ClientWidth > 0 then
     pnlLeitor.Width := EnsureRange(tsResultados.ClientWidth * 34 div 100, 340, 520);
-  lblResumoIA.Width := pnlResumoIA.ClientWidth - 2 * lblResumoIA.Left;
+  if pnlResumoIA.Visible then
+    AjustarPainelResumo;
   RecalcularAlturas(lbResultados);
   RecalcularAlturas(lbLeitor);
 end;
@@ -644,11 +677,17 @@ begin
   else if (Key = VK_ESCAPE) and FBuscaIAEmAndamento then
   begin
     Key := 0;
-    Inc(FBuscaIAGeneration);   { a resposta que chegar depois e ignorada }
-    FBuscaIAEmAndamento := False;
-    btnPesquisar.Enabled := True;
-    Screen.Cursor := crDefault;
-    DefinirStatus('Consulta com IA cancelada.');
+    CancelarBuscaIA;
+    OcultarResumoIA;
+    if lbResultados.Items.Count > 0 then
+      DefinirStatus('Consulta com IA cancelada. Os trechos abaixo vieram da busca local.')
+    else
+    begin
+      lbResultados.EmptyTitle := 'Consulta cancelada';
+      lbResultados.EmptySubtitle := 'Tecle Enter para pesquisar de novo.';
+      lbResultados.Invalidate;
+      DefinirStatus('Consulta com IA cancelada.');
+    end;
   end;
 end;
 
@@ -930,7 +969,7 @@ begin
   if Termo = '' then
   begin
     lblDica.Caption := 'Exemplos: Jo 3:16  '#149'  "semente da serpente"  '#149 +
-      '  esquilos  '#149'  onde o profeta fala do carro que ficou sem freio?';
+      '  esquilos  '#149'  onde o irm'#227'o Branham usou II Reis 2?';
     Exit;
   end;
   if (FModo = mpAuto) and FInicializado and
@@ -1035,6 +1074,7 @@ begin
   { 1. Referencia biblica: capitulo inteiro com o versiculo em foco }
   if (FModo = mpAuto) and TentarInterpretarReferencia(Termo, LivroID, Cap, Vers) then
   begin
+    CancelarBuscaIA;
     OcultarResumoIA;
     MostrarCapitulo(LivroID, Cap, Vers);
     Exit;
@@ -1045,6 +1085,11 @@ begin
     Modo := DetectarModo(Termo);
   if (Modo = mpIA) and (FFonte = fpBiblia) then
     Modo := mpPalavras;
+
+  { Enter repetido na mesma pergunta nao recomeca a consulta que ja esta com a IA }
+  if (Modo = mpIA) and FBuscaIAEmAndamento and AnsiSameText(Termo, FTermoIA) then
+    Exit;
+  CancelarBuscaIA;
 
   case Modo of
     mpIA:
@@ -1066,10 +1111,11 @@ begin
   end;
 end;
 
-procedure TFormPesquisaEscrituras.LimparResultados;
+procedure TFormPesquisaEscrituras.LimparResultados(AManterLeitor: Boolean);
 begin
   lbResultados.Items.Clear;
   LimparListaObjetos(FResultados);
+  if AManterLeitor then Exit;
   LimparLinhasLeitor;
   LimparListaObjetos(FLeitor);
   FLeitorFoco := -1;
@@ -1096,10 +1142,12 @@ begin
 end;
 
 procedure TFormPesquisaEscrituras.PesquisarPalavras(const ATermo: string; AModoIdx: Integer);
+const
+  SO_NO_MEIO: array[Boolean] of string = ('', ', s'#243' como parte de outras palavras');
 var
   Contagens: TContagens;
   NBib, NMsg, AnoIni, AnoFim, I: Integer;
-  Resumo, Partes: string;
+  Resumo, Partes, AvisoBib, AvisoMsg: string;
 begin
   if Trim(ATermo) = '' then Exit;
   ExtrairPalavrasBusca(ATermo, FPalavras);
@@ -1115,9 +1163,15 @@ begin
   try
     LimparResultados;
     if FFonte in [fpMensagens, fpAmbas] then
+    begin
       NMsg := BuscarMensagens(ATermo, AModoIdx, Contagens, FFonte = fpAmbas, AnoIni, AnoFim);
+      AvisoMsg := SO_NO_MEIO[FSoNoMeio];
+    end;
     if FFonte in [fpBiblia, fpAmbas] then
+    begin
       NBib := BuscarBiblia(ATermo, AModoIdx, Contagens, FFonte = fpAmbas);
+      AvisoBib := SO_NO_MEIO[FSoNoMeio];
+    end;
   finally
     lbResultados.Items.EndUpdate;
     Screen.Cursor := crDefault;
@@ -1126,11 +1180,11 @@ begin
 
   Partes := '';
   if FFonte in [fpMensagens, fpAmbas] then
-    Partes := Format('Mensagens: %d par'#225'grafo(s) (%d-%d)', [NMsg, AnoIni, AnoFim]);
+    Partes := Format('Mensagens: %d par'#225'grafo(s) (%d-%d)', [NMsg, AnoIni, AnoFim]) + AvisoMsg;
   if FFonte in [fpBiblia, fpAmbas] then
   begin
     if Partes <> '' then Partes := Partes + '   '#149'   ';
-    Partes := Partes + Format('B'#237'blia: %d vers'#237'culo(s)', [NBib]);
+    Partes := Partes + Format('B'#237'blia: %d vers'#237'culo(s)', [NBib]) + AvisoBib;
   end;
   Resumo := '';
   for I := 0 to FPalavras.Count - 1 do
@@ -1155,31 +1209,113 @@ begin
   end;
 end;
 
+{ Le a Biblia uma vez so: ela nao muda com o programa aberto, e a busca cai de meio segundo
+  para centesimos }
+procedure TFormPesquisaEscrituras.CarregarBiblia;
+var
+  qrBiblia: TIB_Query;
+  Item: TItemBuscaBiblia;
+begin
+  if FBiblia.Count > 0 then Exit;
+  qrBiblia := TIB_Query.Create(nil);
+  try
+    qrBiblia.IB_Connection := dmDados.cnMestre;
+    qrBiblia.IB_Transaction := dmDados.IB_Transaction1;
+    qrBiblia.SQL.Text :=
+      'SELECT ID_VERSICULO, ID_LIVRO, NOME_LIVRO, ABREVIACAO, TESTAMENTO, ' +
+      'CAPITULO, VERSICULO, REFERENCIA, TEXTO FROM BIBLIA_VERSICULOS ORDER BY ID_VERSICULO';
+    try
+      qrBiblia.Open;
+      while not qrBiblia.Eof do
+      begin
+        { pela posicao no SELECT: procurar pelo nome, 280 mil vezes, dobrava o tempo }
+        Item := TItemBuscaBiblia.Create;
+        Item.IDVersiculo := qrBiblia.Fields[0].AsInteger;
+        Item.IDLivro := qrBiblia.Fields[1].AsInteger;
+        Item.NomeLivro := qrBiblia.Fields[2].AsString;
+        Item.Abreviacao := qrBiblia.Fields[3].AsString;
+        Item.Testamento := qrBiblia.Fields[4].AsString;
+        Item.Capitulo := qrBiblia.Fields[5].AsInteger;
+        Item.Versiculo := qrBiblia.Fields[6].AsInteger;
+        Item.Referencia := qrBiblia.Fields[7].AsString;
+        Item.Texto := qrBiblia.Fields[8].AsString;
+        FBiblia.AddObject(SoPalavras(Item.Texto), Item);
+        qrBiblia.Next;
+      end;
+      qrBiblia.Close;
+    except
+      LimparBiblia;  { lida pela metade, as proximas buscas perderiam versiculos }
+      raise;
+    end;
+  finally
+    qrBiblia.Free;
+  end;
+end;
+
+procedure TFormPesquisaEscrituras.LimparBiblia;
+var
+  I: Integer;
+begin
+  for I := 0 to FBiblia.Count - 1 do
+    FBiblia.Objects[I].Free;
+  FBiblia.Clear;
+end;
+
 function TFormPesquisaEscrituras.BuscarBiblia(const ATermo: string; AModoIdx: Integer;
   var AContagens: TContagens; AComGrupo: Boolean): Integer;
+type
+  TMarcas = array of Boolean;  { uma por versiculo }
 var
-  FraseNorm, TxtNorm, SQLStr: string;
-  EscopoVal, J: Integer;
-  qrBusca: TIB_Query;
+  Termos: TList;               { TTermoBusca }
+  Marcas: array of TMarcas;    { os versiculos de cada termo }
+  Escopo, I, J: Integer;
+  Pedaco, Achou: Boolean;
   Item: TItemBuscaBiblia;
   Grupo: TItemGrupoPesquisa;
+
+  function Versiculo(AIndice: Integer): TItemBuscaBiblia;
+  begin
+    Result := TItemBuscaBiblia(FBiblia.Objects[AIndice]);
+  end;
+
+  function NoEscopo(AVersiculo: TItemBuscaBiblia): Boolean;
+  begin
+    case Escopo of
+      0: Result := True;
+      ESCOPO_VT: Result := AVersiculo.Testamento = 'AT';
+      ESCOPO_NT: Result := AVersiculo.Testamento = 'NT';
+    else
+      Result := AVersiculo.IDLivro = Escopo;
+    end;
+  end;
+
+  { Se ninguem escreveu com o acento digitado, ele e ignorado }
+  procedure RespeitarAcento(ATermo: TTermoBusca; APedaco: Boolean; var AMarcas: TMarcas);
+  var
+    Iguais: TMarcas;
+    K: Integer;
+    Algum: Boolean;
+  begin
+    if not ATermo.TemAcento(APedaco) then Exit;
+    SetLength(Iguais, Length(AMarcas));
+    Algum := False;
+    for K := 0 to High(AMarcas) do
+    begin
+      Iguais[K] := AMarcas[K] and ATermo.ComMesmoAcento(Versiculo(K).Texto, APedaco);
+      Algum := Algum or Iguais[K];
+    end;
+    if Algum then
+      AMarcas := Iguais;
+  end;
+
 begin
   Result := 0;
+  FSoNoMeio := False;
   Grupo := nil;
-  FraseNorm := SemAcentoMaiusculo(ATermo);
-  EscopoVal := 0;
+  Escopo := 0;
   if cboEscopoBib.ItemIndex >= 0 then
-    EscopoVal := Integer(cboEscopoBib.Items.Objects[cboEscopoBib.ItemIndex]);
-  SQLStr :=
-    'SELECT ID_VERSICULO, ID_LIVRO, NOME_LIVRO, ABREVIACAO, TESTAMENTO, ' +
-    'CAPITULO, VERSICULO, REFERENCIA, TEXTO FROM BIBLIA_VERSICULOS';
-  if EscopoVal = ESCOPO_VT then
-    SQLStr := SQLStr + ' WHERE TESTAMENTO = ''AT'''
-  else if EscopoVal = ESCOPO_NT then
-    SQLStr := SQLStr + ' WHERE TESTAMENTO = ''NT'''
-  else if (EscopoVal > 0) and (EscopoVal < ESCOPO_VT) then
-    SQLStr := SQLStr + Format(' WHERE ID_LIVRO = %d', [EscopoVal]);
-  SQLStr := SQLStr + ' ORDER BY ID_VERSICULO';
+    Escopo := Integer(cboEscopoBib.Items.Objects[cboEscopoBib.ItemIndex]);
+  CarregarBiblia;
   if AComGrupo then
   begin
     Grupo := TItemGrupoPesquisa.Create;
@@ -1187,42 +1323,65 @@ begin
     FResultados.Add(Grupo);
     lbResultados.Items.AddObject(Grupo.Titulo, Grupo);
   end;
-  qrBusca := TIB_Query.Create(nil);
+  Termos := TList.Create;
   try
-    qrBusca.IB_Connection := dmDados.cnMestre;
-    qrBusca.IB_Transaction := dmDados.IB_Transaction1;
-    qrBusca.SQL.Text := SQLStr;
-    qrBusca.Open;
-    while not qrBusca.Eof do
+    if (AModoIdx = 1) or (FPalavras.Count = 0) then
+      Termos.Add(TTermoBusca.Create(ATermo, True))
+    else
+      for J := 0 to FPalavras.Count - 1 do
+        Termos.Add(TTermoBusca.Create(FPalavras[J], False));
+
+    { a segunda volta (pedacos de palavras) so acontece se a primeira nao achar nada }
+    for Pedaco := False to True do
     begin
-      TxtNorm := SemAcentoMaiusculo(qrBusca.FieldByName('TEXTO').AsString);
-      if TextoCasaComBusca(TxtNorm, FPalavras, AModoIdx, FraseNorm) then
+      if Result > 0 then Break;
+      Marcas := nil;
+      SetLength(Marcas, Termos.Count, FBiblia.Count);
+      for J := 0 to High(Marcas) do
+        for I := 0 to FBiblia.Count - 1 do
+          Marcas[J][I] := NoEscopo(Versiculo(I)) and
+            TTermoBusca(Termos[J]).EstaEm(FBiblia[I], Pedaco);
+      if AModoIdx = 2 then
       begin
+        for J := 0 to High(Marcas) do
+          RespeitarAcento(TTermoBusca(Termos[J]), Pedaco, Marcas[J]);
+      end
+      else
+      begin
+        { todas no mesmo versiculo }
+        for J := 1 to High(Marcas) do
+          for I := 0 to FBiblia.Count - 1 do
+            Marcas[0][I] := Marcas[0][I] and Marcas[J][I];
+        for J := 0 to High(Marcas) do
+          RespeitarAcento(TTermoBusca(Termos[J]), Pedaco, Marcas[0]);
+        for J := 1 to High(Marcas) do
+          Marcas[J] := Marcas[0];
+      end;
+
+      for I := 0 to FBiblia.Count - 1 do
+      begin
+        Achou := False;
+        for J := 0 to High(Marcas) do
+          if Marcas[J][I] then
+          begin
+            Achou := True;
+            if J <= High(AContagens) then
+              Inc(AContagens[J]);
+          end;
+        if not Achou then Continue;
         Inc(Result);
-        for J := 0 to FPalavras.Count - 1 do
-          if Pos(SemAcentoMaiusculo(FPalavras[J]), TxtNorm) > 0 then
-            Inc(AContagens[J]);
         if Result <= MAX_EXIBIDOS then
         begin
-          Item := TItemBuscaBiblia.Create;
-          Item.IDVersiculo := qrBusca.FieldByName('ID_VERSICULO').AsInteger;
-          Item.IDLivro := qrBusca.FieldByName('ID_LIVRO').AsInteger;
-          Item.NomeLivro := qrBusca.FieldByName('NOME_LIVRO').AsString;
-          Item.Abreviacao := qrBusca.FieldByName('ABREVIACAO').AsString;
-          Item.Testamento := qrBusca.FieldByName('TESTAMENTO').AsString;
-          Item.Capitulo := qrBusca.FieldByName('CAPITULO').AsInteger;
-          Item.Versiculo := qrBusca.FieldByName('VERSICULO').AsInteger;
-          Item.Referencia := qrBusca.FieldByName('REFERENCIA').AsString;
-          Item.Texto := qrBusca.FieldByName('TEXTO').AsString;
+          Item := Versiculo(I).Copia;
           FResultados.Add(Item);
           lbResultados.Items.AddObject(Item.Referencia, Item);
         end;
       end;
-      qrBusca.Next;
+      FSoNoMeio := Pedaco and (Result > 0);
     end;
-    qrBusca.Close;
   finally
-    qrBusca.Free;
+    LimparListaObjetos(Termos);
+    Termos.Free;
   end;
   if Grupo <> nil then
   begin
@@ -1231,19 +1390,150 @@ begin
   end;
 end;
 
+{ O indice do motor responde em centesimos de segundo. Sem ele, vale a varredura do banco,
+  que leva alguns segundos. }
 function TFormPesquisaEscrituras.BuscarMensagens(const ATermo: string; AModoIdx: Integer;
   var AContagens: TContagens; AComGrupo: Boolean; out AAnoIni, AAnoFim: Integer): Integer;
+var
+  Grupo: TItemGrupoPesquisa;
+begin
+  Grupo := nil;
+  FSoNoMeio := False;
+  ObterPeriodo(AAnoIni, AAnoFim);
+  if AComGrupo then
+  begin
+    Grupo := TItemGrupoPesquisa.Create;
+    Grupo.Titulo := 'Mensagens de W. M. Branham';
+    FResultados.Add(Grupo);
+    lbResultados.Items.AddObject(Grupo.Titulo, Grupo);
+  end;
+  Result := BuscarMensagensNoIndice(ATermo, AModoIdx, AContagens, AAnoIni, AAnoFim);
+  if Result < 0 then
+    Result := BuscarMensagensNoBanco(ATermo, AModoIdx, AContagens, AAnoIni, AAnoFim);
+  if Grupo <> nil then
+  begin
+    Grupo.Total := Result;
+    Grupo.Qtd := Min(Result, MAX_EXIBIDOS);
+  end;
+end;
+
+{ Total de paragrafos achados (a lista recebe ate MAX_EXIBIDOS); -1 = indice indisponivel }
+function TFormPesquisaEscrituras.BuscarMensagensNoIndice(const ATermo: string;
+  AModoIdx: Integer; var AContagens: TContagens; AAnoIni, AAnoFim: Integer): Integer;
+var
+  Linhas, Sermoes: TStringList;
+  Novos: TList;
+  qrMsg: TIB_Query;
+  Item, Sermao: TItemParagrafoMsg;
+  S, TextoContagens: string;
+  I, Idx, Total: Integer;
+  SoPedacos: Boolean;
+
+  { Retira de S o que vem antes do separador }
+  function Campo(ASeparador: Char): string;
+  var
+    P: Integer;
+  begin
+    P := Pos(ASeparador, S);
+    if P = 0 then P := Length(S) + 1;
+    Result := Copy(S, 1, P - 1);
+    Delete(S, 1, P);
+  end;
+
+begin
+  Result := -1;
+  S := ExtractFilePath(CaminhoMotor) + 'DATA\wmb_index.db';
+  { com o .novo ao lado, o indice esta sendo remontado e o motor so responde no fim }
+  if (not FileExists(S)) or FileExists(S + '.novo') then Exit;
+  Linhas := TStringList.Create;
+  Sermoes := TStringList.Create;
+  Novos := TList.Create;
+  try
+    if not ObterWmbDaemon.BuscarPalavras(CaminhoMotor, FPalavras, ATermo, AModoIdx, AAnoIni,
+       AAnoFim, Max(cboOrdem.ItemIndex, 0), MAX_EXIBIDOS, Linhas) then Exit;
+
+    qrMsg := TIB_Query.Create(nil);
+    try
+      qrMsg.IB_Connection := dmDados.cnMestre;
+      qrMsg.IB_Transaction := dmDados.IB_Transaction1;
+      qrMsg.SQL.Text := 'SELECT ID_MENSAGEM, CODIGO, TITULO, DATA_FORMATADA, LOCAL_SERMAO, ' +
+        'ANO, TRADUCAO FROM WMB_MENSAGENS';
+      qrMsg.Open;
+      while not qrMsg.Eof do
+      begin
+        Sermao := TItemParagrafoMsg.Create;
+        Sermao.IDMensagem := qrMsg.FieldByName('ID_MENSAGEM').AsInteger;
+        Sermao.CodigoMensagem := qrMsg.FieldByName('CODIGO').AsString;
+        Sermao.TituloMensagem := qrMsg.FieldByName('TITULO').AsString;
+        Sermao.DataFormatada := qrMsg.FieldByName('DATA_FORMATADA').AsString;
+        Sermao.LocalSermao := qrMsg.FieldByName('LOCAL_SERMAO').AsString;
+        Sermao.Ano := qrMsg.FieldByName('ANO').AsInteger;
+        Sermao.Traducao := qrMsg.FieldByName('TRADUCAO').AsString;
+        Sermoes.AddObject(Sermao.CodigoMensagem, Sermao);
+        qrMsg.Next;
+      end;
+      qrMsg.Close;
+    finally
+      qrMsg.Free;
+    end;
+    Sermoes.Sorted := True;
+
+    S := Linhas[0];
+    Total := StrToIntDef(Campo(#9), -1);
+    { acervo importado depois de montado o indice: vale o banco }
+    if StrToIntDef(Campo(#9), -1) <> Sermoes.Count then Exit;
+    SoPedacos := Campo(#9) = '1';
+    TextoContagens := S;
+    for I := 1 to Linhas.Count - 1 do
+    begin
+      S := Linhas[I];
+      if not Sermoes.Find(Campo(#9), Idx) then Exit;
+      Sermao := TItemParagrafoMsg(Sermoes.Objects[Idx]);
+      Item := TItemParagrafoMsg.Create;
+      Novos.Add(Item);
+      Item.IDMensagem := Sermao.IDMensagem;
+      Item.CodigoMensagem := Sermao.CodigoMensagem;
+      Item.TituloMensagem := Sermao.TituloMensagem;
+      Item.DataFormatada := Sermao.DataFormatada;
+      Item.LocalSermao := Sermao.LocalSermao;
+      Item.Ano := Sermao.Ano;
+      Item.Traducao := Sermao.Traducao;
+      Item.NumParagrafo := StrToIntDef(Campo(#9), 0);
+      Item.Texto := S;
+    end;
+
+    for I := 0 to Novos.Count - 1 do
+    begin
+      Item := TItemParagrafoMsg(Novos[I]);
+      FResultados.Add(Item);
+      lbResultados.Items.AddObject(Item.TituloMensagem, Item);
+    end;
+    Novos.Clear;
+    S := TextoContagens;
+    for I := 0 to High(AContagens) do
+      AContagens[I] := StrToIntDef(Campo(','), 0);
+    FSoNoMeio := SoPedacos;
+    Result := Total;
+  finally
+    LimparListaObjetos(Novos);
+    Novos.Free;
+    for I := 0 to Sermoes.Count - 1 do
+      Sermoes.Objects[I].Free;
+    Sermoes.Free;
+    Linhas.Free;
+  end;
+end;
+
+function TFormPesquisaEscrituras.BuscarMensagensNoBanco(const ATermo: string;
+  AModoIdx: Integer; var AContagens: TContagens; AAnoIni, AAnoFim: Integer): Integer;
 var
   FraseNorm, TxtNorm, SQLStr, OrderClause: string;
   I, J: Integer;
   qrBusca: TIB_Query;
   Item: TItemParagrafoMsg;
-  Grupo: TItemGrupoPesquisa;
 begin
   Result := 0;
-  Grupo := nil;
   FraseNorm := SemAcentoMaiusculo(ATermo);
-  ObterPeriodo(AAnoIni, AAnoFim);
   if cboOrdem.ItemIndex = 1 then
     OrderClause := 'ORDER BY M.DATA_SERMAO DESC, P.NUM_PARAGRAFO ASC'
   else if cboOrdem.ItemIndex = 2 then
@@ -1275,13 +1565,6 @@ begin
     SQLStr := SQLStr + ')';
   end;
   SQLStr := SQLStr + ' ' + OrderClause;
-  if AComGrupo then
-  begin
-    Grupo := TItemGrupoPesquisa.Create;
-    Grupo.Titulo := 'Mensagens de W. M. Branham';
-    FResultados.Add(Grupo);
-    lbResultados.Items.AddObject(Grupo.Titulo, Grupo);
-  end;
   qrBusca := TIB_Query.Create(nil);
   try
     qrBusca.IB_Connection := dmDados.cnMestre;
@@ -1319,11 +1602,6 @@ begin
     qrBusca.Close;
   finally
     qrBusca.Free;
-  end;
-  if Grupo <> nil then
-  begin
-    Grupo.Total := Result;
-    Grupo.Qtd := Min(Result, MAX_EXIBIDOS);
   end;
 end;
 
@@ -1427,32 +1705,20 @@ end;
 procedure TFormPesquisaEscrituras.IniciarPesquisaIA(const ATermo: string);
 var
   PyScript: string;
-  I: Integer;
 begin
-  if FBuscaIAEmAndamento then
-  begin
-    WebAlerta('Uma consulta com IA j'#225' est'#225' em andamento. Aguarde ou tecle Esc para cancelar.',
-      TITULO_ABA_PESQUISA);
-    Exit;
-  end;
-  PyScript := ExtractFilePath(ParamStr(0)) + 'gemini_wmb_search.py';
-  if not FileExists(PyScript) then
-    PyScript := ExtractFilePath(ParamStr(0)) + 'SCRIPTS\gemini_wmb_search.py';
-  if not FileExists(PyScript) then
+  PyScript := CaminhoMotor;
+  if PyScript = '' then
   begin
     WebErro('Script gemini_wmb_search.py n'#227'o encontrado na pasta da aplica'#231#227'o.', TITULO_ABA_PESQUISA);
     Exit;
   end;
   LimparResultados;
   OcultarResumoIA;
-  { Marca so as palavras com peso (4+ letras) da pergunta }
-  ExtrairPalavrasBusca(ATermo, FPalavras);
-  for I := FPalavras.Count - 1 downto 0 do
-    if Length(FPalavras[I]) < 4 then
-      FPalavras.Delete(I);
+  FPalavras.Clear;   { o motor devolve as palavras a marcar junto com os trechos }
   FBuscaIAEmAndamento := True;
+  FTermoIA := ATermo;
   Inc(FBuscaIAGeneration);
-  btnPesquisar.Enabled := False;
+  ObterWmbDaemon.Geracao := FBuscaIAGeneration;
   lbResultados.EmptyTitle := 'Consultando a IA...';
   lbResultados.EmptySubtitle := 'Pode levar alguns segundos. Esc cancela.';
   lbResultados.Invalidate;
@@ -1460,21 +1726,28 @@ begin
   TBuscaWmbIAThread.Create(FJanelaIA, FBuscaIAGeneration, PyScript, ATermo);
 end;
 
+procedure TFormPesquisaEscrituras.CancelarBuscaIA;
+begin
+  if not FBuscaIAEmAndamento then Exit;
+  FBuscaIAEmAndamento := False;
+  Inc(FBuscaIAGeneration);   { a resposta que chegar depois e ignorada }
+  ObterWmbDaemon.Geracao := FBuscaIAGeneration;
+end;
+
 procedure TFormPesquisaEscrituras.WndIA(var Msg: TMessage);
 var
   Payload: TWmbIAResultPayload;
 begin
-  if Msg.Msg = WM_WMB_IA_DONE then
+  if (Msg.Msg = WM_WMB_IA_DONE) or (Msg.Msg = WM_WMB_IA_PARCIAL) then
   begin
     Payload := TWmbIAResultPayload(Msg.LParam);
     try
       if Integer(Msg.WParam) <> FBuscaIAGeneration then
         Exit;
-      FBuscaIAEmAndamento := False;
-      btnPesquisar.Enabled := True;
-      Screen.Cursor := crDefault;
+      if Msg.Msg = WM_WMB_IA_DONE then
+        FBuscaIAEmAndamento := False;
       if Payload <> nil then
-        ProcessarResultadoIA(Payload.JsonStr, Payload.ErroMsg);
+        ProcessarResultadoIA(Payload.JsonStr, Payload.ErroMsg, FBuscaIAEmAndamento);
     finally
       Payload.Free;
     end;
@@ -1483,19 +1756,29 @@ begin
     Msg.Result := DefWindowProc(FJanelaIA, Msg.Msg, Msg.WParam, Msg.LParam);
 end;
 
-procedure TFormPesquisaEscrituras.ProcessarResultadoIA(const AJsonStr, AErroMsg: string);
+{ Recebe a busca local (AParcial, enquanto a IA ainda le os trechos) e depois a
+  resposta da IA, que troca a lista sem mexer no trecho que ja estiver aberto. }
+procedure TFormPesquisaEscrituras.ProcessarResultadoIA(const AJsonStr, AErroMsg: string;
+  AParcial: Boolean);
 var
-  JsonStr, ResumoIA, Bloco, Cod, Tit, Dt, Loc, Txt: string;
-  P1, P2, Ano, NumP, IDMsg, I, AnoIni, AnoFim, Fora: Integer;
-  Item: TItemParagrafoMsg;
+  JsonStr, ResumoIA, Aviso, Bloco, Cod, Tit, Dt, Loc, Txt, CodAberto: string;
+  P1, P2, Ano, NumP, IDMsg, I, AnoIni, AnoFim, Fora, Pos1, Qtd, NotaGrupo,
+    ParAberto, IdxAberto: Integer;
+  Item: TItemParagrafoIA;
+  Grupo: TItemGrupoPesquisa;
   Lista: TList;
   qrMsg: TIB_Query;
-  FiltrarPeriodo: Boolean;
+  FiltrarPeriodo, ComIA, LeitorAberto: Boolean;
+  Aberto: TObject;
 begin
-  lbResultados.EmptyTitle := 'Nenhum resultado';
-  lbResultados.EmptySubtitle := 'Tente descrever de outro jeito ou use palavras.';
+  if not AParcial then
+  begin
+    lbResultados.EmptyTitle := 'Nenhum resultado';
+    lbResultados.EmptySubtitle := 'Tente descrever de outro jeito ou use palavras.';
+  end;
   if Trim(AErroMsg) <> '' then
   begin
+    OcultarResumoIA;
     DefinirStatus('Pesquisa com IA: ' + AErroMsg);
     lbResultados.Invalidate;
     WebAlerta(AErroMsg, TITULO_ABA_PESQUISA);
@@ -1504,12 +1787,32 @@ begin
   JsonStr := AJsonStr;
   if Trim(JsonStr) = '' then
   begin
+    OcultarResumoIA;
     DefinirStatus('A IA n'#227'o devolveu resultados para essa consulta.');
     lbResultados.Invalidate;
     Exit;
   end;
+  ComIA := ExtrairCampoJsonVal(JsonStr, 'modo') = 'ia';
+  Aviso := ExtrairCampoJsonVal(JsonStr, 'aviso');
   ResumoIA := ExtrairCampoJsonVal(JsonStr, 'resumo');
   FUltimoResumoIA := ResumoIA;
+  { Palavras que o motor procurou de fato, com os sinonimos sugeridos pela IA }
+  FPalavras.Text := StringReplace(ExtrairCampoJsonVal(JsonStr, 'destaques'), '|', #13#10,
+    [rfReplaceAll]);
+
+  { Trecho que o usuario abriu na lista parcial enquanto a IA lia }
+  Aberto := ItemResultado(lbResultados.ItemIndex);
+  LeitorAberto := Aberto is TItemParagrafoIA;
+  CodAberto := '';
+  ParAberto := 0;
+  if LeitorAberto then
+  begin
+    CodAberto := TItemParagrafoIA(Aberto).CodigoMensagem;
+    ParAberto := TItemParagrafoIA(Aberto).NumParagrafo;
+  end;
+  IdxAberto := -1;
+  Pos1 := 0;
+  Qtd := 0;
 
   Lista := TList.Create;
   try
@@ -1531,9 +1834,14 @@ begin
       Ano := StrToIntDef(ExtrairCampoJsonVal(Bloco, 'ano'), 0);
       NumP := StrToIntDef(ExtrairCampoJsonVal(Bloco, 'paragrafo'), 0);
       IDMsg := StrToIntDef(ExtrairCampoJsonVal(Bloco, 'id_mensagem'), 0);
+      Inc(Pos1);
       if (Tit <> '') and (NumP > 0) then
       begin
         Item := TItemParagrafoIA.Create;
+        if ComIA then
+          Item.Posicao := Pos1;
+        Item.Nota := StrToIntDef(ExtrairCampoJsonVal(Bloco, 'nota'), 0);
+        Item.Motivo := ExtrairCampoJsonVal(Bloco, 'motivo');
         Item.IDMensagem := IDMsg;
         Item.CodigoMensagem := Cod;
         Item.TituloMensagem := Tit;
@@ -1559,7 +1867,7 @@ begin
         qrMsg.IB_Transaction := dmDados.IB_Transaction1;
         for I := 0 to Lista.Count - 1 do
         begin
-          Item := TItemParagrafoMsg(Lista[I]);
+          Item := TItemParagrafoIA(Lista[I]);
           if Item.CodigoMensagem = '' then Continue;
           qrMsg.Close;
           qrMsg.SQL.Text := 'SELECT ID_MENSAGEM, TITULO, DATA_FORMATADA, LOCAL_SERMAO, ANO, TRADUCAO ' +
@@ -1603,20 +1911,42 @@ begin
     ObterPeriodo(AnoIni, AnoFim);
     FiltrarPeriodo := (AnoIni > ANO_MIN_WMB) or (AnoFim < ANO_MAX_WMB);
     Fora := 0;
+    Grupo := nil;
+    NotaGrupo := 0;
     lbResultados.Items.BeginUpdate;
     try
-      LimparResultados;
+      LimparResultados(LeitorAberto);
       for I := 0 to Lista.Count - 1 do
       begin
-        Item := TItemParagrafoMsg(Lista[I]);
+        Item := TItemParagrafoIA(Lista[I]);
         if FiltrarPeriodo and (Item.Ano > 0) and ((Item.Ano < AnoIni) or (Item.Ano > AnoFim)) then
         begin
           Inc(Fora);
           Item.Free;
           Continue;
         end;
+        { A resposta vem do trecho mais util para o menos util: um cabecalho por nota }
+        if ComIA and ((Grupo = nil) or (Item.Nota <> NotaGrupo)) then
+        begin
+          NotaGrupo := Item.Nota;
+          Grupo := TItemGrupoPesquisa.Create;
+          if NotaGrupo >= 3 then
+            Grupo.Titulo := 'RESPONDEM '#192' PERGUNTA'
+          else
+            Grupo.Titulo := 'TAMB'#201'M TRATAM DO ASSUNTO';
+          FResultados.Add(Grupo);
+          lbResultados.Items.AddObject(Grupo.Titulo, Grupo);
+        end;
+        if Grupo <> nil then
+        begin
+          Inc(Grupo.Qtd);
+          Inc(Grupo.Total);
+        end;
+        if (Item.CodigoMensagem = CodAberto) and (Item.NumParagrafo = ParAberto) then
+          IdxAberto := lbResultados.Items.Count;
         FResultados.Add(Item);
         lbResultados.Items.AddObject(Item.TituloMensagem, Item);
+        Inc(Qtd);
       end;
       Lista.Clear;
     finally
@@ -1627,31 +1957,71 @@ begin
     Lista.Free;
   end;
 
-  FinalizarListaResultados;
-  if Trim(ResumoIA) <> '' then
-    MostrarResumoIA(ResumoIA);
-  if FResultados.Count = 0 then
+  if AParcial then
+    MostrarResumoIA('A IA EST'#193' LENDO OS TRECHOS...', 'Em alguns segundos ela separa os que ' +
+      'respondem '#224' pergunta e escreve um resumo. Abaixo est'#225' o que a busca local j'#225' encontrou.')
+  else if Aviso <> '' then
+    MostrarResumoIA('AVISO DA PESQUISA', Aviso)
+  else if Trim(ResumoIA) <> '' then
+    MostrarResumoIA('RESUMO DA IA', ResumoIA)
+  else
+    OcultarResumoIA;
+  { depois do painel: ao aparecer ele muda o espaco da lista }
+  if AParcial then
+    RecalcularAlturas(lbResultados)
+  else
+    FinalizarListaResultados;
+
+  if Qtd = 0 then
   begin
-    if Fora > 0 then
-      DefinirStatus(Format('A IA achou %d trecho(s), todos fora do per'#237'odo %d-%d.', [Fora, AnoIni, AnoFim]))
+    if AParcial then
+      DefinirStatus('A IA est'#225' lendo os serm'#245'es...   (Esc cancela)')
+    else if Fora > 0 then
+      DefinirStatus(Format('%d trecho(s) encontrado(s), todos fora do per'#237'odo %d-%d.', [Fora, AnoIni, AnoFim]))
     else
-      DefinirStatus('A IA n'#227'o achou trechos para essa consulta.');
+      DefinirStatus('Nenhum trecho encontrado para essa consulta.');
     Exit;
   end;
-  if Fora > 0 then
-    DefinirStatus(Format('IA: %d trecho(s) no per'#237'odo %d-%d (%d fora)   |   Enter: Preview   '#149'   F5: ao vivo',
-      [FResultados.Count, AnoIni, AnoFim, Fora]))
+  if ComIA then
+    Txt := 'IA'
   else
-    DefinirStatus(Format('IA: %d trecho(s) encontrado(s)   |   Enter: Preview   '#149'   F5: ao vivo',
-      [FResultados.Count]));
-  SelecionarPrimeiroResultado;
+    Txt := 'Busca local';
+  Txt := Format('%s: %d trecho(s)', [Txt, Qtd]);
+  if Fora > 0 then
+    Txt := Txt + Format(' no per'#237'odo %d-%d (%d fora)', [AnoIni, AnoFim, Fora]);
+  if AParcial then
+  begin
+    { sem selecao automatica: a lista ainda vai mudar, e F5 projetaria outro trecho }
+    DefinirStatus(Txt + '   '#149'   a IA est'#225' lendo...   (Esc cancela)');
+    Exit;
+  end;
+  DefinirStatus(Txt + '   |   Enter: Preview   '#149'   F5: ao vivo');
+  if LeitorAberto then
+    lbResultados.ItemIndex := IdxAberto
+  else
+    SelecionarPrimeiroResultado;
 end;
 
-procedure TFormPesquisaEscrituras.MostrarResumoIA(const ATexto: string);
+procedure TFormPesquisaEscrituras.MostrarResumoIA(const ATitulo, ATexto: string);
 begin
+  lblResumoIATitulo.Caption := ATitulo;
   lblResumoIA.Caption := ATexto;
-  lblResumoIA.Width := pnlResumoIA.ClientWidth - 2 * lblResumoIA.Left;
   pnlResumoIA.Visible := True;
+  AjustarPainelResumo;
+end;
+
+{ O painel acompanha o tamanho do resumo, que varia de uma a varias linhas }
+procedure TFormPesquisaEscrituras.AjustarPainelResumo;
+var
+  R: TRect;
+begin
+  lblResumoIA.Width := pnlResumoIA.ClientWidth - 2 * lblResumoIA.Left;
+  lbResultados.Canvas.Font := lblResumoIA.Font;
+  R := Classes.Rect(0, 0, lblResumoIA.Width, 0);
+  DrawText(lbResultados.Canvas.Handle, PChar(lblResumoIA.Caption), Length(lblResumoIA.Caption), R,
+    DT_CALCRECT or DT_WORDBREAK or DT_NOPREFIX);
+  lblResumoIA.Height := R.Bottom;
+  pnlResumoIA.Height := lblResumoIA.Top + R.Bottom + 10;
 end;
 
 procedure TFormPesquisaEscrituras.OcultarResumoIA;
@@ -1672,23 +2042,49 @@ begin
 end;
 
 function TFormPesquisaEscrituras.TrechoCard(const ATexto: string): string;
+const
+  FOLGA = 90;  { letras mostradas antes da palavra encontrada }
 var
   TxtNorm: string;
-  I, P, PMin, Ini: Integer;
+  Normas: array of string;
+  NoMeio: array of Boolean;  { o trecho so tem a palavra dentro de outras }
+  I, J, P, PMin, Ini, Q, Distintas, Melhor: Integer;
 begin
   Result := StringReplace(ATexto, #13#10, ' ', [rfReplaceAll]);
   Result := StringReplace(Result, #10, ' ', [rfReplaceAll]);
   if Length(Result) <= MAX_CHARS_CARD then Exit;
-  { Janela em volta da primeira palavra encontrada, para ela aparecer no cartao }
+  { Janela que reune mais palavras diferentes da pesquisa (empate: a primeira) }
   PMin := 0;
+  Melhor := 0;
   if FPalavras.Count > 0 then
   begin
     TxtNorm := SemAcentoMaiusculo(Result);
-    for I := 0 to FPalavras.Count - 1 do
+    SetLength(Normas, FPalavras.Count);
+    SetLength(NoMeio, FPalavras.Count);
+    for I := 0 to High(Normas) do
     begin
-      P := Pos(SemAcentoMaiusculo(FPalavras[I]), TxtNorm);
-      if (P > 0) and ((PMin = 0) or (P < PMin)) then
-        PMin := P;
+      Normas[I] := SemAcentoMaiusculo(FPalavras[I]);
+      NoMeio[I] := PosPalavra(Normas[I], TxtNorm, 1) = 0;
+    end;
+    for I := 0 to High(Normas) do
+    begin
+      P := PosPalavra(Normas[I], TxtNorm, 1, NoMeio[I]);
+      while P > 0 do
+      begin
+        Distintas := 0;
+        for J := 0 to High(Normas) do
+        begin
+          Q := PosPalavra(Normas[J], TxtNorm, P, NoMeio[J]);
+          if (Q > 0) and (Q + Length(Normas[J]) <= P + MAX_CHARS_CARD - FOLGA - 6) then
+            Inc(Distintas);
+        end;
+        if (Distintas > Melhor) or ((Distintas = Melhor) and (P < PMin)) then
+        begin
+          Melhor := Distintas;
+          PMin := P;
+        end;
+        P := PosPalavra(Normas[I], TxtNorm, P + 1, NoMeio[I]);
+      end;
     end;
   end;
   if PMin <= MAX_CHARS_CARD - 80 then
@@ -1696,7 +2092,7 @@ begin
     Result := Copy(Result, 1, MAX_CHARS_CARD - 3) + '...';
     Exit;
   end;
-  Ini := PMin - 90;
+  Ini := PMin - FOLGA;
   while (Ini > 1) and (Result[Ini] <> ' ') do
     Dec(Ini);
   Result := '...' + Copy(Result, Ini + 1, MAX_CHARS_CARD - 6);
@@ -1707,7 +2103,6 @@ end;
 function TFormPesquisaEscrituras.AlturaResultado(AObj: TObject): Integer;
 var
   W, LineH, HTexto: Integer;
-  RCalc: TRect;
   Txt: string;
   C: TCanvas;
 begin
@@ -1729,13 +2124,13 @@ begin
   LineH := C.TextHeight('Ag') + 2;
   W := lbResultados.ClientWidth - 50;
   if W < 200 then W := 600;
-  RCalc := Classes.Rect(0, 0, W, 0);
-  DrawText(C.Handle, PChar(Txt), Length(Txt), RCalc, DT_CALCRECT or DT_WORDBREAK or DT_NOPREFIX);
-  HTexto := RCalc.Bottom - RCalc.Top;
+  HTexto := ContarLinhas(C, Txt, W) * C.TextHeight('Ag');
   { o destaque em negrito alarga algumas palavras: uma linha de folga }
   if FPalavras.Count > 0 then
     Inc(HTexto, LineH);
   Result := 34 + HTexto + 10;
+  if (AObj is TItemParagrafoIA) and (TItemParagrafoIA(AObj).Motivo <> '') then
+    Inc(Result, ALTURA_MOTIVO);
   if Result < 64 then
     Result := 64;
 end;
@@ -1785,7 +2180,7 @@ var
   Par: TItemParagrafoMsg;
   CardR, BarR, BadgeR, HeaderR, TxtR: TRect;
   Sel: Boolean;
-  BadgeStr, HeaderStr: string;
+  BadgeStr, HeaderStr, Motivo: string;
   CorBarra, CorBadge: TColor;
 begin
   C := lbResultados.Canvas;
@@ -1825,6 +2220,7 @@ begin
 
   Bib := nil;
   Par := nil;
+  Motivo := '';
   if Obj is TItemBuscaBiblia then
   begin
     Bib := TItemBuscaBiblia(Obj);
@@ -1837,15 +2233,17 @@ begin
   begin
     Par := TItemParagrafoMsg(Obj);
     CorBarra := RGB(217, 119, 6);
+    CorBadge := RGB(33, 61, 138);
+    BadgeStr := #167' ' + IntToStr(Par.NumParagrafo);
     if Par is TItemParagrafoIA then
     begin
-      CorBadge := RGB(180, 83, 9);
-      BadgeStr := 'IA  '#149'  '#167' ' + IntToStr(Par.NumParagrafo);
-    end
-    else
-    begin
-      CorBadge := RGB(33, 61, 138);
-      BadgeStr := #167' ' + IntToStr(Par.NumParagrafo);
+      Motivo := TItemParagrafoIA(Par).Motivo;
+      if TItemParagrafoIA(Par).Posicao > 0 then
+      begin
+        { o mesmo numero que o resumo cita entre colchetes }
+        CorBadge := RGB(180, 83, 9);
+        BadgeStr := Format('[%d]  '#149'  '#167' %d', [TItemParagrafoIA(Par).Posicao, Par.NumParagrafo]);
+      end;
     end;
     HeaderStr := Par.TituloMensagem;
     if Par.DataFormatada <> '' then
@@ -1876,6 +2274,15 @@ begin
     DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
 
   TxtR := Classes.Rect(CardR.Left + 16, CardR.Top + 31, CardR.Right - 14, CardR.Bottom - 6);
+  if Motivo <> '' then
+  begin
+    C.Font.Style := [];
+    C.Font.Color := RGB(180, 83, 9);
+    HeaderR := Classes.Rect(TxtR.Left, TxtR.Top - 2, TxtR.Right, TxtR.Top + ALTURA_MOTIVO - 3);
+    DrawText(C.Handle, PChar(Motivo), Length(Motivo), HeaderR,
+      DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_END_ELLIPSIS or DT_NOPREFIX);
+    Inc(TxtR.Top, ALTURA_MOTIVO);
+  end;
   if Bib <> nil then
     DesenharTextoComDestaque(C, TxtR, TrechoCard(Bib.Texto), FPalavras, RGB(15, 23, 42), 9)
   else
@@ -2176,62 +2583,66 @@ begin
 end;
 
 { Quebra ATexto em pedacos que cabem em AMaxPrimeiro (o primeiro) e AMaxDemais (os outros)
-  pixels de altura, sempre em fim de palavra. }
+  pixels de altura, sempre em fim de linha. A altura de cada pedaco vai em Objects.
+  Cada medicao com DrawText custa uns 7 ms na fonte Inter; por isso as linhas sao calculadas
+  com uma medicao so do paragrafo e o DrawText apenas confere cada pedaco. }
 procedure QuebrarTextoLeitor(C: TCanvas; const ATexto: string; ALargura, AMaxPrimeiro,
   AMaxDemais: Integer; APedacos: TStrings);
 var
-  Resto: string;
-  Espacos: array of Integer;
-  N, I, Lo, Hi, Meio, Melhor, Limite: Integer;
+  T, Pedaco: string;
+  Larguras: array of Integer;   { largura do texto ate cada caractere }
+  Fins: array of Integer;       { onde termina cada linha do pedaco atual }
+  Tam: TSize;
+  N, Ini, Prox, Ult, I, K, Linhas, AltLinha, Altura, Limite: Integer;
 begin
   APedacos.Clear;
-  Resto := Trim(ATexto);
-  Limite := AMaxPrimeiro;
-  while Resto <> '' do
+  AltLinha := C.TextHeight('Ag');
+  T := Trim(ATexto);
+  N := Length(T);
+  if N = 0 then
   begin
-    if AlturaTextoLeitor(C, Resto, ALargura) <= Limite then
+    APedacos.AddObject('', TObject(AltLinha));
+    Exit;
+  end;
+  SetLength(Larguras, N + 1);
+  Larguras[0] := 0;
+  GetTextExtentExPoint(C.Handle, PChar(T), N, 0, nil, @Larguras[1], Tam);
+  Limite := AMaxPrimeiro;
+  Ini := 1;
+  while Ini <= N do
+  begin
+    Linhas := Max(1, Limite div AltLinha);
+    SetLength(Fins, Linhas);
+    K := 0;
+    Prox := Ini;
+    while (K < Linhas) and (Prox <= N) do
     begin
-      APedacos.Add(Resto);
-      Break;
+      { ultima palavra que cabe na linha; a que for maior que a linha fica sozinha nela }
+      Ult := 0;
+      for I := Prox to N do
+        if (I = N) or (T[I + 1] = ' ') then
+        begin
+          if (Ult > 0) and (Larguras[I] - Larguras[Prox - 1] > ALargura) then Break;
+          Ult := I;
+        end;
+      Fins[K] := Ult;
+      Inc(K);
+      Prox := Ult + 1;
+      while (Prox <= N) and (T[Prox] = ' ') do
+        Inc(Prox);
     end;
-    N := 0;
-    SetLength(Espacos, Length(Resto));
-    for I := 2 to Length(Resto) do
-      if Resto[I] = ' ' then
-      begin
-        Espacos[N] := I;
-        Inc(N);
-      end;
-    { maior prefixo, terminado antes de um espaco, que ainda cabe }
-    Melhor := -1;
-    Lo := 0;
-    Hi := N - 1;
-    while Lo <= Hi do
-    begin
-      Meio := (Lo + Hi) div 2;
-      if AlturaTextoLeitor(C, Copy(Resto, 1, Espacos[Meio] - 1), ALargura) <= Limite then
-      begin
-        Melhor := Meio;
-        Lo := Meio + 1;
-      end
-      else
-        Hi := Meio - 1;
-    end;
-    if Melhor < 0 then
-    begin
-      { uma "palavra" maior que a linha inteira: corta onde der }
-      APedacos.Add(Copy(Resto, 1, 400));
-      Resto := TrimLeft(Copy(Resto, 401, MaxInt));
-    end
-    else
-    begin
-      APedacos.Add(Copy(Resto, 1, Espacos[Melhor] - 1));
-      Resto := TrimLeft(Copy(Resto, Espacos[Melhor] + 1, MaxInt));
-    end;
+    { quem decide e a mesma medicao da pintura: se nao couber, tira uma linha }
+    repeat
+      Dec(K);
+      Pedaco := TrimRight(Copy(T, Ini, Fins[K] - Ini + 1));
+      Altura := AlturaTextoLeitor(C, Pedaco, ALargura);
+    until (K = 0) or (Altura <= Limite);
+    APedacos.AddObject(Pedaco, TObject(Altura));
+    Ini := Fins[K] + 1;
+    while (Ini <= N) and (T[Ini] = ' ') do
+      Inc(Ini);
     Limite := AMaxDemais;
   end;
-  if APedacos.Count = 0 then
-    APedacos.Add('');
 end;
 
 function TFormPesquisaEscrituras.LarguraTextoLeitor: Integer;
@@ -2248,16 +2659,11 @@ end;
 function TFormPesquisaEscrituras.AlturaLinhaLeitor(AIndex: Integer): Integer;
 var
   L: TLinhaLeitor;
-  C: TCanvas;
 begin
   Result := 56;
   if (AIndex < 0) or (AIndex >= FLinhasLeitor.Count) then Exit;
   L := TLinhaLeitor(FLinhasLeitor[AIndex]);
-  C := lbLeitor.Canvas;
-  C.Font.Name := ObterNomeFonte;
-  C.Font.Size := FONTE_LEITOR;
-  C.Font.Style := [];
-  Result := AlturaTextoLeitor(C, L.Texto, FLarguraLinhas);
+  Result := L.AlturaTexto;
   if L.Primeira then
     Inc(Result, LEITOR_TOPO_1A)
   else
@@ -2310,6 +2716,7 @@ begin
         L := TLinhaLeitor.Create;
         L.Item := TObject(FLeitor[I]);
         L.Texto := Pedacos[J];
+        L.AlturaTexto := Integer(Pedacos.Objects[J]);
         L.Primeira := J = 0;
         L.Ultima := J = Pedacos.Count - 1;
         { na TList antes do AddObject: o WM_MEASUREITEM chega durante o AddObject }
@@ -2356,10 +2763,24 @@ begin
 end;
 
 procedure TFormPesquisaEscrituras.PosicionarLeitorNoFoco;
+var
+  I, Foco, Topo, Altura: Integer;
 begin
   if FLeitorFoco < 0 then Exit;
-  lbLeitor.ItemIndex := PrimeiraLinhaLeitor(FLeitorFoco);
-  lbLeitor.TopIndex := Max(0, PrimeiraLinhaLeitor(Max(0, FLeitorFoco - 1)));
+  Foco := PrimeiraLinhaLeitor(FLeitorFoco);
+  Topo := Max(0, PrimeiraLinhaLeitor(Max(0, FLeitorFoco - 1)));
+  { O paragrafo anterior da contexto, mas ocupa no maximo um terco da altura:
+    se for longo, empurraria o escolhido para fora da tela }
+  Altura := 0;
+  for I := Topo to Foco - 1 do
+    Inc(Altura, AlturaLinhaLeitor(I));
+  while (Topo < Foco) and (Altura > lbLeitor.ClientHeight div 3) do
+  begin
+    Dec(Altura, AlturaLinhaLeitor(Topo));
+    Inc(Topo);
+  end;
+  lbLeitor.ItemIndex := Foco;
+  lbLeitor.TopIndex := Topo;
   lbLeitor.Invalidate;
 end;
 

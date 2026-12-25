@@ -59,6 +59,7 @@ uses
   uFormApresentadorHino in 'uFormApresentadorHino.pas' {FormApresentadorHino},
   uFormEditorHino in 'uFormEditorHino.pas' {FormEditorHino},
   uAtualizaRelease in 'uAtualizaRelease.pas',
+  uCorrecoesBiblia in 'uCorrecoesBiblia.pas',
   uImportadorMensagens in 'uImportadorMensagens.pas',
   uFormSelecaoParagrafosMsg in 'uFormSelecaoParagrafosMsg.pas' {FormSelecaoParagrafosMsg},
   uFormFiltroHinariosDtSearch in 'uFormFiltroHinariosDtSearch.pas' {FormFiltroHinariosDtSearch},
