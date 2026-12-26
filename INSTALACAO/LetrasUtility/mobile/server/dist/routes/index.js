@@ -9,6 +9,7 @@ import { registerConfigRoutes } from './config.routes.js';
 import { registerLiveRoutes } from './live.routes.js';
 import { registerVmixRoutes } from './vmix.routes.js';
 import { registerImagensRoutes } from './imagens.routes.js';
+import { registerDocumentosRoutes } from './documentos.routes.js';
 export const MODULES_MANIFEST = [
     { key: 'auth', path: '/api/auth', fase: 1, status: 'ready', descricao: 'Login e validacao de OPERADORES' },
     { key: 'cockpit', path: '/api/cockpit', fase: 1, status: 'ready', descricao: 'KPIs, Dedicatoria e saude do sistema' },
@@ -20,6 +21,7 @@ export const MODULES_MANIFEST = [
     { key: 'config', path: '/api/config', fase: 1, status: 'ready', descricao: 'Operadores, horarios de culto e rede LAN' },
     { key: 'materias-vmix', path: '/api/vmix', fase: 2, status: 'ready', descricao: 'Estudio vMix Pro, Preview/Program, Overlays, GT Titles, PTZ, REC/LIVE e upload' },
     { key: 'imagens', path: '/api/imagens', fase: 2, status: 'ready', descricao: 'Visualizador de Imagens Pro, upload, zoom/pan, legenda e ponteiro laser' },
+    { key: 'documentos', path: '/api/documentos', fase: 2, status: 'ready', descricao: 'Escala dos diaconos (somente leitura)' },
 ];
 export async function registerModuleRoutes(app) {
     app.get('/api/modules', async () => ({
@@ -37,4 +39,5 @@ export async function registerModuleRoutes(app) {
     await registerLiveRoutes(app);
     await registerVmixRoutes(app);
     await registerImagensRoutes(app);
+    await registerDocumentosRoutes(app);
 }

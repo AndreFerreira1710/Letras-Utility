@@ -5,7 +5,21 @@ import { fileURLToPath } from 'node:url';
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const serverRootDir = path.resolve(currentDir, '..', '..');
 const mobileRootDir = path.resolve(serverRootDir, '..');
-const projectRootDir = path.resolve(mobileRootDir, '..');
+function resolveDesktopRootDir() {
+    const fromEnv = (process.env.DESKTOP_PROJECT_DIR || '').trim();
+    if (fromEnv)
+        return path.resolve(fromEnv);
+    const parentDir = path.resolve(mobileRootDir, '..');
+    if (fs.existsSync(path.join(parentDir, 'DATA', 'LETRAS.FDB'))) {
+        return parentDir;
+    }
+    const siblingDesktop = path.join(parentDir, 'Letras Utility');
+    if (fs.existsSync(siblingDesktop)) {
+        return siblingDesktop;
+    }
+    return parentDir;
+}
+const projectRootDir = resolveDesktopRootDir();
 function resolveWebDistDir() {
     const fromEnv = (process.env.WEB_DIST_DIR || '').trim();
     if (fromEnv)
@@ -18,6 +32,7 @@ function resolveWebDistDir() {
         return packagedWeb;
     return angularDist;
 }
+const wmbSqlite = process.env.WMB_SQLITE_PATH || path.join(projectRootDir, 'DATA', 'wmb_index.db');
 export const env = {
     host: process.env.SERVER_HOST || '0.0.0.0',
     port: Number(process.env.SERVER_PORT || 3001),
@@ -39,7 +54,9 @@ export const env = {
         poolSize: Math.max(2, Math.min(30, Number(process.env.FIREBIRD_POOL_SIZE || 10))),
     },
     paths: {
-        wmbSqlite: process.env.WMB_SQLITE_PATH || path.join(projectRootDir, 'DATA', 'wmb_index.db'),
+        /** pasta do LetrasUtility.exe: a que tem DATA dentro */
+        desktopDir: process.env.DESKTOP_PROJECT_DIR ? projectRootDir : path.resolve(wmbSqlite, '..', '..'),
+        wmbSqlite,
         hinosDir: process.env.HINOS_DIR || path.join(projectRootDir, '02 - Hinos Luma Uberlândia'),
         destaquesDir: process.env.DESTAQUES_DIR || path.join(projectRootDir, 'DESTAQUES'),
         uploadsDir: process.env.UPLOADS_DIR || path.join(projectRootDir, 'MOBILE_UPLOADS'),

@@ -4,11 +4,11 @@ INSTALACAO - LETRAS UTILITY
 CONTEUDO
   INSTALAR.bat    -> Instala tudo automaticamente (execute como Administrador)
   Firebird\       -> Firebird 2.5 (servidor de banco de dados, 64 bits)
-  LetrasUtility\  -> Sistema completo pronto para uso (Versao 1.2.4 - Release 028):
-                     - LetrasUtility.exe (executavel principal compilado em v1.2.4)
+  LetrasUtility\  -> Sistema completo pronto para uso (Versao 1.2.5 - Release 029):
+                     - LetrasUtility.exe (executavel principal compilado em v1.2.5)
                      - LetrasImgLoader.exe (abertura instantanea de imagens via IPC)
                      - DATA\LETRAS.FDB (banco limpo, que o programa leva sozinho para a
-                       Release 28 na primeira abertura, com Biblia ARC completa,
+                       Release 29 na primeira abertura, com Biblia ARC completa,
                        acervo WMB, snippets de cultos, perfis de stream/audio/titulos,
                        horarios de cultos e operadores padrao)
                      - DATA\wmb_index.db e DATA\mensagens_wmb_completo.json (indice FTS5 WMB)
@@ -27,7 +27,7 @@ CONTEUDO
                        EstilosHino.ini, EstilosBiblia.ini) e pastas vazias
                        (HINOS, DESTAQUES, MOBILE_UPLOADS, RECORDINGS, REPLAY, DATA\BACKUPS)
 
-RECURSOS INCLUIDOS (Versao 1.2.4 - Release 028)
+RECURSOS INCLUIDOS (Versao 1.2.5 - Release 029)
   - Biblia Sagrada ARC: 66 livros e 31.106 versiculos com suporte multiversao
   - Acervo Completo William M. Branham: 415 mensagens e 91.165 paragrafos +
     Busca Hibrida SQLite FTS5 / Gemini IA (inclui modo --local-only offline)
@@ -50,7 +50,7 @@ RECURSOS INCLUIDOS (Versao 1.2.4 - Release 028)
   - Backup automatico via gbak.exe e Crash Recovery (LetrasRecovery.ini)
 
 INSTALADOR EM UM ARQUIVO SO (o jeito mais simples)
-  - O arquivo _RELEASES\Instalador_LetrasUtility_v1.2.4.exe leva o sistema, o banco
+  - O arquivo _RELEASES\Instalador_LetrasUtility_v1.2.5.exe leva o sistema, o banco
     limpo e o Firebird. Copie so ele para o outro computador e abra.
   - Computador novo: as telas perguntam as pastas, o monitor do telao, a senha dos
     usuarios admin e estudio, o acesso pela rede e os recursos extras (Python,
