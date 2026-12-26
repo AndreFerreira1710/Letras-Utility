@@ -2,33 +2,10 @@ import { fbExecute, fbNextId, fbQuery, fbQueryOne, fbTransaction } from '../db/f
 import { requireAuth } from '../services/auth-middleware.js';
 import { notifyDesktopRefresh } from '../services/desktop-bridge.js';
 import { broadcastRealtimeEvent } from '../services/realtime-hub.js';
-import { buscarWmbComIA, buscarWmbLocalFts5 } from '../services/wmb-search.js';
+import { buscarNaBiblia, interpretarReferencia, lerLivros } from '../services/biblia-busca.js';
+import { buscarPalavrasMensagens, pesquisarMensagens } from '../services/wmb-search.js';
 import { parseIntClamped, parsePositiveInt } from '../utils/parse.js';
-function foldStr(s) {
-    return (s || '')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .trim();
-}
-export function parseBibliaReferenceInput(raw) {
-    const clean = (raw || '').trim().replace(/\s+/g, ' ');
-    const m = clean.match(/^([1-3]?\s*[\p{L}.]+)\s+(\d{1,3})(?:\s*[:.,v]\s*(\d{1,3})(?:\s*[-–a]\s*(\d{1,3}))?)?$/iu);
-    if (!m)
-        return null;
-    const bookQuery = foldStr(m[1].replace(/\./g, '').replace(/\s+/g, ''));
-    const capitulo = Number(m[2]);
-    if (!bookQuery || !Number.isInteger(capitulo) || capitulo < 1)
-        return null;
-    const vIni = m[3] ? Number(m[3]) : null;
-    const vFim = m[4] ? Number(m[4]) : vIni;
-    return {
-        bookQuery,
-        capitulo,
-        versiculoIni: vIni && vIni > 0 ? vIni : null,
-        versiculoFim: vFim && vFim > 0 ? vFim : null,
-    };
-}
+const lerModo = (raw) => parseIntClamped(raw, 0, 0, 2);
 export async function registerBibliaWmbRoutes(app) {
     /* ===================== BIBLIA ARC & MULTI-VERSAO ===================== */
     app.get('/api/biblia/versoes', async (req, reply) => {
@@ -49,33 +26,20 @@ export async function registerBibliaWmbRoutes(app) {
         if (!user)
             return;
         const qs = req.query;
-        const parsed = parseBibliaReferenceInput(qs.ref || '');
-        if (!parsed) {
+        const ref = interpretarReferencia(qs.ref || '', await lerLivros());
+        if (!ref) {
             return reply.code(400).send({
                 ok: false,
-                error: 'Formato de referencia invalido. Exemplo: Jo 3:16, Gn 1:1-5, 1Sm 3:4.',
+                error: `Referencia nao reconhecida: "${qs.ref || ''}". Exemplos: Jo 3:16, Gn 1:1-5, 1Sm 3:4.`,
             });
         }
-        const livros = await fbQuery('SELECT ID_LIVRO, TESTAMENTO, NOME, ABREVIACAO, QTD_CAPITULOS FROM BIBLIA_LIVROS ORDER BY ID_LIVRO');
-        const bq = parsed.bookQuery;
-        const matchedBook = livros.find((l) => foldStr(l.ABREVIACAO).replace(/\s+/g, '') === bq) ||
-            livros.find((l) => foldStr(l.NOME).replace(/\s+/g, '') === bq) ||
-            livros.find((l) => foldStr(l.NOME).replace(/\s+/g, '').startsWith(bq)) ||
-            livros.find((l) => foldStr(l.ABREVIACAO).replace(/\s+/g, '').startsWith(bq));
-        if (!matchedBook) {
-            return reply.code(404).send({
-                ok: false,
-                error: `Livro biblico nao encontrado para "${qs.ref}".`,
-            });
-        }
-        const livroId = Number(matchedBook.ID_LIVRO);
-        const maxCap = Number(matchedBook.QTD_CAPITULOS || 150);
-        const capitulo = Math.max(1, Math.min(maxCap, parsed.capitulo));
+        const { livro, capitulo } = ref;
+        const livroId = livro.id;
         const where = ['ID_LIVRO = ?', 'CAPITULO = ?'];
         const params = [livroId, capitulo];
-        if (parsed.versiculoIni !== null && parsed.versiculoFim !== null) {
+        if (ref.versiculoIni !== null && ref.versiculoFim !== null) {
             where.push('VERSICULO BETWEEN ? AND ?');
-            params.push(Math.min(parsed.versiculoIni, parsed.versiculoFim), Math.max(parsed.versiculoIni, parsed.versiculoFim));
+            params.push(ref.versiculoIni, ref.versiculoFim);
         }
         const rows = await fbQuery(`SELECT ID_VERSICULO, ID_LIVRO, NOME_LIVRO, ABREVIACAO, CAPITULO, VERSICULO, REFERENCIA, TEXTO
        FROM BIBLIA_VERSICULOS
@@ -84,11 +48,11 @@ export async function registerBibliaWmbRoutes(app) {
         return {
             ok: true,
             livroId,
-            nomeLivro: (matchedBook.NOME || '').trim(),
-            abreviacao: (matchedBook.ABREVIACAO || '').trim(),
+            nomeLivro: livro.nome,
+            abreviacao: livro.abreviacao,
             capitulo,
-            versiculoIni: parsed.versiculoIni,
-            versiculoFim: parsed.versiculoFim,
+            versiculoIni: ref.versiculoIni,
+            versiculoFim: ref.versiculoFim,
             versiculos: rows.map((v) => ({
                 id: Number(v.ID_VERSICULO),
                 livroId: Number(v.ID_LIVRO),
@@ -105,17 +69,7 @@ export async function registerBibliaWmbRoutes(app) {
         const user = await requireAuth(req, reply);
         if (!user)
             return;
-        const rows = await fbQuery('SELECT ID_LIVRO, TESTAMENTO, NOME, ABREVIACAO, QTD_CAPITULOS FROM BIBLIA_LIVROS ORDER BY ID_LIVRO');
-        return {
-            ok: true,
-            livros: rows.map((r) => ({
-                id: Number(r.ID_LIVRO),
-                testamento: (r.TESTAMENTO || '').trim(),
-                nome: (r.NOME || '').trim(),
-                abreviacao: (r.ABREVIACAO || '').trim(),
-                qtdCapitulos: Number(r.QTD_CAPITULOS || 1),
-            })),
-        };
+        return { ok: true, livros: await lerLivros() };
     });
     app.get('/api/biblia/capitulo', async (req, reply) => {
         const user = await requireAuth(req, reply);
@@ -149,41 +103,24 @@ export async function registerBibliaWmbRoutes(app) {
         if (!user)
             return;
         const qs = req.query;
-        const q = (qs.q || '').trim();
+        const consulta = (qs.q || '').trim();
         const testamento = (qs.testamento || '').trim().toUpperCase();
-        const livroId = parseIntClamped(qs.livroId, 0, 0, 66);
-        const limit = parseIntClamped(qs.limit, 60, 1, 120);
-        if (!q) {
-            return { ok: true, items: [] };
+        if (!consulta) {
+            return { ok: true, total: 0, soPedacos: false, contagens: [], items: [] };
         }
-        const where = ['(TEXTO CONTAINING ? OR REFERENCIA CONTAINING ?)'];
-        const params = [q, q];
-        if (testamento === 'AT' || testamento === 'NT') {
-            where.push('TESTAMENTO = ?');
-            params.push(testamento);
-        }
-        if (livroId > 0) {
-            where.push('ID_LIVRO = ?');
-            params.push(livroId);
-        }
-        const rows = await fbQuery(`SELECT FIRST ${limit}
-         ID_VERSICULO, ID_LIVRO, NOME_LIVRO, ABREVIACAO, TESTAMENTO, CAPITULO, VERSICULO, REFERENCIA, TEXTO
-       FROM BIBLIA_VERSICULOS
-       WHERE ${where.join(' AND ')}
-       ORDER BY ID_LIVRO, CAPITULO, VERSICULO`, params);
+        const res = await buscarNaBiblia({
+            consulta,
+            modo: lerModo(qs.modo),
+            testamento: testamento === 'AT' || testamento === 'NT' ? testamento : '',
+            livroId: parseIntClamped(qs.livroId, 0, 0, 66),
+            limite: parseIntClamped(qs.limit, 200, 1, 600),
+        });
         return {
             ok: true,
-            items: rows.map((v) => ({
-                id: Number(v.ID_VERSICULO),
-                livroId: Number(v.ID_LIVRO),
-                nomeLivro: (v.NOME_LIVRO || '').trim(),
-                abreviacao: (v.ABREVIACAO || '').trim(),
-                testamento: (v.TESTAMENTO || '').trim(),
-                capitulo: Number(v.CAPITULO),
-                versiculo: Number(v.VERSICULO),
-                referencia: (v.REFERENCIA || '').trim(),
-                texto: (v.TEXTO || '').trim(),
-            })),
+            total: res.total,
+            soPedacos: res.soPedacos,
+            contagens: res.contagens,
+            items: res.itens.map(({ palavras: _palavras, ...v }) => v),
         };
     });
     /* ===================== MENSAGENS WMB ===================== */
@@ -247,6 +184,11 @@ export async function registerBibliaWmbRoutes(app) {
         }
         const where = ['ID_MENSAGEM = ?'];
         const params = [id];
+        const de = parseIntClamped(qs.de, 0, 0, 100_000);
+        if (de > 0) {
+            where.push('NUM_PARAGRAFO >= ?');
+            params.push(de);
+        }
         if (q) {
             const asNum = Number(q);
             if (Number.isInteger(asNum) && asNum > 0) {
@@ -281,39 +223,40 @@ export async function registerBibliaWmbRoutes(app) {
             })),
         };
     });
-    app.get('/api/wmb/buscar-local', async (req, reply) => {
+    app.get('/api/wmb/palavras', async (req, reply) => {
         const user = await requireAuth(req, reply);
         if (!user)
             return;
         const qs = req.query;
-        const q = (qs.q || '').trim();
-        const limit = parseIntClamped(qs.limit, 25, 1, 60);
-        if (q.length < 2) {
-            return reply.code(400).send({ ok: false, error: 'Informe pelo menos 2 caracteres para a busca FTS5.' });
+        const consulta = (qs.q || '').trim();
+        if (consulta.length < 2) {
+            return reply.code(400).send({ ok: false, error: 'Informe pelo menos 2 caracteres.' });
         }
-        const res = await buscarWmbLocalFts5(q, limit);
+        const res = await buscarPalavrasMensagens({
+            consulta,
+            modo: lerModo(qs.modo),
+            anoIni: parseIntClamped(qs.anoIni, 0, 0, 9999),
+            anoFim: parseIntClamped(qs.anoFim, 9999, 0, 9999),
+            ordem: parseIntClamped(qs.ordem, 0, 0, 2),
+            limite: parseIntClamped(qs.limit, 200, 1, 600),
+        });
         return { ok: true, ...res };
     });
-    app.get('/api/wmb/buscar-ia', async (req, reply) => {
-        const user = await requireAuth(req, reply);
-        if (!user)
-            return;
-        const qs = req.query;
-        const q = (qs.q || '').trim();
-        if (q.length < 2) {
-            return reply.code(400).send({ ok: false, error: 'Informe pelo menos 2 caracteres para a busca IA.' });
-        }
-        try {
-            const res = await buscarWmbComIA(q);
-            return { ok: true, ...res };
-        }
-        catch (err) {
-            return reply.code(500).send({
-                ok: false,
-                error: err instanceof Error ? err.message : 'Falha na busca IA WMB.',
-            });
-        }
-    });
+    for (const [rota, soLocal] of [
+        ['/api/wmb/buscar-local', true],
+        ['/api/wmb/buscar-ia', false],
+    ]) {
+        app.get(rota, async (req, reply) => {
+            const user = await requireAuth(req, reply);
+            if (!user)
+                return;
+            const consulta = (req.query.q || '').trim();
+            if (consulta.length < 2) {
+                return reply.code(400).send({ ok: false, error: 'Informe pelo menos 2 caracteres para a busca.' });
+            }
+            return { ok: true, ...(await pesquisarMensagens(consulta, soLocal)) };
+        });
+    }
     /* ===================== ESTUDOS & ITENS ===================== */
     app.get('/api/estudos', async (req, reply) => {
         const user = await requireAuth(req, reply);

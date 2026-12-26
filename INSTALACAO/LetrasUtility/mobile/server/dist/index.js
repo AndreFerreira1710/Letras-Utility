@@ -10,6 +10,7 @@ import { broadcastRealtimeEvent, disconnectAllRealtimeClients, disconnectRealtim
 import { parseFloatClamped } from './utils/parse.js';
 import { getWebServerStatus, serveSpaFromFastify, startWebServer, stopWebServer, } from './services/web-server.js';
 import { ensureHinosIndexLoaded } from './services/dtsearch.js';
+import { encerrarMotores } from './services/wmb-motor.js';
 import { requireAdmin } from './services/auth-middleware.js';
 import { consumeWsTicket, INTERNAL_SECRET, safeCompareSecret, verifySessionToken } from './services/crypto.js';
 import { registerModuleRoutes } from './routes/index.js';
@@ -98,6 +99,14 @@ function getLocalLanIps() {
     }
     return out;
 }
+// O app sempre mandou "application/json", ate sem corpo (DELETE), e o Fastify recusava com 400.
+const lerJson = app.getDefaultJsonParser('error', 'error');
+app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+    if (body === '')
+        done(null, undefined);
+    else
+        lerJson(req, body, done);
+});
 await app.register(cors, {
     origin: (origin, cb) => {
         if (isAllowedCorsOrigin(origin)) {
@@ -369,6 +378,7 @@ const shutdown = async () => {
         return;
     shuttingDown = true;
     stopDesktopStatePoller();
+    encerrarMotores();
     disconnectAllRealtimeClients();
     await stopWebServer();
     await destroyFirebirdPool();

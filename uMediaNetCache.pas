@@ -54,6 +54,7 @@ type
     LastUsedTick: Cardinal;
     LastFailTick: Cardinal;
     LastError: string;
+    RemotoInacessivel: Boolean;
     ReadyEvent: THandle;
     Listeners: array of TNetCacheListener;
   end;
@@ -101,7 +102,10 @@ type
     function ObterInfoArquivoFast(const ACaminho: string; out AAttrs: DWORD;
       out ASize: Int64; out AMTime: TFileTime): Boolean;
     function ArquivoExisteFast(const ACaminho: string): Boolean;
-    function ValidarArquivoMidiaFast(const ACaminho: string; out MsgErro: string): Boolean;
+    function ValidarArquivoMidiaFast(const ACaminho: string; out MsgErro: string;
+      AConsultarRede: Boolean = False): Boolean;
+    function RemotoInacessivel(const ACaminho: string): Boolean;
+    function AguardandoCopiaRede(const ACaminho: string; out APct: Integer): Boolean;
 
     function TentarObterLocalPronto(const ACaminho: string; out ALocalPath: string): Boolean;
     function ResolverCaminhoEfetivoRapido(const ACaminho: string): string;
@@ -787,8 +791,41 @@ begin
   Result := ValidarArquivoMidiaFast(ACaminho, MsgDummy);
 end;
 
+function TNetMediaCache.RemotoInacessivel(const ACaminho: string): Boolean;
+var
+  E: PNetCacheEntry;
+begin
+  { True quando a ultima tentativa em background nao conseguiu sequer consultar o arquivo
+    (NAS desligado, sem permissao, arquivo apagado). Nunca acessa a rede. }
+  Result := False;
+  EnterCriticalSection(FCritSec);
+  try
+    E := BuscarOuCriarEntryLocked(ACaminho, False);
+    if E <> nil then
+      Result := (E^.State = ncsFailed) and E^.RemotoInacessivel;
+  finally
+    LeaveCriticalSection(FCritSec);
+  end;
+end;
+
+function TNetMediaCache.AguardandoCopiaRede(const ACaminho: string; out APct: Integer): Boolean;
+var
+  LocalP: string;
+  St: TNetCacheState;
+begin
+  { True enquanto a midia de rede ainda nao tem copia local e a copia nao falhou: nesse
+    intervalo ela nao deve ser aberta direto do SMB na thread da interface. }
+  APct := 0;
+  Result := False;
+  if (not FEnabled) or (not EhCaminhoRede(ACaminho)) then Exit;
+  if TentarObterLocalPronto(ACaminho, LocalP) then Exit;
+  St := ncsNone;
+  ObterProgresso(ACaminho, St, APct);
+  Result := (St <> ncsFailed);
+end;
+
 function TNetMediaCache.ValidarArquivoMidiaFast(const ACaminho: string;
-  out MsgErro: string): Boolean;
+  out MsgErro: string; AConsultarRede: Boolean): Boolean;
 var
   S, LocalP: string;
   Attrs, LastErr: DWORD;
@@ -846,13 +883,18 @@ begin
     end;
   end;
 
-  { Ja existe copia local integra: na thread da interface NUNCA consulta o servidor SMB
-    (um NAS lento/dormindo travava o take por varios segundos). A revalidacao de
-    metadados remotos continua acontecendo nas threads de copia/prefetch. }
-  if IsNet and HasLocalReady and (GetCurrentThreadId = MainThreadID) and
-     ArquivoLocalExisteSimples(LocalP, LocalSz) then
+  { Na thread da interface NUNCA consulta o servidor SMB: um NAS lento, dormindo ou desligado
+    segurava o programa por varios segundos POR ITEM da lista. Quem consulta a rede sao as
+    threads de copia; aqui so se responde com o que elas ja descobriram (sem informacao =
+    assume que existe; a copia em background confirma ou marca como inacessivel). }
+  if IsNet and FEnabled and (not AConsultarRede) and (GetCurrentThreadId = MainThreadID) then
   begin
-    Result := True;
+    if HasLocalReady and ArquivoLocalExisteSimples(LocalP, LocalSz) then
+      Result := True
+    else
+      Result := not RemotoInacessivel(S);
+    if not Result then
+      MsgErro := 'Arquivo n'#227'o encontrado ou rede inacess'#237'vel: ' + S;
     Exit;
   end;
 
@@ -882,6 +924,7 @@ begin
         E^.RemoteSize := Size;
         E^.RemoteMTime := MTime;
         E^.HasRemoteMeta := True;
+        E^.RemotoInacessivel := False;
         E^.MetaCheckedTick := NowT;
         if MetaChanged and (E^.State = ncsReady) then
         begin
@@ -1367,6 +1410,17 @@ begin
     finally
       LeaveCriticalSection(FCritSec);
     end;
+    EnterCriticalSection(FCritSec);
+    try
+      E := BuscarOuCriarEntryLocked(AOrigPath, False);
+      if E <> nil then
+      begin
+        E^.RemotoInacessivel := True;
+        E^.HasRemoteMeta := False;
+      end;
+    finally
+      LeaveCriticalSection(FCritSec);
+    end;
     if (PrevLocal <> '') and EhErroRedeTransitorio(LastErr) and
        ArquivoLocalExisteSimples(PrevLocal, LocalSz) then
     begin
@@ -1393,6 +1447,7 @@ begin
       E^.RemoteSize := Size;
       E^.RemoteMTime := MTime;
       E^.HasRemoteMeta := True;
+      E^.RemotoInacessivel := False;
       E^.MetaCheckedTick := GetTickCount;
       E^.TotalBytes := Size;
     end;

@@ -1,8 +1,8 @@
 {
   "product": "Letras Utility",
-  "version": "1.2.4",
-  "fileVersion": "1.2.4.0",
-  "release": 28,
+  "version": "1.2.5",
+  "fileVersion": "1.2.5.0",
+  "release": 29,
   "channel": "stable",
   "delphiCompiler": "C:\\Program Files (x86)\\Borland\\Delphi7\\Bin\\DCC32.EXE",
   "targets": [

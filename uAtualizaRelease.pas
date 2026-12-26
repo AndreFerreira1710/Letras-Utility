@@ -7,9 +7,9 @@ uses
 
 const
   // Versao atual do sistema / executavel
-  VERSAO_SISTEMA_ATUAL  = '1.2.4';
+  VERSAO_SISTEMA_ATUAL  = '1.2.5';
   // Codigo numerico sequencial da ultima release implementada no codigo-fonte
-  ULTIMA_RELEASE_CODIGO = 28;
+  ULTIMA_RELEASE_CODIGO = 29;
 
 { Execucao de comandos SQL no banco de dados }
 function ExecutarComandoSQL(const ASQL: string; out AErro: string): Boolean; overload;
@@ -2121,6 +2121,23 @@ begin
   ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 028 concluida com sucesso.'#13#10;
 end;
 
+{ Release 29: Travamento de video de rede no modulo Materias (sem alteracao de estrutura no banco) }
+function AplicarRelease_029(var ALog: string; out AErro: string): Boolean;
+begin
+  Result := True;
+  AErro := '';
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) +
+    ' - Aplicando Release 029: Correcao do travamento de video de rede no modulo Materias (somente executavel).'#13#10;
+
+  ExecutarComandoSQL(
+    'UPDATE CONFIGURACOES SET ' +
+    '  VERSAO_SISTEMA = ''' + VERSAO_SISTEMA_ATUAL + ''', ' +
+    '  DATA_ULTIMA_ATUALIZACAO = CURRENT_TIMESTAMP ' +
+    'WHERE ID_CONFIG = 1');
+
+  ALog := ALog + FormatDateTime('hh:nn:ss', Now) + ' - Release 029 concluida com sucesso.'#13#10;
+end;
+
 
 { ----------------------------------------------------------------------------
   Rotina orquestradora: executa todas as releases pendentes em sequencia
@@ -2783,6 +2800,27 @@ begin
       begin
         RegistrarRelease(28, '1.2.4', 'Correcoes de digitacao no texto da Biblia', LogRelease + ' ERRO: ' + Erro, 'ERRO');
         AMensagens := 'Falha na Release 028: ' + Erro;
+        Result := False;
+        Exit;
+      end;
+    end;
+
+    // --- RELEASE 29 ---
+    if (iReleaseBanco < 29) then
+    begin
+      LogRelease := '';
+      SucessoRelease := AplicarRelease_029(LogRelease, Erro);
+      if SucessoRelease then
+      begin
+        RegistrarRelease(29, '1.2.5', 'Correcao do travamento de video de rede em Materias Separadas', LogRelease, 'SUCESSO');
+        GravarUltimaReleaseBanco(29, '1.2.5', 'Travamento de video de rede em Materias');
+        iReleaseBanco := 29;
+        Inc(ATotalAplicadas);
+      end
+      else
+      begin
+        RegistrarRelease(29, '1.2.5', 'Correcao do travamento de video de rede em Materias Separadas', LogRelease + ' ERRO: ' + Erro, 'ERRO');
+        AMensagens := 'Falha na Release 029: ' + Erro;
         Result := False;
         Exit;
       end;

@@ -1,6 +1,7 @@
 import { fbExecute, fbNextId, fbQuery, fbQueryOne } from '../db/firebird.js';
 import { requireAuth } from '../services/auth-middleware.js';
 import { gravarLogSistema, registrarHistoricoCulto } from '../services/audit.js';
+import { esquecerDestaques, lerDestaques } from '../services/destaques-indice.js';
 import { exportarDestaqueTxt } from '../services/destaques-txt.js';
 import { notifyDesktopRefresh } from '../services/desktop-bridge.js';
 import { broadcastRealtimeEvent } from '../services/realtime-hub.js';
@@ -11,25 +12,34 @@ export async function registerDestaquesRoutes(app) {
         if (!user)
             return;
         const qs = req.query;
-        const q = (qs.q || '').trim();
-        const limit = parseIntClamped(qs.limit, 60, 1, 150);
-        const whereSql = q ? 'WHERE (TITULO CONTAINING ? OR PREGADOR CONTAINING ? OR DESCRICAO CONTAINING ?)' : '';
-        const params = q ? [q, q, q] : [];
-        const rows = await fbQuery(`SELECT FIRST ${limit}
-         ID_DESTAQUE, TITULO, PREGADOR, DATA_CULTO, DATA_CADASTRO, ARQUIVO_TXT
-       FROM DESTAQUES
-       ${whereSql}
-       ORDER BY ID_DESTAQUE DESC`, params);
+        const q = qs.q || '';
+        const limit = parseIntClamped(qs.limit, 60, 1, 500);
+        const { indice, linhas } = await lerDestaques();
+        const { chips, resultados } = indice.buscar(q);
         return {
             ok: true,
-            items: rows.map((d) => ({
-                id: Number(d.ID_DESTAQUE),
-                titulo: (d.TITULO || '').trim(),
-                pregador: (d.PREGADOR || '').trim(),
-                dataCulto: d.DATA_CULTO,
-                dataCadastro: d.DATA_CADASTRO,
-                arquivoTxt: (d.ARQUIVO_TXT || '').trim(),
-            })),
+            total: resultados.length,
+            chips,
+            facetas: indice.facetas(),
+            items: resultados.slice(0, limit).flatMap((r) => {
+                const d = linhas.get(r.id);
+                if (!d)
+                    return [];
+                return [
+                    {
+                        id: r.id,
+                        titulo: (d.TITULO || '').trim(),
+                        pregador: (d.PREGADOR || '').trim(),
+                        dataCulto: d.DATA_CULTO,
+                        dataCadastro: d.DATA_CADASTRO,
+                        arquivoTxt: (d.ARQUIVO_TXT || '').trim(),
+                        pct: r.pct,
+                        trechos: r.trechos,
+                        leituras: r.leituras,
+                        tipos: r.tipos,
+                    },
+                ];
+            }),
         };
     });
     app.get('/api/destaques/:id', async (req, reply) => {
@@ -40,9 +50,7 @@ export async function registerDestaquesRoutes(app) {
         if (!id) {
             return reply.code(400).send({ ok: false, error: 'ID invalido.' });
         }
-        const d = await fbQueryOne(`SELECT ID_DESTAQUE, TITULO, PREGADOR,
-              CAST(SUBSTRING(DESCRICAO FROM 1 FOR 8000) AS VARCHAR(8000)) AS DESCRICAO,
-              DATA_CULTO, DATA_CADASTRO, ARQUIVO_TXT
+        const d = await fbQueryOne(`SELECT ID_DESTAQUE, TITULO, PREGADOR, DESCRICAO, DATA_CULTO, DATA_CADASTRO, ARQUIVO_TXT
        FROM DESTAQUES
        WHERE ID_DESTAQUE = ?`, [id]);
         if (!d) {
@@ -94,6 +102,7 @@ export async function registerDestaquesRoutes(app) {
             refId: id,
             refChave: arquivoTxt,
         });
+        esquecerDestaques();
         notifyDesktopRefresh('destaques');
         broadcastRealtimeEvent('destaque_changed', { id, action: 'created', titulo, arquivoTxt });
         return { ok: true, id, arquivoTxt };
@@ -138,6 +147,7 @@ export async function registerDestaquesRoutes(app) {
             refId: id,
             refChave: arquivoTxt,
         });
+        esquecerDestaques();
         notifyDesktopRefresh('destaques');
         broadcastRealtimeEvent('destaque_changed', { id, action: 'updated', titulo, arquivoTxt });
         return { ok: true, id, arquivoTxt };
@@ -152,6 +162,7 @@ export async function registerDestaquesRoutes(app) {
         }
         await fbExecute('DELETE FROM DESTAQUES WHERE ID_DESTAQUE = ?', [id]);
         await gravarLogSistema(user.usuario, 'MOBILE_DESTAQUES', 'EXCLUIU_DESTAQUE', `ID #${id}`);
+        esquecerDestaques();
         notifyDesktopRefresh('destaques');
         broadcastRealtimeEvent('destaque_changed', { id, action: 'deleted' });
         return { ok: true };

@@ -1,11 +1,9 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import path from 'node:path';
-import { promisify } from 'node:util';
 import { env } from '../config/env.js';
 import { fbQuery } from '../db/firebird.js';
-const execFileAsync = promisify(execFile);
+import { extrairPalavrasBusca } from './termo-busca.js';
+import { pedirMotorIA, pedirMotorLocal } from './wmb-motor.js';
 const requireNode = createRequire(import.meta.url);
 const STOP_WORDS = new Set([
     'a', 'o', 'os', 'as', 'um', 'uma', 'uns', 'umas', 'de', 'do', 'da', 'dos', 'das',
@@ -71,51 +69,46 @@ function getWmbSqliteDb() {
         return null;
     }
 }
-let codigoToIdCache = null;
-let codigoCacheLoadedAt = 0;
-async function ensureCodigoToIdMap() {
-    const now = Date.now();
-    if (codigoToIdCache && now - codigoCacheLoadedAt < 5 * 60 * 1000) {
-        return codigoToIdCache;
-    }
-    const map = new Map();
-    try {
-        const rows = await fbQuery('SELECT ID_MENSAGEM, CODIGO FROM WMB_MENSAGENS');
-        for (const r of rows) {
-            const cod = (r.CODIGO || '').trim().toUpperCase();
-            if (cod)
-                map.set(cod, Number(r.ID_MENSAGEM));
-        }
-        codigoToIdCache = map;
-        codigoCacheLoadedAt = now;
-    }
-    catch {
-        // fallback empty if Firebird unavailable
-    }
-    return codigoToIdCache || map;
+let mensagens = null;
+let mensagensLidasEm = 0;
+async function mensagensPorCodigo() {
+    if (mensagens && Date.now() - mensagensLidasEm < 5 * 60 * 1000)
+        return mensagens;
+    const rows = await fbQuery('SELECT ID_MENSAGEM, CODIGO, TITULO, ANO, DATA_FORMATADA, LOCAL_SERMAO FROM WMB_MENSAGENS');
+    mensagens = new Map(rows.map((r) => [
+        (r.CODIGO || '').trim().toUpperCase(),
+        {
+            id: Number(r.ID_MENSAGEM),
+            codigo: (r.CODIGO || '').trim(),
+            titulo: (r.TITULO || '').trim(),
+            ano: Number(r.ANO || 0),
+            data: (r.DATA_FORMATADA || '').trim(),
+            local: (r.LOCAL_SERMAO || '').trim(),
+        },
+    ]));
+    mensagensLidasEm = Date.now();
+    return mensagens;
 }
 async function enrichMensagemIds(items) {
     if (items.length === 0)
         return items;
-    const map = await ensureCodigoToIdMap();
-    return items.map((item) => {
-        if (item.id_mensagem > 0)
-            return item;
-        const cod = (item.codigo || '').trim().toUpperCase();
-        return {
-            ...item,
-            id_mensagem: map.get(cod) || 0,
-        };
-    });
+    const map = await mensagensPorCodigo();
+    return items.map((item) => ({
+        ...item,
+        data: (item.data || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$3/$2/$1'),
+        id_mensagem: item.id_mensagem || map.get((item.codigo || '').trim().toUpperCase())?.id || 0,
+    }));
 }
 /**
  * Busca local instantanea (< 10 ms) em 91.165 paragrafos WMB usando node:sqlite FTS5 + BM25 + IDF.
  */
 export async function buscarWmbLocalFts5(consulta, maxResults = 20) {
     const t0 = Date.now();
+    const padrao = { modo: 'local', final: true, aviso: '', destaques: [] };
     const db = getWmbSqliteDb();
     if (!db) {
         return {
+            ...padrao,
             success: false,
             resumo: 'Indice SQLite FTS5 (wmb_index.db) nao encontrado.',
             total_encontrados: 0,
@@ -127,6 +120,7 @@ export async function buscarWmbLocalFts5(consulta, maxResults = 20) {
     const termos = extrairTermosChave(consulta);
     if (!fraseLimpa && termos.length === 0) {
         return {
+            ...padrao,
             success: false,
             resumo: 'Consulta vazia.',
             total_encontrados: 0,
@@ -231,41 +225,98 @@ export async function buscarWmbLocalFts5(consulta, maxResults = 20) {
         ? `Encontrados ${topItems.length} parágrafos relevantes em ${elapsedMs} ms (destaque: '${topItems[0].titulo}' §${topItems[0].paragrafo}).`
         : 'Nenhum parágrafo encontrado para os termos pesquisados.';
     return {
+        ...padrao,
         success: true,
+        destaques: ordered.slice(0, 6),
         resumo,
         total_encontrados: topItems.length,
         resultados: topItems,
         elapsedMs,
     };
 }
+const motivoDe = (err) => (err instanceof Error ? err.message : String(err));
+/** Sem o motor (Python ausente, script fora do lugar), ainda da para achar algo no indice. */
+async function semMotor(consulta, err) {
+    const res = await buscarWmbLocalFts5(consulta, 20);
+    return {
+        ...res,
+        aviso: `Pesquisa inteligente indisponível neste computador (${motivoDe(err)}). Mostrando a busca simples.`,
+    };
+}
 /**
- * Executa o motor hibrido existente gemini_wmb_search.py (SQLite FTS5 + Gemini)
- * na pasta raiz do Letras Utility, com fallback automatico para buscarWmbLocalFts5.
+ * Pesquisa inteligente das Mensagens, em duas etapas como no desktop: a local responde na hora e
+ * diz (`final`) se ainda vale perguntar a IA.
  */
-export async function buscarWmbComIA(consulta) {
-    const rootDir = path.resolve(env.paths.wmbSqlite, '..', '..');
-    const scriptPath = path.join(rootDir, 'gemini_wmb_search.py');
+export async function pesquisarMensagens(consulta, soLocal) {
+    const t0 = Date.now();
+    let texto;
     try {
-        const { stdout } = await execFileAsync('python', [scriptPath, consulta], {
-            cwd: rootDir,
-            timeout: 45_000,
-            maxBuffer: 10 * 1024 * 1024,
-            env: {
-                ...process.env,
-                PYTHONIOENCODING: 'utf-8',
-            },
-        });
-        const text = stdout.trim();
-        const start = text.indexOf('{');
-        const end = text.lastIndexOf('}');
-        if (start < 0 || end <= start) {
-            throw new Error('Saida inesperada do motor gemini_wmb_search.py');
-        }
-        const parsed = JSON.parse(text.slice(start, end + 1));
-        parsed.resultados = await enrichMensagemIds(parsed.resultados || []);
-        return parsed;
+        texto = soLocal
+            ? await pedirMotorLocal({ q: consulta, api_key: '', local_only: true }, 90_000)
+            : await pedirMotorIA({ q: consulta, api_key: '', local_only: false }, 45_000);
     }
-    catch {
-        return buscarWmbLocalFts5(consulta, 12);
+    catch (err) {
+        return semMotor(consulta, err);
     }
+    const res = JSON.parse(texto);
+    const resultados = await enrichMensagemIds(res.resultados || []);
+    return {
+        success: res.success,
+        modo: res.modo === 'ia' ? 'ia' : 'local',
+        final: res.final === 'sim',
+        aviso: res.aviso || '',
+        destaques: (res.destaques || '').split('|').filter(Boolean),
+        resumo: res.resumo || '',
+        total_encontrados: resultados.length,
+        resultados,
+        elapsedMs: Date.now() - t0,
+    };
+}
+export async function buscarPalavrasMensagens(opts) {
+    let texto;
+    try {
+        texto = await pedirMotorLocal({
+            cmd: 'palavras',
+            palavras: extrairPalavrasBusca(opts.consulta).join('|'),
+            frase: opts.consulta,
+            modo: opts.modo,
+            ano_ini: opts.anoIni,
+            ano_fim: opts.anoFim,
+            ordem: opts.ordem,
+            limite: opts.limite,
+        }, 30_000);
+    }
+    catch (err) {
+        const res = await semMotor(opts.consulta, err);
+        return {
+            total: res.resultados.length,
+            soPedacos: false,
+            contagens: [],
+            aviso: res.aviso,
+            itens: res.resultados,
+        };
+    }
+    const [cabecalho, ...linhas] = texto.split(/\r?\n/);
+    const [total, , pedacos, contagens] = cabecalho.split('\t');
+    const map = await mensagensPorCodigo();
+    return {
+        total: Number(total) || 0,
+        soPedacos: pedacos === '1',
+        contagens: (contagens || '').split(',').filter(Boolean).map(Number),
+        aviso: '',
+        itens: linhas.filter(Boolean).map((linha) => {
+            const [codigo, paragrafo, ...resto] = linha.split('\t');
+            const m = map.get(codigo.trim().toUpperCase());
+            return {
+                id_mensagem: m?.id || 0,
+                codigo,
+                titulo: m?.titulo || codigo,
+                ano: m?.ano || 0,
+                data: m?.data || '',
+                local: m?.local || '',
+                paragrafo: Number(paragrafo),
+                texto: resto.join('\t'),
+            };
+        }),
+    };
 }

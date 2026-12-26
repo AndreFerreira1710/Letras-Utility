@@ -9,6 +9,7 @@ import { broadcastRealtimeEvent } from '../services/realtime-hub.js';
 import { parseIntClamped, parsePositiveInt } from '../utils/parse.js';
 import { dtDefaultOptions, dtExpandSynonyms, ensureHinosIndexLoaded, invalidateHinosIndexCache, } from '../services/dtsearch.js';
 import { loadHinoDeck } from '../services/hino-pptx.js';
+import { desmarcarDoMedley, lerMedley, marcarNoMedley, medleyDisponivel } from '../services/medley.js';
 function deckToLegacySlides(deck) {
     const blocks = [];
     for (const s of deck) {
@@ -241,6 +242,49 @@ export async function registerHinosRoutes(app) {
             items: pageItems,
         };
     });
+    app.get('/api/medley', async (req, reply) => {
+        const user = await requireAuth(req, reply);
+        if (!user)
+            return;
+        return { ok: true, disponivel: await medleyDisponivel(), ...(await lerMedley()) };
+    });
+    const medleyMudou = async () => {
+        notifyDesktopRefresh('hinos');
+        broadcastRealtimeEvent('medley_changed', {});
+        return { ok: true, disponivel: true, ...(await lerMedley()) };
+    };
+    app.post('/api/medley/:id', async (req, reply) => {
+        const user = await requireAuth(req, reply);
+        if (!user)
+            return;
+        const id = parsePositiveInt(req.params.id);
+        if (!id) {
+            return reply.code(400).send({ ok: false, error: 'ID de hino invalido.' });
+        }
+        if (!(await medleyDisponivel())) {
+            return reply.code(409).send({ ok: false, error: 'Atualize o Letras Utility no computador para usar o medley.' });
+        }
+        await marcarNoMedley(id);
+        return medleyMudou();
+    });
+    app.delete('/api/medley/:id', async (req, reply) => {
+        const user = await requireAuth(req, reply);
+        if (!user)
+            return;
+        const id = parsePositiveInt(req.params.id);
+        if (!id) {
+            return reply.code(400).send({ ok: false, error: 'ID de hino invalido.' });
+        }
+        await desmarcarDoMedley(id);
+        return medleyMudou();
+    });
+    app.delete('/api/medley', async (req, reply) => {
+        const user = await requireAuth(req, reply);
+        if (!user)
+            return;
+        await desmarcarDoMedley();
+        return medleyMudou();
+    });
     app.get('/api/hinos/:id', async (req, reply) => {
         const user = await requireAuth(req, reply);
         if (!user)
@@ -250,8 +294,7 @@ export async function registerHinosRoutes(app) {
             return reply.code(400).send({ ok: false, error: 'ID de hino invalido.' });
         }
         const h = await fbQueryOne(`SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO,
-              CAST(SUBSTRING(LETRA_TEXTO FROM 1 FOR 8000) AS VARCHAR(8000)) AS LETRA_TEXTO,
-              CAST(SUBSTRING(OBSERVACOES FROM 1 FOR 4000) AS VARCHAR(4000)) AS OBSERVACOES,
+              LETRA_TEXTO, OBSERVACOES,
               CATEGORIA, DATA_ATUALIZACAO
        FROM HINOS
        WHERE ID_HINO = ?`, [id]);
@@ -289,7 +332,7 @@ export async function registerHinosRoutes(app) {
             return reply.code(400).send({ ok: false, error: 'A letra do hino nao pode ficar vazia.' });
         }
         const existing = await fbQueryOne(`SELECT ID_HINO, NUMERO, TITULO, AUTOR, PASTA, CAMINHO_ARQUIVO,
-              CAST(SUBSTRING(OBSERVACOES FROM 1 FOR 4000) AS VARCHAR(4000)) AS OBSERVACOES,
+              OBSERVACOES,
               CATEGORIA
        FROM HINOS
        WHERE ID_HINO = ?`, [id]);
